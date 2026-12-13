@@ -145,7 +145,7 @@ class TensorFoldRoutingTest {
     @Test
     fun `ModelFolderInspector marks TensorFold shards and MTP experts as LOADED`() {
         val summary = org.bindx.runtime.storage.ModelFolderInspector.classifyFolder(
-            modelFileName = "config.json",
+            modelFileName = null,
             modelSizeBytes = 47_386_974_943L,
             modality = "TEXT_LLM",
             hasSidecar = true,
@@ -172,11 +172,35 @@ class TensorFoldRoutingTest {
             socModel = "SM8750",
         )
         assertEquals("TensorFold Vulkan", summary.manifestEngine)
+        assertEquals("TensorFold", org.bindx.runtime.ui.models.humanizeEngineName(summary.manifestEngine!!))
         val weights = summary.assets.first { it.category == org.bindx.runtime.storage.AssetCategory.WEIGHTS }
         assertEquals(org.bindx.runtime.storage.AssetLoadStatus.LOADED, weights.status)
         assertEquals("2 safetensors shards", weights.fileName)
         val mtp = summary.assets.first { it.category == org.bindx.runtime.storage.AssetCategory.DRAFT }
         assertEquals(org.bindx.runtime.storage.AssetLoadStatus.LOADED, mtp.status)
         assertFalse(summary.otherFiles.any { it.endsWith(".safetensors") })
+    }
+
+    @Test
+    fun `ToolCallCapability and TensorFold tool prompt rendering`() {
+        assertEquals(
+            org.bindx.runtime.common.ui.ToolCallFact.ABLE,
+            org.bindx.runtime.common.ui.ToolCallCapability.fact(
+                format = "TensorFold",
+                path = "content://example/Qwen4/config.json",
+                webApi = false,
+                protocol = "",
+                ggufSupportsTools = null,
+            ),
+        )
+        val rendered = org.bindx.runtime.engine.worker.buildTensorFoldThinkingPrompt(
+            messagesJson = """[{"role":"user","content":"Weather?"}]""",
+            maxThoughtTokens = 0,
+            toolsJson = """[{"type":"function","function":{"name":"get_weather","description":"Get weather","parameters":{"type":"object"}}}]""",
+        )
+        assertTrue(rendered.contains("Reasoning effort is set to off."))
+        assertTrue(rendered.contains("<tools>"))
+        assertTrue(rendered.contains("get_weather"))
+        assertTrue(rendered.endsWith("<|im_start|>assistant\n<think></think>"))
     }
 }

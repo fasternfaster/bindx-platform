@@ -54,17 +54,21 @@ internal fun WorkerTextTurn.generateSession(
             prefillChunk = spec.tfPrefillChunk,
         )
         try {
-            if (spec.maxThoughtTokens != 0) {
-                val rawPrompt = buildTensorFoldThinkingPrompt(messagesJson, spec.maxThoughtTokens)
-                var openedThink = false
-                val thinkingListener = TokenListener { token ->
-                    if (!openedThink && token.isNotEmpty()) {
-                        openedThink = true
-                        if (!listener.onToken("<think>")) return@TokenListener false
+            if (spec.maxThoughtTokens != 0 || !toolsJson.isNullOrBlank()) {
+                val rawPrompt = buildTensorFoldThinkingPrompt(messagesJson, spec.maxThoughtTokens, toolsJson)
+                if (spec.maxThoughtTokens != 0) {
+                    var openedThink = false
+                    val thinkingListener = TokenListener { token ->
+                        if (!openedThink && token.isNotEmpty()) {
+                            openedThink = true
+                            if (!listener.onToken("<think>")) return@TokenListener false
+                        }
+                        listener.onToken(token)
                     }
-                    listener.onToken(token)
+                    tensorFold.generateRaw(rawPrompt, thinkingListener, tuning)
+                } else {
+                    tensorFold.generateRaw(rawPrompt, listener, tuning)
                 }
-                tensorFold.generateRaw(rawPrompt, thinkingListener, tuning)
             } else {
                 tensorFold.generateMessages(messagesJson, listener, tuning)
             }
@@ -543,6 +547,7 @@ internal fun structuredTurn(
     prompt: String,
     llama: LlamaEngine?,
     liteRt: Boolean = false,
+    tensorFold: Boolean = false,
 ): StructuredTurn {
     val sentinel = request.chatMessagesJson == InferenceRequest.CHAT_MESSAGES_IN_PROMPT
     val messages = when {
@@ -551,7 +556,7 @@ internal fun structuredTurn(
     }
     val tools = request.toolsJson?.takeIf { it.isNotBlank() }
     if (messages == null) return StructuredTurn(null, null, false)
-    if (liteRt) return StructuredTurn(messages, tools, false)
+    if (liteRt || tensorFold) return StructuredTurn(messages, tools, false)
     val caps = llama?.templateSupportsTools() ?: -1
     if (llama == null || caps == 0) {
         return StructuredTurn(null, null, unsupported = sentinel)

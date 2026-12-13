@@ -478,7 +478,7 @@ internal class WorkerTextTurn(
                 ),
             )
             lastTurnWarm = false
-            val structured = structuredTurn(request, prompt, activeLlama, liteRt = activeLiteRt != null)
+            val structured = structuredTurn(request, prompt, activeLlama, liteRt = activeLiteRt != null, tensorFold = activeTensorFold != null)
             if (structured.unsupported) {
                 fail(pipe, events, BindXError.ERROR_BAD_REQUEST, "This model's chat template does not include tool calls.")
                 return
@@ -878,10 +878,36 @@ internal class WorkerTextTurn(
 internal fun buildTensorFoldThinkingPrompt(
     messagesJson: String,
     maxThoughtTokens: Int,
+    toolsJson: String? = null,
 ): String {
-    val effort = if (maxThoughtTokens in 1..1024) "low" else "high"
+    val effort = when {
+        maxThoughtTokens == 0 -> "off"
+        maxThoughtTokens in 1..1024 -> "low"
+        else -> "high"
+    }
     val sb = StringBuilder()
-    sb.append("<|im_start|>system\nReasoning effort is set to ").append(effort).append(".<|im_end|>\n")
+    sb.append("<|im_start|>system\nReasoning effort is set to ").append(effort).append('.')
+    if (!toolsJson.isNullOrBlank()) {
+        val toolsArr = runCatching { JSONArray(toolsJson) }.getOrNull()
+        if (toolsArr != null && toolsArr.length() > 0) {
+            sb.append("\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\n")
+            sb.append("You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n")
+            for (i in 0 until toolsArr.length()) {
+                val toolObj = toolsArr.optJSONObject(i) ?: continue
+                val wrapped = if (toolObj.optString("type") == "function" && toolObj.has("function")) {
+                    toolObj
+                } else if (toolObj.has("function")) {
+                    JSONObject().put("type", "function").put("function", toolObj.get("function"))
+                } else {
+                    JSONObject().put("type", "function").put("function", toolObj)
+                }
+                sb.append(wrapped.toString()).append('\n')
+            }
+            sb.append("</tools>\n\nIf you choose to call a function, use exactly this format:\n")
+            sb.append("<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call>")
+        }
+    }
+    sb.append("<|im_end|>\n")
     val arr = JSONArray(messagesJson)
     for (i in 0 until arr.length()) {
         val obj = arr.optJSONObject(i) ?: continue
@@ -893,7 +919,34 @@ internal fun buildTensorFoldThinkingPrompt(
                 sb.append("<|im_start|>").append(role).append('\n').append(content).append("<|im_end|>\n")
             }
             "assistant" -> {
-                sb.append("<|im_start|>assistant\n<think></think>").append(content.trim()).append("<|im_end|>\n")
+                sb.append("<|im_start|>assistant\n<think></think>").append(content.trim())
+                val calls = obj.optJSONArray("tool_calls")
+                if (calls != null) {
+                    for (j in 0 until calls.length()) {
+                        val call = calls.optJSONObject(j) ?: continue
+                        val fn = call.optJSONObject("function")
+                        val name = fn?.optString("name")?.ifBlank { null } ?: call.optString("name")
+                        val rawArgs = fn?.opt("arguments") ?: call.opt("arguments")
+                        val argsObj = when (rawArgs) {
+                            is JSONObject -> rawArgs
+                            is String -> runCatching { JSONObject(rawArgs) }.getOrNull()
+                            else -> null
+                        }
+                        sb.append("<tool_call>\n<function=").append(name).append(">\n")
+                        if (argsObj != null) {
+                            val keys = argsObj.keys()
+                            while (keys.hasNext()) {
+                                val argName = keys.next()
+                                val argVal = argsObj.opt(argName)
+                                val valStr = if (argVal is String) argVal else argVal?.toString().orEmpty()
+                                sb.append("<parameter=").append(argName).append(">\n")
+                                    .append(valStr).append("\n</parameter>\n")
+                            }
+                        }
+                        sb.append("</function>\n</tool_call>")
+                    }
+                }
+                sb.append("<|im_end|>\n")
             }
             "tool" -> {
                 sb.append("<|im_start|>tool\n").append(content).append("\n<|im_end|>\n")
@@ -901,5 +954,8 @@ internal fun buildTensorFoldThinkingPrompt(
         }
     }
     sb.append("<|im_start|>assistant\n<think>")
+    if (effort == "off") {
+        sb.append("</think>")
+    }
     return sb.toString()
 }

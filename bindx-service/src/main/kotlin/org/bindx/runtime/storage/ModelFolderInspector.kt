@@ -209,11 +209,10 @@ internal object ModelFolderInspector {
         val assets = mutableListOf<ModelAssetItem>()
 
         val isTensorFoldPack =
-            modelFileName.equals("config.json", ignoreCase = true) &&
-                folderFiles.any {
-                    it.name.equals("model.safetensors.index.json", ignoreCase = true) ||
-                        it.name.equals("hf_quant_config.json", ignoreCase = true)
-                }
+            folderFiles.any {
+                it.name.equals("model.safetensors.index.json", ignoreCase = true) ||
+                    it.name.equals("hf_quant_config.json", ignoreCase = true)
+            } && folderFiles.any { it.name.endsWith(".safetensors", ignoreCase = true) }
 
         // 1. Primary Weights
         if (isTensorFoldPack) {
@@ -249,6 +248,8 @@ internal object ModelFolderInspector {
                 "config.json" to "Model Config",
                 "model.safetensors.index.json" to "Shard Index",
                 "hf_quant_config.json" to "Quant Config",
+                "tokenizer.json" to "Tokenizer",
+                "tokenizer_config.json" to "Tokenizer Config",
             ).forEach { (cfgName, role) ->
                 fileByLower[cfgName]?.let { entry ->
                     consumed.add(entry.name.lowercase())

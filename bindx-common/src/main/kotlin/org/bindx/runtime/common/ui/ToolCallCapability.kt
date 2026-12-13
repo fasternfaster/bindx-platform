@@ -52,6 +52,7 @@ object ToolCallCapability {
                 null -> ToolCallFact.UNKNOWN
             }
         }
+        if (format.equals("TensorFold", ignoreCase = true)) return ToolCallFact.ABLE
         if (isLiteRtFormat(format)) return ToolCallFact.ABLE
         if (format.isBlank() && !knownOnDeviceLeaf(leaf)) return ToolCallFact.UNKNOWN
         return ToolCallFact.UNABLE

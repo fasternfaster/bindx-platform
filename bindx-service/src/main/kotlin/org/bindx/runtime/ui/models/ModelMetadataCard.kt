@@ -674,6 +674,7 @@ internal fun humanizeEngineName(engine: String): String = when (engine.trim().up
     "STABLE_DIFFUSION_CPP" -> "SD.cpp"
     "PIPER" -> "Piper"
     "QNN" -> "QNN"
+    "TENSORFOLD", "TENSORFOLD VULKAN" -> "TensorFold"
     else -> engine
 }
 

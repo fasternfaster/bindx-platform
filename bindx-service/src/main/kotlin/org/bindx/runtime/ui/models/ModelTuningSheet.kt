@@ -1117,28 +1117,30 @@ fun ModelTuningSheet(
                                             },
                                         )
                                     }
-                                    ModelUnusedAccelerationCacheSection(
-                                        unusedBytes = unusedCacheBytes,
-                                        activeAccelerator = accelerator,
-                                        onClear = {
-                                            scope.launch(Dispatchers.IO) {
-                                                val freed = LiteRtModelCache.clearUnusedCaches(app, model, accelerator)
-                                                localCacheOpRevision++
-                                                notifyModelCacheChanged()
-                                                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                                                    Toast.makeText(
-                                                        app,
-                                                        if (freed > 0L) {
-                                                            "Cleared ${formatCacheBytes(freed)} of unused acceleration caches"
-                                                        } else {
-                                                            "No unused acceleration caches cleared"
-                                                        },
-                                                        Toast.LENGTH_SHORT,
-                                                    ).show()
+                                    if (modelFormat != "TensorFold") {
+                                        ModelUnusedAccelerationCacheSection(
+                                            unusedBytes = unusedCacheBytes,
+                                            activeAccelerator = accelerator,
+                                            onClear = {
+                                                scope.launch(Dispatchers.IO) {
+                                                    val freed = LiteRtModelCache.clearUnusedCaches(app, model, accelerator)
+                                                    localCacheOpRevision++
+                                                    notifyModelCacheChanged()
+                                                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                                        Toast.makeText(
+                                                            app,
+                                                            if (freed > 0L) {
+                                                                "Cleared ${formatCacheBytes(freed)} of unused acceleration caches"
+                                                            } else {
+                                                                "No unused acceleration caches cleared"
+                                                            },
+                                                            Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    }
                                                 }
-                                            }
-                                        },
-                                    )
+                                            },
+                                        )
+                                    }
                                     if (ttsDefault != null) {
                                         ModelTtsBackendRow(
                                             selected = selectedTts,

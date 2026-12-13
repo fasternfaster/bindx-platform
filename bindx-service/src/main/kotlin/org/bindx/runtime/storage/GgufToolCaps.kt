@@ -166,9 +166,10 @@ internal fun localModelCanThink(context: Context, model: LocalModelEntity): Bool
     val webApi = model.isCloud || model.fileUriString.startsWith("webapi://")
     if (webApi) return model.canThink
     val format = detectModelFormat(model.fileUriString, model.modality)
-    return if (format.equals("GGUF", ignoreCase = true) || model.fileUriString.endsWith(".gguf", ignoreCase = true)) {
-        GgufThinkingCaps.supportsThinking(context, model.fileUriString)
-    } else {
-        null
+    return when {
+        format.equals("GGUF", ignoreCase = true) || model.fileUriString.endsWith(".gguf", ignoreCase = true) ->
+            GgufThinkingCaps.supportsThinking(context, model.fileUriString)
+        format.equals("TensorFold", ignoreCase = true) -> true
+        else -> null
     }
 }
