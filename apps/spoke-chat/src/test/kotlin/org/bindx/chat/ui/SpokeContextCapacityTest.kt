@@ -24,6 +24,8 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStats
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ContextBudget
+import org.bindx.runtime.engine.LoadAccelerator
+import org.bindx.runtime.engine.MemoryBudget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -182,6 +184,44 @@ class SpokeContextCapacityTest {
 
         val cloudTuning = tightDevice.copy(isCloud = true, supportsGrow = false)
         assertNull(assessSpokeContextBudget(contextTokens = 32768, tuning = cloudTuning))
+    }
+
+    @Test
+    fun budgetAssessmentUsesMoeCacheBytesForStreamingModels() {
+        val device12G = MemoryBudget(
+            availMemBytes = 8L * 1024L * 1024L * 1024L,
+            totalMemBytes = 12L * 1024L * 1024L * 1024L,
+            lowMemory = false,
+        )
+        val weight47G = 47L * 1024L * 1024L * 1024L
+        val moeCache2G = 2048L * 1024L * 1024L
+        val streamingTuning = localTuning(
+            totalRamBytes = device12G.totalMemBytes,
+            availRamBytes = device12G.availMemBytes,
+        ).copy(
+            weightBytes = weight47G,
+            moeCacheBytes = moeCache2G,
+        )
+
+        val assessment = assessSpokeContextBudget(contextTokens = 4096, tuning = streamingTuning)
+        val expected = ContextBudget.assess(
+            nCtx = 4096,
+            weightBytes = weight47G,
+            accelerator = LoadAccelerator.GPU,
+            budget = device12G,
+            moeCacheBytes = moeCache2G,
+        )
+        assertNotNull(assessment)
+        assertEquals(expected.peak.totalBytes, assessment!!.peak.totalBytes)
+        assertEquals(expected.peak.weightBytes, assessment.peak.weightBytes)
+        assertEquals(expected.peak.kvBytes, assessment.peak.kvBytes)
+        assertFalse(assessment.overBudget)
+
+        val unstreamed = assessSpokeContextBudget(
+            contextTokens = 4096,
+            tuning = streamingTuning.copy(moeCacheBytes = 0L),
+        )
+        assertTrue(unstreamed!!.overBudget)
     }
 
     @Test

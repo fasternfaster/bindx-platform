@@ -781,6 +781,13 @@ class BindXService : Service() {
         }
         val weightBytes = if (isCloud) 0L else (weightHeader?.weightBytes?.takeIf { it > 0L } ?: model.sizeBytes)
         val declaredCtx = maxOf(model.contextWindow, weightHeader?.declaredContext ?: 0)
+        val moeStreaming = !isCloud && org.bindx.runtime.ui.models.ModelTuningPrefs.resolveMoeStreaming(tuningPrefs, model.modelId, model.fileUriString)
+        val moeCacheMib = if (!isCloud) org.bindx.runtime.ui.models.ModelTuningPrefs.resolveMoeCacheMib(tuningPrefs, model.modelId) else 0
+        val moeCacheBytes = if (!isCloud && (modelFormat == "TensorFold" || (moeStreaming && modelFormat == "GGUF"))) {
+            moeCacheMib.toLong() * 1024L * 1024L
+        } else {
+            0L
+        }
         val sliderMax = when {
             !supportsContextControl -> 2048
 
@@ -797,6 +804,7 @@ class BindXService : Service() {
                 accelerator = org.bindx.runtime.engine.LoadAccelerator.valueOf(accelerator),
                 hasProjector = hasProjector,
                 cachedBinaryBytes = cachedBinaryBytes,
+                moeCacheBytes = moeCacheBytes,
             )
         }
         val (_, recCtx) = org.bindx.runtime.ui.models.contextPresetsForModality(mod, model.contextWindow, model.hasSidecar)
@@ -825,6 +833,7 @@ class BindXService : Service() {
             .put("accelerator", accelerator)
             .put("hasProjector", hasProjector)
             .put("cachedBinaryBytes", cachedBinaryBytes)
+            .put("moeCacheBytes", moeCacheBytes)
             .put("availRamBytes", tuningBudget.availMemBytes)
             .put("totalRamBytes", tuningBudget.totalMemBytes)
             .put("lowMemory", tuningBudget.lowMemory)

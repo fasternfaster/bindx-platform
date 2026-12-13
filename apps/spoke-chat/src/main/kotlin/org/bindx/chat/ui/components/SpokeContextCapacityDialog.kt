@@ -163,6 +163,7 @@ fun assessSpokeContextBudget(
         budget = budget,
         hasProjector = tuning.hasProjector,
         cachedBinaryBytes = tuning.cachedBinaryBytes,
+        moeCacheBytes = tuning.moeCacheBytes,
     )
 }
 
