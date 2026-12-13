@@ -1,9 +1,11 @@
 package org.bindx.runtime.storage
 
 import java.io.ByteArrayInputStream
+import java.io.File
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -116,5 +118,17 @@ class TensorFoldPackDetectorTest {
             "/sdcard/Documents/LLM Models/Qwen4-35B-A3B-NVFP4",
             TensorFoldPackPath.directory("file:///sdcard/Documents/LLM Models/Qwen4-35B-A3B-NVFP4/config.json")?.replace('\\', '/'),
         )
+    }
+
+    @Test
+    fun `SafTensorFoldBridge detects directly readable directory`() {
+        val tempDir = createTempDir("tf-bridge-test")
+        try {
+            assertFalse(SafTensorFoldBridge.isDirectlyReadable(tempDir.absolutePath))
+            File(tempDir, "config.json").writeText("{}")
+            assertTrue(SafTensorFoldBridge.isDirectlyReadable(tempDir.absolutePath))
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

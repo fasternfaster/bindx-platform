@@ -43,6 +43,7 @@ import org.bindx.runtime.service.LargePromptFrame
 import org.bindx.runtime.service.VideoInGate
 import org.bindx.runtime.storage.Lfm3Family
 import org.bindx.runtime.storage.SafModelLoader
+import org.bindx.runtime.storage.SafTensorFoldBridge
 import org.bindx.runtime.storage.TensorFoldPackPath
 import org.json.JSONArray
 import org.json.JSONObject
@@ -116,6 +117,7 @@ internal class WorkerTextTurn(
     @Volatile private var residentWeightsEpoch: Long = 0
     private var opened = false
     internal val slots = SessionSlotMemory()
+    private val tensorFoldSafBridge by lazy { SafTensorFoldBridge(context) }
 
     /** True while the last llama turn read only a framed follow-up on the reused context. */
     internal var lastTurnWarm = false
@@ -176,6 +178,7 @@ internal class WorkerTextTurn(
 
     fun unload() {
         slots.discardAll()
+        tensorFoldSafBridge.closeAll()
         residentUri = null
         residentAccel = null
         residentVisionAccel = null
@@ -785,7 +788,10 @@ internal class WorkerTextTurn(
         val visionAccel = runCatching { AccelerationPreference.valueOf(spec.visionAcceleration) }
             .getOrDefault(if (format == ModelFormat.GGUF) AccelerationPreference.CPU_ONLY else AccelerationPreference.AUTO)
         if (format == ModelFormat.TENSORFOLD) {
-            val dirPath = TensorFoldPackPath.directory(spec.modelUri) ?: spec.modelUri
+            val dirPath =
+                tensorFoldSafBridge.resolveReadableDirectory(spec.modelId, spec.modelUri)
+                    ?: TensorFoldPackPath.directory(spec.modelUri)
+                    ?: spec.modelUri
             val config = EngineConfig(
                 contextLength = spec.nCtx,
                 threadCount = spec.nThreads,

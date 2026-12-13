@@ -91,6 +91,8 @@ internal object ModelFolderInspector {
             manifestJson != null ||
             accessor.exists("genie_config.json") ||
             accessor.exists("model_index.json") ||
+            accessor.exists("model.safetensors.index.json") ||
+            accessor.exists("hf_quant_config.json") ||
             run {
                 val parentUri = ModelFolderUris.parentDirectoryUri(model.fileUriString)
                 val configuredKeys = ModelFolderUris.folderDisplayKeys(
@@ -558,6 +560,8 @@ internal object ModelFolderInspector {
         val (role, status) = when {
             lower == "genie_config.json" -> "Genie Config" to AssetLoadStatus.LOADED
             lower == "model_index.json" -> "Pipeline Config" to AssetLoadStatus.LOADED
+            lower == "model.safetensors.index.json" -> "Shard Index" to AssetLoadStatus.LOADED
+            lower == "hf_quant_config.json" -> "Quantization Config" to AssetLoadStatus.LOADED
             lower == "tokenizer.json" -> "Tokenizer" to AssetLoadStatus.LOADED
             lower == "tokens.txt" -> "Tokens" to AssetLoadStatus.LOADED
             lower.endsWith(".model") -> "Tokenizer Model" to AssetLoadStatus.LOADED
