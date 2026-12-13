@@ -68,7 +68,7 @@ class TensorFoldRoutingTest {
             activeBackend = "TensorFold Vulkan",
         )
         assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
-        assertEquals("⚡ TensorFold Vulkan", report.badge)
+        assertEquals("🟢 TensorFold Vulkan", report.badge)
     }
 
     @Test
@@ -92,5 +92,18 @@ class TensorFoldRoutingTest {
             assessment.overBudget,
         )
         assertTrue(assessment.peak.totalBytes < 8_000_000_000L)
+    }
+
+    @Test
+    fun `buildTensorFoldThinkingPrompt renders Qwen4 chat template with thinking enabled`() {
+        val messagesJson = """[{"role":"system","content":"Be concise."},{"role":"user","content":"Hi"}]"""
+        val highPrompt = org.bindx.runtime.engine.worker.buildTensorFoldThinkingPrompt(messagesJson, -1)
+        assertTrue(highPrompt.startsWith("<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"))
+        assertTrue(highPrompt.contains("<|im_start|>system\nBe concise.<|im_end|>\n"))
+        assertTrue(highPrompt.contains("<|im_start|>user\nHi<|im_end|>\n"))
+        assertTrue(highPrompt.endsWith("<|im_start|>assistant\n<think>"))
+
+        val lowPrompt = org.bindx.runtime.engine.worker.buildTensorFoldThinkingPrompt(messagesJson, 512)
+        assertTrue(lowPrompt.startsWith("<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n"))
     }
 }

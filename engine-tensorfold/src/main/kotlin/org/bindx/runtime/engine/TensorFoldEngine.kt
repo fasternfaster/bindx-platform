@@ -108,12 +108,14 @@ class TensorFoldEngine(
         modelDir: String,
         messagesUtf8: ByteArray,
         bridge: Utf8DeltaBridge,
+        maxTokens: Int,
     ): Int
 
     private external fun nativeGenerateRaw(
         modelDir: String,
         promptUtf8: ByteArray,
         bridge: Utf8DeltaBridge,
+        maxTokens: Int,
     ): Int
 
     private external fun nativeStop()
@@ -173,10 +175,11 @@ class TensorFoldEngine(
     fun generateMessages(
         messagesJson: String,
         callback: TokenListener,
+        maxTokens: Int = 512,
     ) {
         val dir = loadedModelDir ?: throw InferenceException("TensorFoldEngine is not loaded.")
         val bridge = Utf8DeltaBridge(callback) { stop() }
-        val rc = nativeGenerateMessages(dir, messagesJson.toByteArray(Charsets.UTF_8), bridge)
+        val rc = nativeGenerateMessages(dir, messagesJson.toByteArray(Charsets.UTF_8), bridge, maxTokens)
         bridge.flushRemaining()
         if (rc == -2) {
             throw InferenceException("TensorFold Vulkan initialization or allocation failed (rc=-2).")
@@ -188,10 +191,11 @@ class TensorFoldEngine(
     fun generateRaw(
         renderedPrompt: String,
         callback: TokenListener,
+        maxTokens: Int = 1024,
     ) {
         val dir = loadedModelDir ?: throw InferenceException("TensorFoldEngine is not loaded.")
         val bridge = Utf8DeltaBridge(callback) { stop() }
-        val rc = nativeGenerateRaw(dir, renderedPrompt.toByteArray(Charsets.UTF_8), bridge)
+        val rc = nativeGenerateRaw(dir, renderedPrompt.toByteArray(Charsets.UTF_8), bridge, maxTokens)
         bridge.flushRemaining()
         if (rc == -2) {
             throw InferenceException("TensorFold Vulkan initialization or allocation failed (rc=-2).")

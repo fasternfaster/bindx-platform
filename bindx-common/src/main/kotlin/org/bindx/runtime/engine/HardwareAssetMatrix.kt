@@ -283,7 +283,7 @@ object HardwareAssetMatrix {
                 OptimizationTier.FULLY_ACCELERATED -> {
                     when {
                         isNpuDedicatedImage -> NPU_ONLY_IMAGE_BADGE
-                        isTensorFold -> "⚡ TensorFold Vulkan"
+                        isTensorFold -> "🟢 TensorFold Vulkan"
                         isGpuActive && !isNpuModel -> "🟢 GPU (OpenCL)"
                         isGpuActive -> "🟢 GPU (LiteRT)"
                         isLiteRtBundle -> "🟢 NPU (LiteRT)"

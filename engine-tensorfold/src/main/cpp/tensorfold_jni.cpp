@@ -1,9 +1,12 @@
 #include <android/log.h>
+#include <cstdio>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <jni.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <mutex>
+#include <vector>
 
 #define LOG_TAG "TensorFoldJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -50,16 +53,58 @@ struct StreamCtx {
     jmethodID onDeltaMethod;
     size_t prevLen;
     bool cancelled;
+    std::vector<uint8_t> pendingTail;
 };
+
+void setMaxTokensEnv(jint jMaxTokens) {
+    if (jMaxTokens <= 0) return;
+    int clamped = jMaxTokens > 1024 ? 1024 : static_cast<int>(jMaxTokens);
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%d", clamped);
+    setenv("TF_VK_CHAT_MAX_TOKENS", buf, 1);
+}
+
+void flushPendingTail(StreamCtx& ctx) {
+    if (ctx.cancelled || ctx.pendingTail.empty()) return;
+    jbyteArray arr = ctx.env->NewByteArray(static_cast<jsize>(ctx.pendingTail.size()));
+    if (!arr) return;
+    ctx.env->SetByteArrayRegion(
+        arr,
+        0,
+        static_cast<jsize>(ctx.pendingTail.size()),
+        reinterpret_cast<const jbyte*>(ctx.pendingTail.data())
+    );
+    ctx.env->CallBooleanMethod(ctx.bridge, ctx.onDeltaMethod, arr);
+    ctx.env->DeleteLocalRef(arr);
+    if (ctx.env->ExceptionCheck()) {
+        ctx.env->ExceptionClear();
+    }
+    ctx.pendingTail.clear();
+}
 
 void onTokenCallback(void* opaque, const uint8_t* bytes, size_t len) {
     auto* ctx = static_cast<StreamCtx*>(opaque);
-    if (!ctx || ctx->cancelled || !bytes || len <= ctx->prevLen) {
+    if (!ctx || ctx->cancelled || !bytes) {
         return;
     }
-    size_t deltaLen = len - ctx->prevLen;
+    // TensorFold's tokenizer.decode(..., true) emits U+FFFD (0xEF 0xBF 0xBD) when a
+    // multi-byte UTF-8 sequence (e.g. a 4-byte emoji) is split across two BPE tokens.
+    // Hold back any trailing 0xEF 0xBF 0xBD until the next token completes the codepoint.
+    size_t safeLen = len;
+    while (safeLen >= 3 &&
+           bytes[safeLen - 3] == 0xEF &&
+           bytes[safeLen - 2] == 0xBF &&
+           bytes[safeLen - 1] == 0xBD) {
+        safeLen -= 3;
+    }
+    ctx->pendingTail.assign(bytes + safeLen, bytes + len);
+
+    if (safeLen <= ctx->prevLen) {
+        return;
+    }
+    size_t deltaLen = safeLen - ctx->prevLen;
     const uint8_t* deltaPtr = bytes + ctx->prevLen;
-    ctx->prevLen = len;
+    ctx->prevLen = safeLen;
 
     jbyteArray arr = ctx->env->NewByteArray(static_cast<jsize>(deltaLen));
     if (!arr) {
@@ -97,7 +142,8 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
     jobject,
     jstring jModelDir,
     jbyteArray jMessagesUtf8,
-    jobject jBridge
+    jobject jBridge,
+    jint jMaxTokens
 ) {
     if (!ensureLoaded()) return -10;
     const char* modelDir = env->GetStringUTFChars(jModelDir, nullptr);
@@ -118,7 +164,8 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
         return -12;
     }
 
-    StreamCtx ctx{env, jBridge, onDelta, 0, false};
+    setMaxTokensEnv(jMaxTokens);
+    StreamCtx ctx{env, jBridge, onDelta, 0, false, {}};
     int rc = g_vk_generate_messages(
         modelDir,
         reinterpret_cast<const uint8_t*>(msgBytes),
@@ -126,6 +173,7 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
         onTokenCallback,
         &ctx
     );
+    flushPendingTail(ctx);
 
     env->ReleaseByteArrayElements(jMessagesUtf8, msgBytes, JNI_ABORT);
     env->ReleaseStringUTFChars(jModelDir, modelDir);
@@ -138,7 +186,8 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
     jobject,
     jstring jModelDir,
     jbyteArray jPromptUtf8,
-    jobject jBridge
+    jobject jBridge,
+    jint jMaxTokens
 ) {
     if (!ensureLoaded() || !g_generate_raw) return -10;
     const char* modelDir = env->GetStringUTFChars(jModelDir, nullptr);
@@ -159,7 +208,8 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
         return -12;
     }
 
-    StreamCtx ctx{env, jBridge, onDelta, 0, false};
+    setMaxTokensEnv(jMaxTokens);
+    StreamCtx ctx{env, jBridge, onDelta, 0, false, {}};
     int rc = g_generate_raw(
         modelDir,
         reinterpret_cast<const uint8_t*>(promptBytes),
@@ -167,6 +217,7 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
         onTokenCallback,
         &ctx
     );
+    flushPendingTail(ctx);
 
     env->ReleaseByteArrayElements(jPromptUtf8, promptBytes, JNI_ABORT);
     env->ReleaseStringUTFChars(jModelDir, modelDir);

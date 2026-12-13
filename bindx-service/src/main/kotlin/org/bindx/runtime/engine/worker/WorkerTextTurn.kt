@@ -874,3 +874,32 @@ internal class WorkerTextTurn(
         events.onError(code, message)
     }
 }
+
+internal fun buildTensorFoldThinkingPrompt(
+    messagesJson: String,
+    maxThoughtTokens: Int,
+): String {
+    val effort = if (maxThoughtTokens in 1..1024) "low" else "high"
+    val sb = StringBuilder()
+    sb.append("<|im_start|>system\nReasoning effort is set to ").append(effort).append(".<|im_end|>\n")
+    val arr = JSONArray(messagesJson)
+    for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val rawRole = obj.optString("role")
+        val role = if (rawRole == "developer") "system" else rawRole
+        val content = obj.optString("content")
+        when (role) {
+            "system", "user" -> {
+                sb.append("<|im_start|>").append(role).append('\n').append(content).append("<|im_end|>\n")
+            }
+            "assistant" -> {
+                sb.append("<|im_start|>assistant\n<think></think>").append(content.trim()).append("<|im_end|>\n")
+            }
+            "tool" -> {
+                sb.append("<|im_start|>tool\n").append(content).append("\n<|im_end|>\n")
+            }
+        }
+    }
+    sb.append("<|im_start|>assistant\n<think>")
+    return sb.toString()
+}

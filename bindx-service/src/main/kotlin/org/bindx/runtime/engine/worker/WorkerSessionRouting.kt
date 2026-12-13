@@ -44,8 +44,22 @@ internal fun WorkerTextTurn.generateSession(
     val tensorFold = engine.activeEngine as? TensorFoldEngine
     if (tensorFold != null) {
         val messagesJson = buildTensorFoldMessagesJson(prompt, system, chatMessagesJson)
+        val tfMaxTokens = (if (spec.maxTokens > 0) spec.maxTokens else 1024).coerceIn(64, 1024)
         try {
-            tensorFold.generateMessages(messagesJson, listener)
+            if (spec.maxThoughtTokens != 0) {
+                val rawPrompt = buildTensorFoldThinkingPrompt(messagesJson, spec.maxThoughtTokens)
+                var openedThink = false
+                val thinkingListener = TokenListener { token ->
+                    if (!openedThink && token.isNotEmpty()) {
+                        openedThink = true
+                        if (!listener.onToken("<think>")) return@TokenListener false
+                    }
+                    listener.onToken(token)
+                }
+                tensorFold.generateRaw(rawPrompt, thinkingListener, maxTokens = tfMaxTokens)
+            } else {
+                tensorFold.generateMessages(messagesJson, listener, maxTokens = tfMaxTokens)
+            }
             return true
         } catch (e: InferenceException) {
             if (e.message?.contains("rc=-2") == true) {
