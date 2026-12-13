@@ -9,21 +9,43 @@ import org.junit.Test
 
 class LoopGuardTest {
     @Test
-    fun `detects short exact cycle after 3 repeats`() {
+    fun `detects 8-token reasoning cycle after 3 repeats while ignoring short stutters`() {
         val guard = LoopGuard(LoopGuardMode.BALANCED)
-        val prefix = List(24) { "word$it " }
+        val prefix = List(48) { "word$it " }
         prefix.forEach { assertNull(guard.onToken(it)) }
 
-        val cycle = listOf("a ", "bolt ", "saw ")
-        var detected: LoopDetection? = null
+        // 3-token markdown/stutter repeat should not trigger (minPeriod = 8)
         repeat(4) {
+            assertNull(guard.onToken("---"))
+            assertNull(guard.onToken("\n"))
+            assertNull(guard.onToken("  "))
+        }
+
+        val cycle = List(8) { "loop$it " }
+        var detected: LoopDetection? = null
+        repeat(5) {
             for (tok in cycle) {
                 detected = guard.onToken(tok) ?: detected
             }
         }
         assertNotNull(detected)
         assertEquals(LoopKind.EXACT_PERIOD, detected!!.kind)
-        assertEquals(3, detected!!.periodTokens)
+        assertEquals(8, detected!!.periodTokens)
+    }
+
+    @Test
+    fun `resets window across end-think so drafted answers do not false-positive`() {
+        val guard = LoopGuard(LoopGuardMode.BALANCED)
+        assertNull(guard.onToken("<think>"))
+        assertTrue(guard.inThinking)
+
+        val draft = List(40) { "answer$it " }
+        draft.forEach { assertNull(guard.onToken(it)) }
+        assertNull(guard.onToken("</think>"))
+        assertFalse(guard.inThinking)
+
+        // Repeating the exact 40-token draft right after </think> must NOT trigger LoopGuard.
+        draft.forEach { assertNull(guard.onToken(it)) }
     }
 
     @Test

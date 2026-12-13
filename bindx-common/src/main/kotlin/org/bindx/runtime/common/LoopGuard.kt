@@ -38,11 +38,12 @@ data class LoopDetection(
 class LoopGuard(
     val mode: LoopGuardMode = LoopGuardMode.BALANCED,
 ) {
-    private val checkInterval = 4
-    private val minPeriod = 1
+    private val checkInterval = if (mode == LoopGuardMode.STRICT) 8 else 16
+    private val minPeriod = if (mode == LoopGuardMode.STRICT) 6 else 8
     private val maxPeriod = 128
-    private val minRepeats = if (mode == LoopGuardMode.STRICT) 2 else 3
-    private val minTotalTokens = if (mode == LoopGuardMode.STRICT) 24 else 32
+    private val minRepeats = 3
+    private val longPeriodThreshold = if (mode == LoopGuardMode.STRICT) 16 else 32
+    private val minTotalTokens = if (mode == LoopGuardMode.STRICT) 48 else 64
     private val fuzzyInterval = if (mode == LoopGuardMode.STRICT) 48 else 64
     private val compressionThreshold = if (mode == LoopGuardMode.STRICT) 0.26 else 0.22
     private val ngramThreshold = if (mode == LoopGuardMode.STRICT) 0.38 else 0.30
@@ -61,8 +62,23 @@ class LoopGuard(
         if (mode == LoopGuardMode.OFF || detection != null) return detection
         if (token.isEmpty()) return null
 
+        val wasInThinking = inThinking
         decoded.append(token)
         updateThinkingState()
+        if (wasInThinking && !inThinking) {
+            val closeIdx = decoded.lastIndexOf("</think>")
+            val suffix = if (closeIdx >= 0) decoded.substring(closeIdx + "</think>".length) else ""
+            tokenHashes.clear()
+            tokenEndOffsets.clear()
+            decoded.setLength(0)
+            if (suffix.isNotEmpty()) {
+                decoded.append(suffix)
+                tokenHashes.add(suffix.hashCode())
+                tokenEndOffsets.add(decoded.length)
+            }
+            return null
+        }
+
         tokenHashes.add(token.hashCode())
         tokenEndOffsets.add(decoded.length)
 
@@ -70,7 +86,7 @@ class LoopGuard(
         if (n >= minTotalTokens && n % checkInterval == 0) {
             val period = findExactPeriod(n)
             if (period > 0) {
-                val req = if (period >= 32) 2 else minRepeats
+                val req = if (period >= longPeriodThreshold) 2 else minRepeats
                 val hit = LoopDetection(
                     kind = LoopKind.EXACT_PERIOD,
                     periodTokens = period,
@@ -124,7 +140,7 @@ class LoopGuard(
     private fun findExactPeriod(n: Int): Int {
         val maxP = minOf(maxPeriod, n / 2)
         for (p in minPeriod..maxP) {
-            val requiredRepeats = if (p >= 32) 2 else minRepeats
+            val requiredRepeats = if (p >= longPeriodThreshold) 2 else minRepeats
             val span = p * requiredRepeats
             if (n < span) continue
             if (slicesEqual(n - span, n - span + p, span - p)) {
