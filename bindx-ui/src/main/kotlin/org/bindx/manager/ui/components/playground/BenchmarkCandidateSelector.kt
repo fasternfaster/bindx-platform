@@ -715,31 +715,31 @@ private fun BenchmarkCustomTuningDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (isTensorFold) {
-                    Text("Dense Precision (TF_VK_Q4)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Inference Precision", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(null to "Hub", true to "Fast (4b)", false to "Exact (8b)").forEach { (v, label) ->
                             FilterChip(selected = fastMode == v, onClick = { fastMode = v }, label = { Text(label, fontSize = 11.sp) })
                         }
                     }
-                    Text("Expert Cache Precision (TF_VK_EXP_BITS)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Expert Cache Precision", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(null to "Hub", 4 to "4-bit", 3 to "3-bit", 2 to "2-bit").forEach { (v, label) ->
                             FilterChip(selected = expBits == v, onClick = { expBits = v }, label = { Text(label, fontSize = 11.sp) })
                         }
                     }
-                    Text("MoE Cache (TF_VK_CACHE_MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("MoE Expert Cache", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(null to "Hub", 1024 to "1024M", 1536 to "1536M", 2048 to "2048M", 3072 to "3072M").forEach { (v, label) ->
                             FilterChip(selected = cacheMib == v, onClick = { cacheMib = v }, label = { Text(label, fontSize = 11.sp) })
                         }
                     }
-                    Text("MTP Draft Head (TF_VK_MTP)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("MTP Draft Head", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(null to "Hub", true to "On", false to "Off").forEach { (v, label) ->
                             FilterChip(selected = mtpEnabled == v, onClick = { mtpEnabled = v }, label = { Text(label, fontSize = 11.sp) })
                         }
                     }
-                    Text("Prefill Chunk (TF_VK_PREFILL_CHUNK)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Prefill Chunk", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(null to "Hub", 0 to "Off", 32 to "32", 64 to "64", 128 to "128").forEach { (v, label) ->
                             FilterChip(selected = prefillChunk == v, onClick = { prefillChunk = v }, label = { Text(label, fontSize = 11.sp) })

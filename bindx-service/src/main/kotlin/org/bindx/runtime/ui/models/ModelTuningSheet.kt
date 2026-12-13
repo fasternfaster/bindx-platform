@@ -846,7 +846,7 @@ fun ModelTuningSheet(
                                     }
                                     CompactKnobHeader(
                                         title = "Loop guard",
-                                        infoText = "Detects repeating token cycles and fuzzy loops. Inside <think>, closes reasoning and prompts a final answer; in the answer, stops cleanly.",
+                                        infoText = "Detects stuck reasoning or output loops and recovers cleanly (closes thinking to prompt a final answer, or stops a looping answer).\n\n• Off: No loop detection.\n• Balanced (default): Checks every 16 tokens for 8+ token cycles (3 repeats, or 2 repeats for long 32+ token cycles) plus periodic fuzzy checks. Ignores short stutters and formatting.\n• Strict: Checks every 8 tokens for 6+ token cycles (2 repeats for 16+ token cycles) with tighter fuzzy thresholds to cut off loops sooner.",
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -999,7 +999,7 @@ fun ModelTuningSheet(
                                             val moeEntry = rememberExactEntry()
                                             CompactKnobHeader(
                                                 title = "MoE expert cache",
-                                                infoText = "Bounded GPU cache for hot MoE experts (512–4096 MiB).",
+                                                infoText = "How much GPU RAM is reserved to cache the most frequently used experts (512–4096 MiB). Larger caches reduce storage reads and speed up replies, but leave less memory for Android.",
                                                 valueText = "$moeCacheMib MiB",
                                                 onValueClick = {
                                                     val raw = moeEntry.takeBadgeTap(moeCacheMib.toString())
@@ -1046,7 +1046,7 @@ fun ModelTuningSheet(
                                     if (modelFormat == "TensorFold") {
                                         CompactKnobHeader(
                                             title = "Inference precision",
-                                            infoText = "Fast quantizes dense weights to 4-bit (TF_VK_Q4=1); Exact keeps native 8-bit dense weights (TF_VK_Q4=0).",
+                                            infoText = "Controls the precision of the always-active dense layers.\n\n• Fast (4-bit): Compresses dense weights to 4-bit for faster replies and lower RAM usage (recommended on 12 GB phones).\n• Exact (8-bit): Keeps the checkpoint's native 8-bit dense weights for maximum accuracy, but runs slower and uses more RAM (pair with a 1536 MiB MoE cache on 12 GB devices).",
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -1062,7 +1062,7 @@ fun ModelTuningSheet(
                                         }
                                         CompactKnobHeader(
                                             title = "Expert cache precision",
-                                            infoText = "Transcodes cached experts in RAM (TF_VK_EXP_BITS). 4-bit preserves full reasoning quality; 2-bit is faster but experimental.",
+                                            infoText = "Controls the precision of routed MoE experts stored in the GPU cache.\n\n• 4-bit (recommended): Native checkpoint precision with full reasoning quality.\n• 3-bit / 2-bit: Compresses cached experts further so more fit in RAM for faster decode, but lower bit-widths (especially 2-bit) can hurt reasoning stability.",
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -1084,7 +1084,7 @@ fun ModelTuningSheet(
                                             Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                                 CompactKnobHeader(
                                                     title = "MTP draft head",
-                                                    infoText = "Multi-token prediction speculative decode (TF_VK_MTP).",
+                                                    infoText = "Uses the model's built-in multi-token prediction head to draft and verify two tokens per pass. Leaving this On typically speeds up generation by ~25% with identical output.",
                                                 )
                                             }
                                             CompactSwitch(
@@ -1094,7 +1094,7 @@ fun ModelTuningSheet(
                                         }
                                         CompactKnobHeader(
                                             title = "Prefill chunk",
-                                            infoText = "Layer-major prompt prefill chunk size (TF_VK_PREFILL_CHUNK).",
+                                            infoText = "Processes prompt tokens in layer-by-layer chunks of this size instead of one token at a time. Setting 64 speeds up prompt reading (especially for long chats) without changing output quality.",
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
