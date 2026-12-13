@@ -149,6 +149,9 @@ fun contextLoadAccelerator(
 
         uri.endsWith(".bin") -> LoadAccelerator.NPU
 
+        (uri.endsWith("/config.json") || uri.endsWith("%2fconfig.json") || uri == "config.json") &&
+            uri.contains("qwen4") -> LoadAccelerator.GPU
+
         // GGUF: OpenCL on an explicit GPU choice, Hexagon HTP on an explicit NPU choice.
         uri.endsWith(".gguf") && preference == AccelerationPreference.PREFER_NPU -> LoadAccelerator.NPU
         preference == AccelerationPreference.PREFER_GPU -> LoadAccelerator.GPU

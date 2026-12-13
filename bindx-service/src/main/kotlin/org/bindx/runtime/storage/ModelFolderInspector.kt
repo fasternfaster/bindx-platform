@@ -517,7 +517,17 @@ internal object ModelFolderInspector {
             emptyList()
         }
 
-        val manifestEngine = manifestJson?.optString("engine")?.takeIf { it.isNotBlank() }
+        val manifestEngine =
+            manifestJson?.optString("engine")?.takeIf { it.isNotBlank() }
+                ?: if (folderFiles.any {
+                        it.name.equals("model.safetensors.index.json", ignoreCase = true) ||
+                            it.name.equals("hf_quant_config.json", ignoreCase = true)
+                    }
+                ) {
+                    "TensorFold Vulkan"
+                } else {
+                    null
+                }
         return ModelFolderSummary(
             folderDisplayPath = folderDisplayPath,
             isDedicatedFolder = isDedicatedFolder,

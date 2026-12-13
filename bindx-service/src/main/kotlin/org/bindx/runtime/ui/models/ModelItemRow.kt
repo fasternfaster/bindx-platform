@@ -424,6 +424,11 @@ internal fun detectModelFormat(fileUriString: String, modality: String? = null):
 
         clean.endsWith(".safetensors") -> "Safetensors"
 
+        (leaf == "config.json" || leaf.endsWith("%2fconfig.json")) && (
+            clean.contains("qwen4") ||
+                org.bindx.runtime.storage.TensorFoldPackPath.isTensorFoldUri(fileUriString)
+            ) -> "TensorFold"
+
         clean.endsWith(".serialized.bin") || clean.contains("qairt") || clean.contains("geniex") -> "QNN"
 
         // EPContext diffusion / inpaint models (e.g. realvis51-inpaint-npu-8elite) run on QNN NPU via ORT

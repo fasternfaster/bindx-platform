@@ -1153,7 +1153,8 @@ internal class TextInferencePath(
         // The peak plan runs only for a load. A resident model (LiteRT included: the worker keeps the engine and opens a
         // new conversation per turn) must not be planned again, or the plan can evict the very model this turn uses.
         val moeCacheBytes = when {
-            format == ModelFormat.TENSORFOLD -> 2_500_000_000L
+            format == ModelFormat.TENSORFOLD ->
+                ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId).toLong() * 1024L * 1024L
             format == ModelFormat.GGUF && ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString) ->
                 ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId).toLong() * 1024L * 1024L
             else -> 0L

@@ -1,7 +1,10 @@
 package org.bindx.runtime.engine
 
+import org.bindx.runtime.common.ContextBudget
+import org.bindx.runtime.ui.models.detectModelFormat
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +51,46 @@ class TensorFoldRoutingTest {
         assertEquals(2, arr.length())
         assertEquals("system", arr.getJSONObject(0).getString("role"))
         assertEquals("user", arr.getJSONObject(1).getString("role"))
+    }
+
+    @Test
+    fun `detectModelFormat and HardwareAssetMatrix recognize TensorFold Qwen4`() {
+        val uri =
+            "content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FLLM%20Models/" +
+                "document/primary%3ADocuments%2FLLM%20Models%2FQwen4-35B-A3B-NVFP4%2Fconfig.json"
+        assertEquals("TensorFold", detectModelFormat(uri, "TEXT_LLM"))
+
+        val report = HardwareAssetMatrix.evaluate(
+            modelUriOrPath = uri,
+            hasSidecar = true,
+            socModel = "SM8750",
+            modality = "TEXT_LLM",
+            activeBackend = "TensorFold Vulkan",
+        )
+        assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
+        assertEquals("⚡ TensorFold Vulkan", report.badge)
+    }
+
+    @Test
+    fun `ContextBudget assess estimates bounded RAM for 47GB TensorFold MoE`() {
+        val budget = MemoryBudget(
+            availMemBytes = 3_800_000_000L,
+            totalMemBytes = 11_600_000_000L,
+            lowMemory = false,
+            swapFreeBytes = 8_000_000_000L,
+            swapTotalBytes = 8_000_000_000L,
+        )
+        val assessment = ContextBudget.assess(
+            nCtx = 4096,
+            weightBytes = 47_386_974_943L,
+            accelerator = LoadAccelerator.GPU,
+            budget = budget,
+            moeCacheBytes = 2048L * 1024L * 1024L,
+        )
+        assertFalse(
+            "Expected 47GB TensorFold MoE with 2GB cache to fit 12GB phone, got peak=${assessment.peak.totalBytes}",
+            assessment.overBudget,
+        )
+        assertTrue(assessment.peak.totalBytes < 8_000_000_000L)
     }
 }

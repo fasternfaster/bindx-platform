@@ -210,6 +210,12 @@ object HardwareAssetMatrix {
                 modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
                 (modality != null && !modality.equals("TEXT_LLM", ignoreCase = true) && !modality.equals("VISION", ignoreCase = true))
 
+        val isTensorFold =
+            !isNonLlm && (
+                activeBackend?.contains("TensorFold", ignoreCase = true) == true ||
+                    (clean.endsWith("config.json", ignoreCase = true) && clean.contains("qwen4", ignoreCase = true))
+                )
+
         val isLiteRtBundle =
             !isNonLlm && (
                 clean.endsWith(".litertlm", ignoreCase = true) ||
@@ -250,6 +256,8 @@ object HardwareAssetMatrix {
             when {
                 isNpuDedicatedImage -> OptimizationTier.FULLY_ACCELERATED
 
+                isTensorFold -> OptimizationTier.FULLY_ACCELERATED
+
                 isNonLlm -> OptimizationTier.PLATFORM_NATIVE
 
                 cpuChosen -> OptimizationTier.PLATFORM_NATIVE
@@ -275,6 +283,7 @@ object HardwareAssetMatrix {
                 OptimizationTier.FULLY_ACCELERATED -> {
                     when {
                         isNpuDedicatedImage -> NPU_ONLY_IMAGE_BADGE
+                        isTensorFold -> "⚡ TensorFold Vulkan"
                         isGpuActive && !isNpuModel -> "🟢 GPU (OpenCL)"
                         isGpuActive -> "🟢 GPU (LiteRT)"
                         isLiteRtBundle -> "🟢 NPU (LiteRT)"

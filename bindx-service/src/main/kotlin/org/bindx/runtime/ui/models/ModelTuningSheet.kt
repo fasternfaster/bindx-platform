@@ -442,7 +442,11 @@ fun ModelTuningSheet(
     }
     var moeStreaming by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveMoeStreaming(prefs, model.modelId, model.fileUriString)) }
     var moeCacheMib by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveMoeCacheMib(prefs, model.modelId)) }
-    val moeCacheBytes = if (moeStreaming && modelFormat == "GGUF") moeCacheMib * 1024L * 1024L else 0L
+    val moeCacheBytes = if (modelFormat == "TensorFold" || (moeStreaming && modelFormat == "GGUF")) {
+        moeCacheMib * 1024L * 1024L
+    } else {
+        0L
+    }
     val contextBudget = if (linearContext && !isCloud) {
         ContextBudget.assess(
             nCtx = contextSize,
@@ -944,7 +948,8 @@ fun ModelTuningSheet(
                                         sliderMax = contextSliderMax,
                                         coResidencyNote = contextBudget?.coResidencyNote,
                                     )
-                                    if (modelFormat == "GGUF") {
+                                    if (modelFormat == "GGUF" || modelFormat == "TensorFold") {
+                                        val isTensorFold = modelFormat == "TensorFold"
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -953,16 +958,20 @@ fun ModelTuningSheet(
                                             Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                                 TuningKnobLabel(
                                                     title = "MoE expert streaming",
-                                                    valueText = if (moeStreaming) "On" else "Off",
-                                                    help = "Lazy-mmap routed experts & Engram on storage; cache hot experts in GPU RAM (Vulkan).",
+                                                    valueText = if (isTensorFold) "On (TensorFold Vulkan)" else if (moeStreaming) "On" else "Off",
+                                                    help = if (isTensorFold) {
+                                                        "TensorFold Vulkan flash-streams routed MoE experts from storage and caches hot experts in GPU RAM."
+                                                    } else {
+                                                        "Lazy-mmap routed experts & Engram on storage; cache hot experts in GPU RAM (Vulkan)."
+                                                    },
                                                 )
                                             }
                                             CompactSwitch(
-                                                checked = moeStreaming,
-                                                onCheckedChange = { moeStreaming = it },
+                                                checked = if (isTensorFold) true else moeStreaming,
+                                                onCheckedChange = { if (!isTensorFold) moeStreaming = it },
                                             )
                                         }
-                                        if (moeStreaming) {
+                                        if (moeStreaming || isTensorFold) {
                                             val moeEntry = rememberExactEntry()
                                             TuningKnobLabel(
                                                 title = "MoE expert cache",

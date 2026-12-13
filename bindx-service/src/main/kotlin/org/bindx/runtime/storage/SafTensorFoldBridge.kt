@@ -3,6 +3,7 @@ package org.bindx.runtime.storage
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.system.Os
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
@@ -69,18 +70,33 @@ internal class SafTensorFoldBridge(
     }
 
     private fun resolvePackDocumentDir(uri: Uri): DocumentFile? {
+        val treeDoc = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
+        if (treeDoc != null && treeDoc.isDirectory) {
+            val treeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+            if (!treeId.isNullOrBlank() && !docId.isNullOrBlank() && docId.startsWith(treeId)) {
+                val rel = docId.removePrefix(treeId).trimStart('/')
+                val relDir = if (rel.endsWith(".json", ignoreCase = true) || rel.endsWith(".safetensors", ignoreCase = true)) {
+                    rel.substringBeforeLast('/', "")
+                } else {
+                    rel
+                }
+                var cursor: DocumentFile? = treeDoc
+                for (segment in relDir.split('/').filter { it.isNotBlank() }) {
+                    cursor = cursor?.findFile(segment)
+                }
+                if (cursor != null && cursor.isDirectory && cursor.findFile("config.json") != null) {
+                    return cursor
+                }
+            }
+            val targetName = TensorFoldPackPath.directory(uri.toString())?.let { File(it).name }
+            if (!targetName.isNullOrBlank()) {
+                treeDoc.findFile(targetName)?.takeIf { it.isDirectory }?.let { return it }
+            }
+            if (treeDoc.findFile("config.json") != null) return treeDoc
+        }
         val doc = DocumentFile.fromSingleUri(context, uri)
         if (doc != null && doc.isDirectory) return doc
-        val tree = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
-        if (tree != null && tree.isDirectory) {
-            // Find the folder whose child matches or contains config.json
-            val path = TensorFoldPackPath.directory(uri.toString())
-            val targetName = path?.let { File(it).name }
-            if (!targetName.isNullOrBlank()) {
-                tree.findFile(targetName)?.takeIf { it.isDirectory }?.let { return it }
-            }
-            if (tree.findFile("config.json") != null) return tree
-        }
         return doc?.parentFile
     }
 
