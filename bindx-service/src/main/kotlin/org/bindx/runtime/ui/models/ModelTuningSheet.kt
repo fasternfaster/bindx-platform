@@ -442,6 +442,10 @@ fun ModelTuningSheet(
     }
     var moeStreaming by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveMoeStreaming(prefs, model.modelId, model.fileUriString)) }
     var moeCacheMib by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveMoeCacheMib(prefs, model.modelId)) }
+    var tfFastMode by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveTfFastMode(prefs, model.modelId)) }
+    var tfExpBits by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveTfExpBits(prefs, model.modelId)) }
+    var tfMtpEnabled by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveTfMtp(prefs, model.modelId)) }
+    var tfPrefillChunk by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveTfPrefillChunk(prefs, model.modelId)) }
     val moeCacheBytes = if (modelFormat == "TensorFold" || (moeStreaming && modelFormat == "GGUF")) {
         moeCacheMib * 1024L * 1024L
     } else {
@@ -1017,6 +1021,76 @@ fun ModelTuningSheet(
                                                 ),
                                             )
                                         }
+                                        if (isTensorFold) {
+                                            TuningKnobLabel(
+                                                title = "Inference precision",
+                                                valueText = if (tfFastMode) "Fast (4-bit)" else "Exact (8-bit)",
+                                                help = "Fast quantizes dense weights to 4-bit (TF_VK_Q4=1); Exact keeps native 8-bit dense weights (TF_VK_Q4=0).",
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                listOf(true to "Fast (4-bit)", false to "Exact (8-bit)").forEach { (fast, label) ->
+                                                    FilterChip(
+                                                        selected = tfFastMode == fast,
+                                                        onClick = { tfFastMode = fast },
+                                                        label = { Text(label) },
+                                                    )
+                                                }
+                                            }
+                                            TuningKnobLabel(
+                                                title = "Expert cache precision",
+                                                valueText = "$tfExpBits-bit",
+                                                help = "Transcodes cached experts in RAM (TF_VK_EXP_BITS). Lower bits fit more experts in cache.",
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                listOf(4, 3, 2).forEach { bits ->
+                                                    FilterChip(
+                                                        selected = tfExpBits == bits,
+                                                        onClick = { tfExpBits = bits },
+                                                        label = { Text("$bits-bit") },
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                    TuningKnobLabel(
+                                                        title = "MTP draft head",
+                                                        valueText = if (tfMtpEnabled) "On" else "Off",
+                                                        help = "Multi-token prediction speculative decode (TF_VK_MTP).",
+                                                    )
+                                                }
+                                                CompactSwitch(
+                                                    checked = tfMtpEnabled,
+                                                    onCheckedChange = { tfMtpEnabled = it },
+                                                )
+                                            }
+                                            TuningKnobLabel(
+                                                title = "Prefill chunk",
+                                                valueText = if (tfPrefillChunk == 0) "Off" else "$tfPrefillChunk tok",
+                                                help = "Layer-major prompt prefill chunk size (TF_VK_PREFILL_CHUNK).",
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                listOf(0 to "Off", 32 to "32", 64 to "64", 128 to "128").forEach { (chunk, label) ->
+                                                    FilterChip(
+                                                        selected = tfPrefillChunk == chunk,
+                                                        onClick = { tfPrefillChunk = chunk },
+                                                        label = { Text(label) },
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                     ModelRamFootprintCard(ram)
                                     ModelThreadKnob(
@@ -1363,6 +1437,24 @@ fun ModelTuningSheet(
                                 editor
                                     .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
                                     .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat, ggufGpuAvailable).name)
+                                if (modelFormat == "GGUF" || modelFormat == "TensorFold") {
+                                    ModelTuningPrefs.applyMoeStreaming(
+                                        editor,
+                                        model.modelId,
+                                        enabled = if (modelFormat == "TensorFold") true else moeStreaming,
+                                        cacheMib = moeCacheMib,
+                                    )
+                                }
+                                if (modelFormat == "TensorFold") {
+                                    ModelTuningPrefs.applyTensorFoldTuning(
+                                        editor,
+                                        model.modelId,
+                                        fastMode = tfFastMode,
+                                        expBits = tfExpBits,
+                                        mtpEnabled = tfMtpEnabled,
+                                        prefillChunk = tfPrefillChunk,
+                                    )
+                                }
                             }
                             if (ttsDefault != null && !isCloud) {
                                 if (selectedTts.isBlank()) {

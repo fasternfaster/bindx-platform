@@ -11,6 +11,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class TensorFoldTuning(
+    val maxTokens: Int = 512,
+    val fastMode: Boolean = true,
+    val expBits: Int = 4,
+    val cacheMib: Int = 0,
+    val mtpEnabled: Boolean = true,
+    val prefillChunk: Int = 0,
+)
+
 /**
  * TensorFold Vulkan inference engine (`ENG-01.9`) for sharded Qwen 4 MoE NVFP4 checkpoints.
  * Wraps `libtensorfold_vulkan.so` (cross-compiled from ThinkOffApp/TensorFold@android-0.4.2)
@@ -109,6 +118,11 @@ class TensorFoldEngine(
         messagesUtf8: ByteArray,
         bridge: Utf8DeltaBridge,
         maxTokens: Int,
+        fastMode: Boolean,
+        expBits: Int,
+        cacheMib: Int,
+        mtpEnabled: Boolean,
+        prefillChunk: Int,
     ): Int
 
     private external fun nativeGenerateRaw(
@@ -116,6 +130,11 @@ class TensorFoldEngine(
         promptUtf8: ByteArray,
         bridge: Utf8DeltaBridge,
         maxTokens: Int,
+        fastMode: Boolean,
+        expBits: Int,
+        cacheMib: Int,
+        mtpEnabled: Boolean,
+        prefillChunk: Int,
     ): Int
 
     private external fun nativeStop()
@@ -175,11 +194,21 @@ class TensorFoldEngine(
     fun generateMessages(
         messagesJson: String,
         callback: TokenListener,
-        maxTokens: Int = 512,
+        tuning: TensorFoldTuning = TensorFoldTuning(),
     ) {
         val dir = loadedModelDir ?: throw InferenceException("TensorFoldEngine is not loaded.")
         val bridge = Utf8DeltaBridge(callback) { stop() }
-        val rc = nativeGenerateMessages(dir, messagesJson.toByteArray(Charsets.UTF_8), bridge, maxTokens)
+        val rc = nativeGenerateMessages(
+            dir,
+            messagesJson.toByteArray(Charsets.UTF_8),
+            bridge,
+            tuning.maxTokens,
+            tuning.fastMode,
+            tuning.expBits,
+            tuning.cacheMib,
+            tuning.mtpEnabled,
+            tuning.prefillChunk,
+        )
         bridge.flushRemaining()
         if (rc == -2) {
             throw InferenceException("TensorFold Vulkan initialization or allocation failed (rc=-2).")
@@ -191,11 +220,21 @@ class TensorFoldEngine(
     fun generateRaw(
         renderedPrompt: String,
         callback: TokenListener,
-        maxTokens: Int = 1024,
+        tuning: TensorFoldTuning = TensorFoldTuning(maxTokens = 1024),
     ) {
         val dir = loadedModelDir ?: throw InferenceException("TensorFoldEngine is not loaded.")
         val bridge = Utf8DeltaBridge(callback) { stop() }
-        val rc = nativeGenerateRaw(dir, renderedPrompt.toByteArray(Charsets.UTF_8), bridge, maxTokens)
+        val rc = nativeGenerateRaw(
+            dir,
+            renderedPrompt.toByteArray(Charsets.UTF_8),
+            bridge,
+            tuning.maxTokens,
+            tuning.fastMode,
+            tuning.expBits,
+            tuning.cacheMib,
+            tuning.mtpEnabled,
+            tuning.prefillChunk,
+        )
         bridge.flushRemaining()
         if (rc == -2) {
             throw InferenceException("TensorFold Vulkan initialization or allocation failed (rc=-2).")

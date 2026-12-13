@@ -106,4 +106,39 @@ class TensorFoldRoutingTest {
         val lowPrompt = org.bindx.runtime.engine.worker.buildTensorFoldThinkingPrompt(messagesJson, 512)
         assertTrue(lowPrompt.startsWith("<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n"))
     }
+
+    @Test
+    fun `WorkerLoadSpec round-trips TensorFold tuning fields`() {
+        val spec = org.bindx.runtime.engine.worker.WorkerLoadSpec(
+            modelUri = "content://example/config.json",
+            sizeBytes = 47_386_974_943L,
+            format = "TENSORFOLD",
+            nCtx = 2048,
+            nThreads = 4,
+            temperature = 0.7f,
+            topP = 0.9f,
+            topK = 40,
+            maxTokens = 512,
+            projectorUri = null,
+            acceleration = "AUTO",
+            applyChatTemplate = true,
+            expectShaderCompile = false,
+            modelId = "tf-qwen4-35b-a3b-nvfp4",
+            modality = "TEXT_LLM",
+            displayName = "Qwen4",
+            swapFrom = "",
+            swapTo = "",
+            moeCacheMib = 3072,
+            tfFastMode = false,
+            tfExpBits = 3,
+            tfMtpEnabled = false,
+            tfPrefillChunk = 64,
+        )
+        val restored = org.bindx.runtime.engine.worker.WorkerLoadSpec.fromJson(spec.toJson())
+        assertEquals(3072, restored.moeCacheMib)
+        assertFalse(restored.tfFastMode)
+        assertEquals(3, restored.tfExpBits)
+        assertFalse(restored.tfMtpEnabled)
+        assertEquals(64, restored.tfPrefillChunk)
+    }
 }

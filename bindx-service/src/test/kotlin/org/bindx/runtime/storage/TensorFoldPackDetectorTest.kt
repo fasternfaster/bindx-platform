@@ -126,6 +126,9 @@ class TensorFoldPackDetectorTest {
         try {
             assertFalse(SafTensorFoldBridge.isDirectlyReadable(tempDir.absolutePath))
             File(tempDir, "config.json").writeText("{}")
+            assertFalse(SafTensorFoldBridge.isDirectlyReadable(tempDir.absolutePath))
+            File(tempDir, "tokenizer.json").writeText("{}")
+            File(tempDir, "model-00001-of-00001.safetensors").writeBytes(byteArrayOf(1, 2, 3))
             assertTrue(SafTensorFoldBridge.isDirectlyReadable(tempDir.absolutePath))
         } finally {
             tempDir.deleteRecursively()

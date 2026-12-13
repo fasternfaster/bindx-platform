@@ -37,6 +37,11 @@ internal data class WorkerLoadSpec(
     val mixedVoice: String? = null,
     /** Paired Gemma 4 MTP draft GGUF. Null leaves the text load unchanged. */
     val draftUri: String? = null,
+    val moeCacheMib: Int = 0,
+    val tfFastMode: Boolean = true,
+    val tfExpBits: Int = 4,
+    val tfMtpEnabled: Boolean = true,
+    val tfPrefillChunk: Int = 0,
 ) {
     fun toJson(): String = JSONObject()
         .put("modelUri", modelUri)
@@ -69,6 +74,11 @@ internal data class WorkerLoadSpec(
         .put("mixedAudio", mixedAudio)
         .put("mixedVoice", mixedVoice ?: JSONObject.NULL)
         .put("draftUri", draftUri ?: JSONObject.NULL)
+        .put("moeCacheMib", moeCacheMib)
+        .put("tfFastMode", tfFastMode)
+        .put("tfExpBits", tfExpBits)
+        .put("tfMtpEnabled", tfMtpEnabled)
+        .put("tfPrefillChunk", tfPrefillChunk)
         .toString()
 
     companion object {
@@ -111,6 +121,11 @@ internal data class WorkerLoadSpec(
                 mixedAudio = o.optBoolean("mixedAudio", false),
                 mixedVoice = if (o.isNull("mixedVoice")) null else o.optString("mixedVoice").ifBlank { null },
                 draftUri = if (o.isNull("draftUri")) null else o.optString("draftUri").ifBlank { null },
+                moeCacheMib = o.optInt("moeCacheMib", 0),
+                tfFastMode = o.optBoolean("tfFastMode", true),
+                tfExpBits = o.optInt("tfExpBits", 4),
+                tfMtpEnabled = o.optBoolean("tfMtpEnabled", true),
+                tfPrefillChunk = o.optInt("tfPrefillChunk", 0),
             )
         }
     }

@@ -45,6 +45,14 @@ internal fun WorkerTextTurn.generateSession(
     if (tensorFold != null) {
         val messagesJson = buildTensorFoldMessagesJson(prompt, system, chatMessagesJson)
         val tfMaxTokens = (if (spec.maxTokens > 0) spec.maxTokens else 1024).coerceIn(64, 1024)
+        val tuning = org.bindx.runtime.engine.TensorFoldTuning(
+            maxTokens = tfMaxTokens,
+            fastMode = spec.tfFastMode,
+            expBits = spec.tfExpBits,
+            cacheMib = spec.moeCacheMib,
+            mtpEnabled = spec.tfMtpEnabled,
+            prefillChunk = spec.tfPrefillChunk,
+        )
         try {
             if (spec.maxThoughtTokens != 0) {
                 val rawPrompt = buildTensorFoldThinkingPrompt(messagesJson, spec.maxThoughtTokens)
@@ -56,9 +64,9 @@ internal fun WorkerTextTurn.generateSession(
                     }
                     listener.onToken(token)
                 }
-                tensorFold.generateRaw(rawPrompt, thinkingListener, maxTokens = tfMaxTokens)
+                tensorFold.generateRaw(rawPrompt, thinkingListener, tuning)
             } else {
-                tensorFold.generateMessages(messagesJson, listener, maxTokens = tfMaxTokens)
+                tensorFold.generateMessages(messagesJson, listener, tuning)
             }
             return true
         } catch (e: InferenceException) {

@@ -122,6 +122,41 @@ object ModelTuningPrefs {
         editor.putInt(moeCacheMibKey(modelId), cacheMib.coerceIn(MOE_CACHE_MIB_MIN, MOE_CACHE_MIB_MAX))
     }
 
+    fun tfFastModeKey(modelId: String) = "tf_fast_mode_$modelId"
+
+    fun tfExpBitsKey(modelId: String) = "tf_exp_bits_$modelId"
+
+    fun tfMtpKey(modelId: String) = "tf_mtp_$modelId"
+
+    fun tfPrefillChunkKey(modelId: String) = "tf_prefill_chunk_$modelId"
+
+    fun resolveTfFastMode(prefs: SharedPreferences, modelId: String): Boolean =
+        prefs.getBoolean(tfFastModeKey(modelId), true)
+
+    fun resolveTfExpBits(prefs: SharedPreferences, modelId: String): Int =
+        prefs.getInt(tfExpBitsKey(modelId), 4).let { if (it in 2..4) it else 4 }
+
+    fun resolveTfMtp(prefs: SharedPreferences, modelId: String): Boolean =
+        prefs.getBoolean(tfMtpKey(modelId), true)
+
+    fun resolveTfPrefillChunk(prefs: SharedPreferences, modelId: String): Int =
+        prefs.getInt(tfPrefillChunkKey(modelId), 0).coerceIn(0, 512)
+
+    fun applyTensorFoldTuning(
+        editor: SharedPreferences.Editor,
+        modelId: String,
+        fastMode: Boolean,
+        expBits: Int,
+        mtpEnabled: Boolean,
+        prefillChunk: Int,
+    ) {
+        editor
+            .putBoolean(tfFastModeKey(modelId), fastMode)
+            .putInt(tfExpBitsKey(modelId), expBits.coerceIn(2, 4))
+            .putBoolean(tfMtpKey(modelId), mtpEnabled)
+            .putInt(tfPrefillChunkKey(modelId), prefillChunk.coerceIn(0, 512))
+    }
+
     fun visionAccelKey(modelId: String) = "vision_accel_$modelId"
 
     /** `npu` or `gguf`. Absent means the model manifest's tts_backend (`npu` when this device's graph is declared). */

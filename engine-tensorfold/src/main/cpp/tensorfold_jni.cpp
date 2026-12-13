@@ -56,12 +56,39 @@ struct StreamCtx {
     std::vector<uint8_t> pendingTail;
 };
 
-void setMaxTokensEnv(jint jMaxTokens) {
-    if (jMaxTokens <= 0) return;
-    int clamped = jMaxTokens > 1024 ? 1024 : static_cast<int>(jMaxTokens);
+void applyTensorFoldEnv(
+    jint jMaxTokens,
+    jboolean jFastMode,
+    jint jExpBits,
+    jint jCacheMib,
+    jboolean jMtpEnabled,
+    jint jPrefillChunk
+) {
     char buf[16];
-    std::snprintf(buf, sizeof(buf), "%d", clamped);
-    setenv("TF_VK_CHAT_MAX_TOKENS", buf, 1);
+    if (jMaxTokens > 0) {
+        int clamped = jMaxTokens > 1024 ? 1024 : static_cast<int>(jMaxTokens);
+        std::snprintf(buf, sizeof(buf), "%d", clamped);
+        setenv("TF_VK_CHAT_MAX_TOKENS", buf, 1);
+    }
+    setenv("TF_VK_Q4", jFastMode ? "1" : "0", 1);
+    int bits = jExpBits < 2 ? 2 : (jExpBits > 4 ? 4 : static_cast<int>(jExpBits));
+    std::snprintf(buf, sizeof(buf), "%d", bits);
+    setenv("TF_VK_EXP_BITS", buf, 1);
+    if (jCacheMib > 0) {
+        int mb = jCacheMib < 256 ? 256 : (jCacheMib > 4608 ? 4608 : static_cast<int>(jCacheMib));
+        std::snprintf(buf, sizeof(buf), "%d", mb);
+        setenv("TF_VK_CACHE_MB", buf, 1);
+    } else {
+        unsetenv("TF_VK_CACHE_MB");
+    }
+    setenv("TF_VK_MTP", jMtpEnabled ? "1" : "0", 1);
+    if (jPrefillChunk >= 2) {
+        int chunk = jPrefillChunk > 512 ? 512 : static_cast<int>(jPrefillChunk);
+        std::snprintf(buf, sizeof(buf), "%d", chunk);
+        setenv("TF_VK_PREFILL_CHUNK", buf, 1);
+    } else {
+        setenv("TF_VK_PREFILL_CHUNK", "0", 1);
+    }
 }
 
 void flushPendingTail(StreamCtx& ctx) {
@@ -143,7 +170,12 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
     jstring jModelDir,
     jbyteArray jMessagesUtf8,
     jobject jBridge,
-    jint jMaxTokens
+    jint jMaxTokens,
+    jboolean jFastMode,
+    jint jExpBits,
+    jint jCacheMib,
+    jboolean jMtpEnabled,
+    jint jPrefillChunk
 ) {
     if (!ensureLoaded()) return -10;
     const char* modelDir = env->GetStringUTFChars(jModelDir, nullptr);
@@ -164,7 +196,7 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
         return -12;
     }
 
-    setMaxTokensEnv(jMaxTokens);
+    applyTensorFoldEnv(jMaxTokens, jFastMode, jExpBits, jCacheMib, jMtpEnabled, jPrefillChunk);
     StreamCtx ctx{env, jBridge, onDelta, 0, false, {}};
     int rc = g_vk_generate_messages(
         modelDir,
@@ -187,7 +219,12 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
     jstring jModelDir,
     jbyteArray jPromptUtf8,
     jobject jBridge,
-    jint jMaxTokens
+    jint jMaxTokens,
+    jboolean jFastMode,
+    jint jExpBits,
+    jint jCacheMib,
+    jboolean jMtpEnabled,
+    jint jPrefillChunk
 ) {
     if (!ensureLoaded() || !g_generate_raw) return -10;
     const char* modelDir = env->GetStringUTFChars(jModelDir, nullptr);
@@ -208,7 +245,7 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
         return -12;
     }
 
-    setMaxTokensEnv(jMaxTokens);
+    applyTensorFoldEnv(jMaxTokens, jFastMode, jExpBits, jCacheMib, jMtpEnabled, jPrefillChunk);
     StreamCtx ctx{env, jBridge, onDelta, 0, false, {}};
     int rc = g_generate_raw(
         modelDir,

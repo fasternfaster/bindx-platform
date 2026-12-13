@@ -50,6 +50,31 @@ internal object TestControlInferenceProbe {
                 .putString(org.bindx.runtime.ui.models.ModelTuningPrefs.accelKey(modelId), accelExtra.trim().uppercase())
                 .apply()
         }
+        if (!modelId.isNullOrBlank()) {
+            val tfEdit = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context).edit()
+            var hasTfExtra = false
+            if (intent.hasExtra("tfFastMode")) {
+                tfEdit.putBoolean(org.bindx.runtime.ui.models.ModelTuningPrefs.tfFastModeKey(modelId), intent.getBooleanExtra("tfFastMode", true))
+                hasTfExtra = true
+            }
+            if (intent.hasExtra("tfExpBits")) {
+                tfEdit.putInt(org.bindx.runtime.ui.models.ModelTuningPrefs.tfExpBitsKey(modelId), intent.getIntExtra("tfExpBits", 4))
+                hasTfExtra = true
+            }
+            if (intent.hasExtra("tfCacheMib")) {
+                tfEdit.putInt(org.bindx.runtime.ui.models.ModelTuningPrefs.moeCacheMibKey(modelId), intent.getIntExtra("tfCacheMib", 2048))
+                hasTfExtra = true
+            }
+            if (intent.hasExtra("tfMtp")) {
+                tfEdit.putBoolean(org.bindx.runtime.ui.models.ModelTuningPrefs.tfMtpKey(modelId), intent.getBooleanExtra("tfMtp", true))
+                hasTfExtra = true
+            }
+            if (intent.hasExtra("tfPrefillChunk")) {
+                tfEdit.putInt(org.bindx.runtime.ui.models.ModelTuningPrefs.tfPrefillChunkKey(modelId), intent.getIntExtra("tfPrefillChunk", 0))
+                hasTfExtra = true
+            }
+            if (hasTfExtra) tfEdit.apply()
+        }
         val stepsExtra = intent.getIntExtra("steps", 0)
         val cfgExtra = intent.getFloatExtra("cfg", 0f)
         val hasSeed = intent.hasExtra("seed")

@@ -1349,6 +1349,15 @@ internal class TextInferencePath(
             } else {
                 null
             },
+            moeCacheMib = if (format == ModelFormat.TENSORFOLD || ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString)) {
+                ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId)
+            } else {
+                0
+            },
+            tfFastMode = ModelTuningPrefs.resolveTfFastMode(prefs, modelId),
+            tfExpBits = ModelTuningPrefs.resolveTfExpBits(prefs, modelId),
+            tfMtpEnabled = ModelTuningPrefs.resolveTfMtp(prefs, modelId),
+            tfPrefillChunk = ModelTuningPrefs.resolveTfPrefillChunk(prefs, modelId),
         )
         val promptLarge = TextPipeHelper.shouldUsePipe(workerPrompt)
         val systemLarge = auditSystem != null && TextPipeHelper.shouldUsePipe(auditSystem)

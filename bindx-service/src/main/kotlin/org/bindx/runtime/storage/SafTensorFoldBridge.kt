@@ -8,6 +8,7 @@ import android.system.Os
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
+import java.io.FileInputStream
 
 /**
  * Zero-copy SAF FD-symlink bridge for TensorFold directory packs (`ENG-01.9.2`).
@@ -25,10 +26,23 @@ internal class SafTensorFoldBridge(
     companion object {
         private const val TAG = "SafTensorFoldBridge"
 
+        private fun canOpenForRead(file: File): Boolean {
+            if (!file.isFile) return false
+            return runCatching { FileInputStream(file).use { it.read() } >= -1 }.getOrDefault(false)
+        }
+
         internal fun isDirectlyReadable(dirPath: String?): Boolean {
             if (dirPath.isNullOrBlank()) return false
             val dir = File(dirPath)
-            return dir.isDirectory && File(dir, "config.json").canRead()
+            if (!dir.isDirectory) return false
+            if (!canOpenForRead(File(dir, "config.json"))) return false
+            val tok = File(dir, "tokenizer.json").takeIf { it.isFile }
+                ?: File(dir, "tokenizer-compat/tokenizer.json")
+            if (!canOpenForRead(tok)) return false
+            val firstShard = dir.listFiles()?.firstOrNull {
+                it.isFile && it.name.endsWith(".safetensors", ignoreCase = true)
+            } ?: return false
+            return canOpenForRead(firstShard)
         }
     }
 
