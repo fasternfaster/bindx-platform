@@ -17,6 +17,8 @@ internal object ScannedModelAssembler {
         // Pass 1: Manifest-based directory model packs (AST-01.5 / GAP-AST-02)
         val manifestPacksByDir = ManifestPackGrouper.group(scannedFiles)
         val manifestComponentUris = manifestPacksByDir.values.flatMap { it.componentUris }.toSet()
+        val tensorFoldPacks = TensorFoldPackDetector.detect(scannedFiles, manifestPacksByDir.keys)
+        val tensorFoldComponentUris = tensorFoldPacks.flatMap { it.componentUris }.toSet()
 
         // Pass 1b: Parse standalone <stem>.json sidecars (skipping bundle manifests and legacy files).
         val index = ModelSidecarIndex()
@@ -29,7 +31,7 @@ internal object ScannedModelAssembler {
             ) {
                 return@forEach
             }
-            if (file.uriString in manifestComponentUris) return@forEach
+            if (file.uriString in manifestComponentUris || file.uriString in tensorFoldComponentUris) return@forEach
             try {
                 val content = file.openStream()?.bufferedReader().use { it?.readText() }
                 if (!content.isNullOrEmpty()) {
@@ -88,9 +90,9 @@ internal object ScannedModelAssembler {
                 coveringPack?.engine.equals(Lfm3DepthManifest.ENGINE_LLAMA, ignoreCase = true) -> false
                 else -> file.uriString in manifestComponentUris || file.dirKey in manifestPacksByDir || (file.parentDirName != null && file.parentDirName in manifestPacksByDir)
             }
-            if (isInsideManifestPack) {
+            if (isInsideManifestPack || file.uriString in tensorFoldComponentUris) {
                 secondaryShardUris.add(file.uriString)
-                android.util.Log.i("SafModelLoader", "Suppressing manifest pack component: ${file.name} in dirKey=${file.dirKey}")
+                android.util.Log.i("SafModelLoader", "Suppressing pack component: ${file.name} in dirKey=${file.dirKey}")
                 continue
             }
 
@@ -339,6 +341,29 @@ internal object ScannedModelAssembler {
             )
         }
 
+        // Pass 4c: Emit TensorFold sharded safetensors / NVFP4 directory packs (ENG-01.9.2).
+        for (pack in tensorFoldPacks) {
+            val entity =
+                LocalModelEntity(
+                    modelId = pack.modelId,
+                    displayName = pack.displayName,
+                    modality = Modality.TEXT_LLM,
+                    tier = ModelTier.LARGE,
+                    contextWindow = pack.contextWindow,
+                    fileUriString = pack.primaryFileUri,
+                    sizeBytes = pack.totalSize,
+                    isAvailable = true,
+                    hasSidecar = true,
+                    modalitiesCsv = Modality.TEXT_LLM,
+                    family = pack.family,
+                )
+            models.add(entity)
+            android.util.Log.i(
+                "SafModelLoader",
+                "EMITTING TENSORFOLD_PACK: id=${entity.modelId}, name=${entity.displayName}, size=${entity.sizeBytes}, uri=${entity.fileUriString}",
+            )
+        }
+
         android.util.Log.i(
             "SafModelLoader",
             ">>> processScannedFiles() DONE. Emitted ${models.size} models: ${models.map { "${it.displayName} [${it.modelId}]" }}",
@@ -354,12 +379,17 @@ internal object ScannedModelAssembler {
         if (scannedFiles.isEmpty()) return 0L
         val manifestPacksByDir = ManifestPackGrouper.group(scannedFiles)
         val manifestComponentUris = manifestPacksByDir.values.flatMap { it.componentUris }.toSet()
+        val tensorFoldComponentUris =
+            TensorFoldPackDetector.detect(scannedFiles, manifestPacksByDir.keys)
+                .flatMap { it.componentUris }
+                .toSet()
 
         return scannedFiles
             .distinctBy { it.uriString }
             .filter { file ->
                 val name = file.name
                 file.uriString in manifestComponentUris ||
+                    file.uriString in tensorFoldComponentUris ||
                     manifestPackFor(file, manifestPacksByDir) != null ||
                     name.endsWith(".json", ignoreCase = true) ||
                     name.contains("mmproj", ignoreCase = true) ||
@@ -392,6 +422,7 @@ internal object ScannedModelAssembler {
             lower.contains("gemma-4") || lower.contains("gemma4") -> "gemma4"
             lower.contains("gemma-3") || lower.contains("gemma3") -> "gemma3"
             lower.contains("gemma-2") || lower.contains("gemma2") || lower.contains("gemma") -> "gemma"
+            lower.contains("qwen4") -> "qwen4"
             lower.contains("qwen3.5") || lower.contains("qwen35") -> "qwen35"
             lower.contains("qwen3") -> "qwen3"
             lower.contains("qwen2") || lower.contains("qwen") -> "qwen2"
