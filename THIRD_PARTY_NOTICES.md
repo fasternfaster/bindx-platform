@@ -36,6 +36,7 @@ LiteRT-LM does not compile against those headers. `LiteRtLlmEngine` loads `libQn
 | sherpa-onnx | `bindx-service/src/main/cpp/sherpa-onnx/include/c-api.h`. `libsherpa-onnx-c-api.so` is local and not in git | Apache-2.0 upstream (Xiaomi Corporation and the k2-fsa authors). Upstream LICENSE is stored beside the C header at `bindx-service/src/main/cpp/sherpa-onnx/LICENSE` | No |
 | LiteRT-LM 0.12.0 | Maven `com.google.ai.edge.litertlm:litertlm-android` | Apache-2.0 | No |
 | Vulkan-Hpp | `bindx-service/src/main/cpp/vulkan_include/` | Apache-2.0 OR MIT. Copyright 2015-2022 The Khronos Group Inc. | No |
+| TensorFold (`libtensorfold_vulkan.so`) | `engine-tensorfold/src/main/jniLibs/arm64-v8a/libtensorfold_vulkan.so`, built by `scripts/build_tensorfold_android.ps1` from `ThinkOffApp/TensorFold` (`android-0.4.2`, fork of `ashhart/TensorFold`) | Apache-2.0 (engine). Optional Hexagon HMX prefill kernels (`libhmx_prefill_skel.so`) are MIT, adapted from `llama.cpp` `ggml-hexagon` | No |
 | AndroidX, Kotlin, coroutines, OkHttp, Compose | Gradle version catalog | Apache-2.0 | No |
 | EvalEx 3.8.0 | Maven `com.ezylang:EvalEx`, Spoke Chat calculator | Apache-2.0 | No |
 | Mammoth 1.13.0 | Maven `org.zwobble.mammoth:mammoth`, Spoke Chat DOCX attachments | BSD-2-Clause | No |

@@ -269,17 +269,17 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 ###### req-eng-01-9
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-9) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Isolated `:engine-tensorfold` module inside `:inference_worker` executing `libbindx_tensorfold.so` over Android Vulkan 1.3 for sharded Qwen 4 MoE NVFP4 checkpoints.
-**Summary:** In-worker TensorFold Vulkan 1.3 engine module (`:engine-tensorfold`) for sharded Qwen 4 MoE NVFP4 checkpoints.
-*   **TensorFold Vulkan Engine ([`ENG-01.9`](#req-eng-01-9)):** Isolated Gradle module `:engine-tensorfold` loaded inside `:inference_worker` (mirroring `:engine-litert`, [`ENG-01.3`](#req-eng-01-3)), executing `libbindx_tensorfold.so` (cross-compiled from Apache-2.0 `ashhart/TensorFold` via Zig + SPIR-V) over Android Vulkan 1.3 (`libvulkan.so`) with zero `INTERNET` permission ([`SEC-01`](SPEC_SEC.md#req-sec-01)). Supports streaming/paged execution of large sharded safetensors checkpoints (e.g., ~44–47 GB Qwen 4 MoE NVFP4) within mobile RAM residency ceilings ([`ENG-07`](SPEC_ENG.md#req-eng-07)).
+**Notes:** Isolated `:engine-tensorfold` module inside `:inference_worker` executing `libtensorfold_vulkan.so` (from Apache-2.0 `ThinkOffApp/TensorFold` `android-0.4.2`) over Android Vulkan 1.2+ for sharded Qwen 4 MoE NVFP4 checkpoints.
+**Summary:** In-worker TensorFold Vulkan engine module (`:engine-tensorfold`) for sharded Qwen 4 MoE NVFP4 checkpoints.
+*   **TensorFold Vulkan Engine ([`ENG-01.9`](#req-eng-01-9)):** Isolated Gradle module `:engine-tensorfold` loaded inside `:inference_worker` (mirroring `:engine-litert`, [`ENG-01.3`](#req-eng-01-3)), executing `libtensorfold_vulkan.so` (cross-compiled from Apache-2.0 `ThinkOffApp/TensorFold` branch `android-0.4.2`, fork of `ashhart/TensorFold`, via Zig + SPIR-V) over Android Vulkan (`libvulkan.so`) with zero `INTERNET` permission ([`SEC-01`](SPEC_SEC.md#req-sec-01)). Zero code is taken from AGPL-3.0 `ThinkOffApp/tensorfold-android`. Supports flash-streamed execution of large sharded safetensors checkpoints (e.g., ~44–47 GB Qwen 4 MoE NVFP4) within mobile RAM residency ceilings ([`ENG-07`](SPEC_ENG.md#req-eng-07)).
 
 #### ENG-01.9.1 Native Zig Vulkan Shared Library & `:engine-tensorfold` Module
 ###### req-eng-01-9-1
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-9-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Standalone Zig 0.17 + `glslang` cross-compile script producing `arm64-v8a` `libbindx_tensorfold.so` packaged in `:engine-tensorfold`.
+**Notes:** Standalone Zig 0.17 + NDK 27 `glslc` cross-compile script producing `arm64-v8a` `libtensorfold_vulkan.so` packaged in `:engine-tensorfold`.
 **Summary:** Native Zig Vulkan Shared Library & `:engine-tensorfold` Module
-*   **Native Zig Vulkan Shared Library ([`ENG-01.9.1`](#req-eng-01-9-1)):** A standalone Zig 0.17 + `glslang` cross-compile script produces `arm64-v8a` `libbindx_tensorfold.so` (patching `libvulkan.so.1` → `libvulkan.so` for Android and exporting a thin C ABI for `load`, `generate`, `cancel`, `unload`, and token accounting). Packaged in `:engine-tensorfold` implementing `InferenceEngine` so `:bindx-service` CMake/NDK builds do not require Zig.
+*   **Native Zig Vulkan Shared Library ([`ENG-01.9.1`](#req-eng-01-9-1)):** A standalone Zig 0.17.0 + NDK 27 `glslc` cross-compile script (`scripts/build_tensorfold_android.ps1`) produces `arm64-v8a` `libtensorfold_vulkan.so` (16 KB page-aligned, linking Android `libvulkan.so`) from `ThinkOffApp/TensorFold@android-0.4.2`, exposing its C ABI (`tf_vk_chat_generate_messages`, `tf_vk_chat_stop`) via a thin JNI bridge (`libbindx_tensorfold_jni.so`). Packaged in `:engine-tensorfold` implementing `InferenceEngine` so `:bindx-service` CMake/NDK builds do not require Zig.
 
 #### ENG-01.9.2 Sharded Safetensors / NVFP4 Model Discovery & Directory Handoff
 ###### req-eng-01-9-2
@@ -295,7 +295,7 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 **Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Streams Lane 2 UTF-8 tokens, publishes `ENG-01.4` counts, honors `cancelInference`, and isolates Vulkan fence timeouts via `RT-04.4`.
 **Summary:** Streaming Token Output, Cancellation & Worker Isolation
-*   **Streaming, Cancellation & Isolation ([`ENG-01.9.3`](#req-eng-01-9-3)):** Streams generated UTF-8 tokens from `libbindx_tensorfold.so` over Lane 2 ([`IPC-02.3`](SPEC_IPC.md#req-ipc-02-3)), publishes runtime vocabulary counts ([`ENG-01.4`](#req-eng-01-4)), honors caller cancellation (`cancelInference`), respects thinking controls ([`ENG-01.3.6`](#req-eng-01-3-6)) where supported, and isolates Vulkan fence timeouts or driver exits inside `:inference_worker` via [`RT-04.4`](SPEC_RUNTIME.md#req-rt-04-4) worker recycling without terminating `org.bindx.runtime`.
+*   **Streaming, Cancellation & Isolation ([`ENG-01.9.3`](#req-eng-01-9-3)):** Streams generated UTF-8 tokens from `libtensorfold_vulkan.so` over Lane 2 ([`IPC-02.3`](SPEC_IPC.md#req-ipc-02-3)), publishes runtime vocabulary counts ([`ENG-01.4`](#req-eng-01-4)), honors caller cancellation (`cancelInference` → `tf_vk_chat_stop()`), respects thinking controls ([`ENG-01.3.6`](#req-eng-01-3-6)) where supported, and isolates Vulkan fence timeouts or driver exits inside `:inference_worker` via [`RT-04.4`](SPEC_RUNTIME.md#req-rt-04-4) worker recycling without terminating `org.bindx.runtime`.
 
 #### ENG-01.9.4 Hub Model Tuning Engine Selection & On-Device Verification
 ###### req-eng-01-9-4

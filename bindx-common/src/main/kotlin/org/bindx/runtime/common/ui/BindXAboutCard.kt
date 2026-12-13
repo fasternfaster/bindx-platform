@@ -60,6 +60,9 @@ val BINDX_OPEN_SOURCE_NOTICES: List<Pair<String, String>> =
             "Apache License 2.0. Google.",
         "Vulkan-Hpp" to
             "Copyright 2015-2022 The Khronos Group Inc. Apache License 2.0 or the MIT License.",
+        "TensorFold" to
+            "Apache License 2.0 (ashhart/TensorFold and ThinkOffApp/TensorFold Android Vulkan engine). " +
+            "Optional Hexagon HMX prefill kernels are MIT License (adapted from llama.cpp ggml-hexagon).",
         "AndroidX, Kotlin, OkHttp, and Compose" to
             "Apache License 2.0.",
     )
