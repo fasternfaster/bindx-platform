@@ -335,8 +335,26 @@ internal fun BenchmarkWorkspaceState.BenchmarkWorkspaceSections(
                     BenchmarkEntries.resultKeys(results),
                 ).toSet()
             },
+            onChangeTuning = { cand, tuning ->
+                val normalized = tuning?.takeUnless { it.isDefault }
+                selectedCandidates = BenchmarkEntries.change(
+                    selectedCandidates.toList(),
+                    cand,
+                    cand.copy(tuning = normalized),
+                    BenchmarkEntries.resultKeys(results),
+                ).toSet()
+            },
+            onAddTuning = { cand, tuning ->
+                val normalized = tuning.takeUnless { it.isDefault }
+                val added = cand.copy(tuning = normalized)
+                if (selectedCandidates.none { it.uniqueKey == added.uniqueKey }) {
+                    val list = selectedCandidates.toMutableList()
+                    list.add(list.indexOfLast { it.model.id == cand.model.id } + 1, added)
+                    selectedCandidates = list.toSet()
+                }
+            },
             onAddAcceleration = { cand ->
-                val used = selectedCandidates.filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId }.map { it.acceleration }
+                val used = selectedCandidates.filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId && it.tuning == cand.tuning }.map { it.acceleration }
                 val next = BenchmarkAcceleration.nextUnused(cand.model, benchmarkTask, used)
                     ?: error("No unused acceleration profile for ${cand.model.displayName}")
                 // Keep a model's profiles grouped, like voices.

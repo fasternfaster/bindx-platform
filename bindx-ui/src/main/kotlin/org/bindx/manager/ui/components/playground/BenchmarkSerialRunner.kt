@@ -425,9 +425,16 @@ internal suspend fun runSerialBenchmarkSuite(
                         textParams = TextGenerationParams(
                             temperature = settings.temperature,
                             maxTokens = settings.maxTokens,
-                            thoughtTier = BenchmarkThought.wire(settings.thoughtTier),
+                            thoughtTier = candidate.tuning?.thoughtTier ?: BenchmarkThought.wire(settings.thoughtTier),
                             topK = settings.topK,
                             topP = settings.topP,
+                            contextLength = candidate.tuning?.contextLength,
+                            threadCount = candidate.tuning?.threadCount,
+                            moeCacheMib = candidate.tuning?.moeCacheMib,
+                            tfFastMode = candidate.tuning?.tfFastMode,
+                            tfExpBits = candidate.tuning?.tfExpBits,
+                            tfMtpEnabled = candidate.tuning?.tfMtpEnabled,
+                            tfPrefillChunk = candidate.tuning?.tfPrefillChunk,
                         ),
                         acceleration = candidate.acceleration,
                     )

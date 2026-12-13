@@ -1152,11 +1152,14 @@ internal class TextInferencePath(
         var resourceNote: String? = null
         // The peak plan runs only for a load. A resident model (LiteRT included: the worker keeps the engine and opens a
         // new conversation per turn) must not be planned again, or the plan can evict the very model this turn uses.
+        val tp = request.textParams
+        val resolvedMoeCacheMib = tp?.moeCacheMib?.takeIf { it > 0 }
+            ?: ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId)
         val moeCacheBytes = when {
             format == ModelFormat.TENSORFOLD ->
-                ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId).toLong() * 1024L * 1024L
+                resolvedMoeCacheMib.toLong() * 1024L * 1024L
             format == ModelFormat.GGUF && ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString) ->
-                ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId).toLong() * 1024L * 1024L
+                resolvedMoeCacheMib.toLong() * 1024L * 1024L
             else -> 0L
         }
         val residentNonExpertBytes = if (format == ModelFormat.TENSORFOLD) 2_000_000_000L else 0L
@@ -1322,8 +1325,8 @@ internal class TextInferencePath(
             modelUri = selectedModel.fileUriString,
             sizeBytes = selectedModel.sizeBytes,
             format = format.name,
-            nCtx = nCtx,
-            nThreads = ModelTuningPrefs.resolveThreads(prefs, modelId),
+            nCtx = tp?.contextLength?.takeIf { it > 0 }?.coerceAtMost(ModelTuningPrefs.DECLARED_N_CTX_CAP) ?: nCtx,
+            nThreads = tp?.threadCount?.takeIf { it > 0 } ?: ModelTuningPrefs.resolveThreads(prefs, modelId),
             temperature = temperature,
             topP = topP,
             topK = topK,
@@ -1349,15 +1352,17 @@ internal class TextInferencePath(
             } else {
                 null
             },
-            moeCacheMib = if (format == ModelFormat.TENSORFOLD || ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString)) {
+            moeCacheMib = if (tp?.moeCacheMib != null && tp.moeCacheMib!! > 0) {
+                tp.moeCacheMib!!
+            } else if (format == ModelFormat.TENSORFOLD || ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString)) {
                 ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId)
             } else {
                 0
             },
-            tfFastMode = ModelTuningPrefs.resolveTfFastMode(prefs, modelId),
-            tfExpBits = ModelTuningPrefs.resolveTfExpBits(prefs, modelId),
-            tfMtpEnabled = ModelTuningPrefs.resolveTfMtp(prefs, modelId),
-            tfPrefillChunk = ModelTuningPrefs.resolveTfPrefillChunk(prefs, modelId),
+            tfFastMode = tp?.tfFastMode ?: ModelTuningPrefs.resolveTfFastMode(prefs, modelId),
+            tfExpBits = tp?.tfExpBits?.coerceIn(2, 4) ?: ModelTuningPrefs.resolveTfExpBits(prefs, modelId),
+            tfMtpEnabled = tp?.tfMtpEnabled ?: ModelTuningPrefs.resolveTfMtp(prefs, modelId),
+            tfPrefillChunk = tp?.tfPrefillChunk?.coerceIn(0, 512) ?: ModelTuningPrefs.resolveTfPrefillChunk(prefs, modelId),
         )
         val promptLarge = TextPipeHelper.shouldUsePipe(workerPrompt)
         val systemLarge = auditSystem != null && TextPipeHelper.shouldUsePipe(auditSystem)

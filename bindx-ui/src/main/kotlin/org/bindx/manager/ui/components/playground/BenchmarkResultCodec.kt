@@ -32,11 +32,22 @@ object BenchmarkResultCodec {
         availableModels: List<PlaygroundModel>,
         saved: SavedCandidateResultData?,
     ): BenchmarkCandidate {
-        val (baseKey, accel) = BenchmarkAcceleration.splitKey(key)
+        val (withoutTune, tuning) = BenchmarkTuningSweep.splitKey(key)
+        val (baseKey, accel) = BenchmarkAcceleration.splitKey(withoutTune)
         val (modelId, voice) = parseKey(baseKey)
         val available = availableModels.firstOrNull { it.id == modelId }
-        if (available != null) return BenchmarkCandidate(available, voice, isModelAvailable = true, acceleration = accel)
+        if (available != null) {
+            return BenchmarkCandidate(
+                model = available,
+                voiceId = voice,
+                isModelAvailable = true,
+                acceleration = accel,
+                tuning = tuning,
+            )
+        }
+        val tuneSuffix = tuning?.takeUnless { it.isDefault }?.let { " \u00B7 ${it.shortLabel()}" }.orEmpty()
         val label = saved?.displayLabel
+            ?.let { l -> if (tuneSuffix.isNotEmpty()) l.removeSuffix(tuneSuffix) else l }
             ?.let { l -> if (accel != null) l.removeSuffix(" \u00B7 $accel") else l }
             ?.let { l -> if (voice != null) l.removeSuffix(" ($voice)") else l } ?: modelId
         return BenchmarkCandidate(
@@ -49,6 +60,7 @@ object BenchmarkResultCodec {
             voiceId = voice,
             isModelAvailable = false,
             acceleration = accel,
+            tuning = tuning,
         )
     }
 

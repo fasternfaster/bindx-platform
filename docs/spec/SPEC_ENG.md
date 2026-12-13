@@ -537,6 +537,12 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 **Notes:** Image matrix includes the steps taken. Device compare 2026-11-03.
 *   **Performance Metrics Summary Comparison Matrix ([`ENG-13.4`](#req-eng-13-4)):** Aggregated tabular comparative report in BindX Manager presenting side-by-side performance telemetry across all models in a benchmark run (model load time, Time-To-First-Token in seconds, generation throughput in tok/s, total execution latency, and peak RAM consumption). In landscape the matrix stays full width. The SoC/Bat button on that header opens the thermal graph. The graph is not shown beside the matrix. An image run uses time to the first denoising step, the steps taken, and steps per second instead of the token columns.
 
+### ENG-13.7 Single-Model Tuning Sweep
+###### req-eng-13-7
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-13-7) ![](https://img.shields.io/badge/-Tested-2ea44f)
+**Tests:** [`BenchmarkTuningSweepTest`](../../bindx-ui/src/test/kotlin/org/bindx/manager/ui/BenchmarkTuningSweepTest.kt)
+*   **Single-Model Tuning Sweep ([`ENG-13.7`](#req-eng-13-7)):** Local text entries in BindX Manager's Benchmark workspace support per-entry tuning overrides (`|tune=...`) alongside acceleration profiles (`|accel=...`), allowing one model to be swept across multiple presets or custom configurations in a single serial run (`Tune:` and `+ Tune` chips). TensorFold entries offer Fast (4-bit) vs Exact (8-bit) dense precision (`TF_VK_Q4`), Expert cache precision (`TF_VK_EXP_BITS`: 4/3/2-bit), MoE cache size (`TF_VK_CACHE_MB`), MTP draft head (`TF_VK_MTP`), Prefill chunk (`TF_VK_PREFILL_CHUNK`), and Thinking overrides; GGUF/LiteRT entries offer Context Length, Thread Count, and Thinking overrides. Each entry sends its overrides to `org.bindx.runtime` via optional fields on `TextGenerationParams` (`contextLength`, `threadCount`, `moeCacheMib`, `tfFastMode`, `tfExpBits`, `tfMtpEnabled`, `tfPrefillChunk`, `thoughtTier`). Changing tuning on an entry that already holds results keeps the previous entry and inserts the new variant right after it.
+
 ---
 
 ## ENG-14 System 1 Decision Runtime

@@ -61,12 +61,17 @@ data class BenchmarkCandidate(
     val isModelAvailable: Boolean = true,
     /** Task 10: requested acceleration profile (AUTO / GPU / NPU / CPU); null = none (speech, or the model's setting is unknown). */
     val acceleration: String? = null,
+    /** ENG-13.7: optional per-entry tuning sweep override; null / isDefault = Hub saved setting. */
+    val tuning: BenchmarkTuningProfile? = null,
 ) {
     private val baseKey: String get() = if (voiceId != null) "${model.id}::$voiceId" else model.id
-    val uniqueKey: String get() = if (acceleration != null) "$baseKey${BenchmarkAcceleration.KEY_SEP}$acceleration" else baseKey
+    private val accelKey: String get() = if (acceleration != null) "$baseKey${BenchmarkAcceleration.KEY_SEP}$acceleration" else baseKey
+    val uniqueKey: String
+        get() = if (tuning != null && !tuning.isDefault) "$accelKey${BenchmarkTuningSweep.KEY_SEP}${tuning.encodeKey()}" else accelKey
     val displayLabel: String get() {
         val base = if (voiceId != null) "${model.displayName} ($voiceId)" else model.displayName
-        return if (acceleration != null) "$base \u00B7 $acceleration" else base
+        val withAccel = if (acceleration != null) "$base \u00B7 $acceleration" else base
+        return if (tuning != null && !tuning.isDefault) "$withAccel \u00B7 ${tuning.shortLabel()}" else withAccel
     }
 }
 
@@ -100,6 +105,8 @@ fun BenchmarkCandidateDropdownSelector(
     accelerationTask: BenchmarkTask = BenchmarkTask.TEXT,
     onChangeAcceleration: (BenchmarkCandidate, String?) -> Unit = { _, _ -> },
     onAddAcceleration: (BenchmarkCandidate) -> Unit = {},
+    onChangeTuning: (BenchmarkCandidate, BenchmarkTuningProfile?) -> Unit = { _, _ -> },
+    onAddTuning: (BenchmarkCandidate, BenchmarkTuningProfile) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var expandedDropdown by remember { mutableStateOf(false) }
@@ -450,10 +457,17 @@ fun BenchmarkCandidateDropdownSelector(
                                                     cand = cand,
                                                     task = accelerationTask,
                                                     used = selectedCandidates
-                                                        .filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId }
+                                                        .filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId && it.tuning == cand.tuning }
                                                         .map { it.acceleration },
                                                     onChange = onChangeAcceleration,
                                                     onAdd = onAddAcceleration,
+                                                )
+                                            }
+                                            if (cand.isModelAvailable && BenchmarkTuningSweep.supportsTuning(cand.model, accelerationTask)) {
+                                                BenchmarkTuningControls(
+                                                    cand = cand,
+                                                    onChange = onChangeTuning,
+                                                    onAdd = onAddTuning,
                                                 )
                                             }
                                         }
@@ -578,4 +592,203 @@ private fun BenchmarkAccelerationControls(
     if (BenchmarkAcceleration.nextUnused(cand.model, task, used) != null) {
         BenchmarkActionChip(text = "+ Accel", color = Color(0xFF00B0FF), onClick = { onAdd(cand) })
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun BenchmarkTuningControls(
+    cand: BenchmarkCandidate,
+    onChange: (BenchmarkCandidate, BenchmarkTuningProfile?) -> Unit,
+    onAdd: (BenchmarkCandidate, BenchmarkTuningProfile) -> Unit,
+) {
+    var changeMenuOpen by remember { mutableStateOf(false) }
+    var addMenuOpen by remember { mutableStateOf(false) }
+    var customTargetIsAdd by remember { mutableStateOf<Boolean?>(null) }
+    val presets = remember(cand.model.id, cand.model.format) { BenchmarkTuningSweep.presetsFor(cand.model) }
+    val currentLabel = cand.tuning?.takeUnless { it.isDefault }?.shortLabel() ?: "Default"
+
+    Box {
+        BenchmarkActionChip(
+            text = "Tune: $currentLabel",
+            color = Color(0xFF80CBC4),
+            dropdown = true,
+            onClick = { changeMenuOpen = true },
+        )
+        DropdownMenu(expanded = changeMenuOpen, onDismissRequest = { changeMenuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Default (Hub saved)", fontSize = 12.sp) },
+                onClick = {
+                    changeMenuOpen = false
+                    onChange(cand, null)
+                },
+            )
+            presets.forEach { (name, profile) ->
+                DropdownMenuItem(
+                    text = { Text(name, fontSize = 12.sp) },
+                    onClick = {
+                        changeMenuOpen = false
+                        onChange(cand, profile)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Custom\u2026", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                onClick = {
+                    changeMenuOpen = false
+                    customTargetIsAdd = false
+                },
+            )
+        }
+    }
+
+    Box {
+        BenchmarkActionChip(
+            text = "+ Tune",
+            color = Color(0xFF00B0FF),
+            dropdown = true,
+            onClick = { addMenuOpen = true },
+        )
+        DropdownMenu(expanded = addMenuOpen, onDismissRequest = { addMenuOpen = false }) {
+            presets.forEach { (name, profile) ->
+                DropdownMenuItem(
+                    text = { Text(name, fontSize = 12.sp) },
+                    onClick = {
+                        addMenuOpen = false
+                        onAdd(cand, profile)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Custom\u2026", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                onClick = {
+                    addMenuOpen = false
+                    customTargetIsAdd = true
+                },
+            )
+        }
+    }
+
+    customTargetIsAdd?.let { isAdd ->
+        BenchmarkCustomTuningDialog(
+            model = cand.model,
+            initial = cand.tuning ?: BenchmarkTuningProfile(),
+            confirmLabel = if (isAdd) "Add Entry" else "Apply",
+            onDismiss = { customTargetIsAdd = null },
+            onConfirm = { profile ->
+                customTargetIsAdd = null
+                val normalized = profile.takeUnless { it.isDefault }
+                if (isAdd) {
+                    if (normalized != null) onAdd(cand, normalized)
+                } else {
+                    onChange(cand, normalized)
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun BenchmarkCustomTuningDialog(
+    model: PlaygroundModel,
+    initial: BenchmarkTuningProfile,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (BenchmarkTuningProfile) -> Unit,
+) {
+    val isTensorFold = remember(model.id, model.format) { BenchmarkTuningSweep.isTensorFold(model) }
+    var fastMode by remember { mutableStateOf(initial.tfFastMode) }
+    var expBits by remember { mutableStateOf(initial.tfExpBits) }
+    var cacheMib by remember { mutableStateOf(initial.moeCacheMib) }
+    var mtpEnabled by remember { mutableStateOf(initial.tfMtpEnabled) }
+    var prefillChunk by remember { mutableStateOf(initial.tfPrefillChunk) }
+    var contextLength by remember { mutableStateOf(initial.contextLength) }
+    var threadCount by remember { mutableStateOf(initial.threadCount) }
+    var thoughtTier by remember { mutableStateOf(initial.thoughtTier) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tuning Override \u00B7 ${model.displayName}", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScrollWithIndicator(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (isTensorFold) {
+                    Text("Dense Precision (TF_VK_Q4)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null to "Hub", true to "Fast (4b)", false to "Exact (8b)").forEach { (v, label) ->
+                            FilterChip(selected = fastMode == v, onClick = { fastMode = v }, label = { Text(label, fontSize = 11.sp) })
+                        }
+                    }
+                    Text("Expert Cache Precision (TF_VK_EXP_BITS)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null to "Hub", 4 to "4-bit", 3 to "3-bit", 2 to "2-bit").forEach { (v, label) ->
+                            FilterChip(selected = expBits == v, onClick = { expBits = v }, label = { Text(label, fontSize = 11.sp) })
+                        }
+                    }
+                    Text("MoE Cache (TF_VK_CACHE_MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null to "Hub", 1024 to "1024M", 1536 to "1536M", 2048 to "2048M", 3072 to "3072M").forEach { (v, label) ->
+                            FilterChip(selected = cacheMib == v, onClick = { cacheMib = v }, label = { Text(label, fontSize = 11.sp) })
+                        }
+                    }
+                    Text("MTP Draft Head (TF_VK_MTP)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null to "Hub", true to "On", false to "Off").forEach { (v, label) ->
+                            FilterChip(selected = mtpEnabled == v, onClick = { mtpEnabled = v }, label = { Text(label, fontSize = 11.sp) })
+                        }
+                    }
+                    Text("Prefill Chunk (TF_VK_PREFILL_CHUNK)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null to "Hub", 0 to "Off", 32 to "32", 64 to "64", 128 to "128").forEach { (v, label) ->
+                            FilterChip(selected = prefillChunk == v, onClick = { prefillChunk = v }, label = { Text(label, fontSize = 11.sp) })
+                        }
+                    }
+                } else {
+                    Text("Context Length", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null to "Hub", 2048 to "2K", 4096 to "4K", 8192 to "8K").forEach { (v, label) ->
+                            FilterChip(selected = contextLength == v, onClick = { contextLength = v }, label = { Text(label, fontSize = 11.sp) })
+                        }
+                    }
+                    Text("CPU Threads", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(null to "Hub", 2 to "2T", 4 to "4T", 6 to "6T", 8 to "8T").forEach { (v, label) ->
+                            FilterChip(selected = threadCount == v, onClick = { threadCount = v }, label = { Text(label, fontSize = 11.sp) })
+                        }
+                    }
+                }
+                Text("Thinking", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(null to "Bench Default", "off" to "Off", "low" to "Low", "high" to "High").forEach { (v, label) ->
+                        FilterChip(selected = thoughtTier == v, onClick = { thoughtTier = v }, label = { Text(label, fontSize = 11.sp) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(
+                        BenchmarkTuningProfile(
+                            contextLength = contextLength,
+                            threadCount = threadCount,
+                            thoughtTier = thoughtTier,
+                            moeCacheMib = cacheMib,
+                            tfFastMode = fastMode,
+                            tfExpBits = expBits,
+                            tfMtpEnabled = mtpEnabled,
+                            tfPrefillChunk = prefillChunk,
+                        ),
+                    )
+                },
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
