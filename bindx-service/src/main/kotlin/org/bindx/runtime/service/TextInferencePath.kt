@@ -1363,6 +1363,7 @@ internal class TextInferencePath(
             tfExpBits = tp?.tfExpBits?.coerceIn(2, 4) ?: ModelTuningPrefs.resolveTfExpBits(prefs, modelId),
             tfMtpEnabled = tp?.tfMtpEnabled ?: ModelTuningPrefs.resolveTfMtp(prefs, modelId),
             tfPrefillChunk = tp?.tfPrefillChunk?.coerceIn(0, 512) ?: ModelTuningPrefs.resolveTfPrefillChunk(prefs, modelId),
+            loopGuardMode = ModelTuningPrefs.resolveLoopGuard(prefs, modelId).name,
         )
         val promptLarge = TextPipeHelper.shouldUsePipe(workerPrompt)
         val systemLarge = auditSystem != null && TextPipeHelper.shouldUsePipe(auditSystem)

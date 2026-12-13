@@ -130,6 +130,9 @@ fun ModelTuningSheet(
     var canCallToolsOverride by remember(model.modelId) {
         mutableStateOf(ModelTuningPrefs.canCallToolsOverride(prefs, model.modelId))
     }
+    var loopGuardMode by remember(model.modelId) {
+        mutableStateOf(ModelTuningPrefs.resolveLoopGuard(prefs, model.modelId))
+    }
     val favoriteTags = remember(model.modelId, model.modality, model.modalitiesCsv) {
         ModalityTags.of(model.modality, model.modalitiesCsv)
     }
@@ -841,6 +844,26 @@ fun ModelTuningSheet(
                                             },
                                         )
                                     }
+                                    CompactKnobHeader(
+                                        title = "Loop guard",
+                                        infoText = "Detects repeating token cycles and fuzzy loops. Inside <think>, closes reasoning and prompts a final answer; in the answer, stops cleanly.",
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        listOf(
+                                            org.bindx.runtime.common.LoopGuardMode.OFF to "Off",
+                                            org.bindx.runtime.common.LoopGuardMode.BALANCED to "Balanced",
+                                            org.bindx.runtime.common.LoopGuardMode.STRICT to "Strict",
+                                        ).forEach { (mode, label) ->
+                                            FilterChip(
+                                                selected = loopGuardMode == mode,
+                                                onClick = { loopGuardMode = mode },
+                                                label = { Text(label) },
+                                            )
+                                        }
+                                    }
                                 }
                                 if (isTextToImage) {
                                     ModelDiffusionKnobs(
@@ -1376,6 +1399,7 @@ fun ModelTuningSheet(
                                 thinkingCustom = 0
                                 maxThoughtTokensImportant = false
                                 canCallToolsOverride = null
+                                loopGuardMode = org.bindx.runtime.common.LoopGuardMode.BALANCED
                             }
 
                             if (isTextToImage) {
@@ -1484,6 +1508,7 @@ fun ModelTuningSheet(
                                 } else {
                                     editor.remove(ModelTuningPrefs.canCallToolsKey(model.modelId))
                                 }
+                                editor.putString(ModelTuningPrefs.loopGuardKey(model.modelId), loopGuardMode.name)
                             }
                             if (isTextToImage) {
                                 editor

@@ -39,6 +39,7 @@ internal fun WorkerTextTurn.generateSession(
     audio: List<AudioClip> = emptyList(),
     chatMessagesJson: String? = null,
     toolsJson: String? = null,
+    loopGuard: org.bindx.runtime.common.LoopGuard? = null,
 ): Boolean {
     val sessionId = request.sessionId.orEmpty()
     val tensorFold = engine.activeEngine as? TensorFoldEngine
@@ -66,6 +67,27 @@ internal fun WorkerTextTurn.generateSession(
                         listener.onToken(token)
                     }
                     tensorFold.generateRaw(rawPrompt, thinkingListener, tuning)
+                    val hit = loopGuard?.detection
+                    if (hit != null && hit.inThinking) {
+                        loopGuard.recoveredFromThinking = true
+                        val cleanThought = loopGuard.cleanThoughtPrefix()
+                        listener.onToken("\n</think>\n")
+                        val answerGuard = org.bindx.runtime.common.LoopGuard(loopGuard.mode)
+                        val recoveryListener = TokenListener { token ->
+                            val answerHit = answerGuard.onToken(token)
+                            if (answerHit != null) {
+                                Log.w(tag, "LOOP_GUARD_RECOVERY_STOP kind=${answerHit.kind} detail=${answerHit.detail}")
+                                return@TokenListener false
+                            }
+                            listener.onToken(token)
+                        }
+                        val recoveryPrompt = "$rawPrompt$cleanThought\n</think>\n"
+                        tensorFold.generateRaw(
+                            recoveryPrompt,
+                            recoveryListener,
+                            tuning.copy(maxTokens = minOf(tuning.maxTokens, 256)),
+                        )
+                    }
                 } else {
                     tensorFold.generateRaw(rawPrompt, listener, tuning)
                 }

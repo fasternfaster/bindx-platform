@@ -305,6 +305,12 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 **Summary:** Hub Model Tuning Engine Selection & On-Device Verification
 *   **Hub Tuning & SM8750 Verification ([`ENG-01.9.4`](#req-eng-01-9-4)):** Exposes TensorFold runtime/engine selection and status indicators in Hub Model Tuning for compatible checkpoints, enforces mutual residency eviction against `llama.cpp` and LiteRT inside `:inference_worker`, and verifies plain-text Qwen 4 MoE NVFP4 generation on Snapdragon 8 Elite (SM8750 / Adreno 830) measuring prefill/decode tok/s and peak RSS.
 
+### ENG-01.10 Universal Stream Loop Guard
+###### req-eng-01-10
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-10) ![](https://img.shields.io/badge/-Tested-2ea44f)
+**Tests:** [`LoopGuardTest`](../../bindx-common/src/test/kotlin/org/bindx/runtime/common/LoopGuardTest.kt)
+*   **Universal Stream Loop Guard ([`ENG-01.10`](#req-eng-01-10)):** Lightweight stream-level repetition detector in `:bindx-common` (`LoopGuard`) active across all text engines (`llama.cpp`, LiteRT, TensorFold), configurable per model under Core Generation Parameters (`Off`, `Balanced` default, `Strict`). Checks exact token-hash suffix periodicity every 4 tokens (`p = 1..128`, 3 repeats for short cycles or 2 repeats for `p >= 32`) plus periodic fuzzy checks (zlib compression ratio on the last 512 bytes `< 0.22` and 4-gram uniqueness on the last 256 tokens `< 0.30`). When a loop occurs inside `<think>`, TensorFold truncates the repeated cycle, closes `</think>`, and runs a bounded recovery pass to emit a final answer; when a loop occurs in the answer, decoding halts cleanly and records `finishReason = "loop"`.
+
 ---
 
 ## ENG-02 Hardware Acceleration Backends

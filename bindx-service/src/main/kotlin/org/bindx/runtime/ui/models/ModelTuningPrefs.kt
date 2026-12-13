@@ -130,6 +130,13 @@ object ModelTuningPrefs {
 
     fun tfPrefillChunkKey(modelId: String) = "tf_prefill_chunk_$modelId"
 
+    fun loopGuardKey(modelId: String) = "loop_guard_$modelId"
+
+    fun resolveLoopGuard(prefs: SharedPreferences, modelId: String): org.bindx.runtime.common.LoopGuardMode =
+        org.bindx.runtime.common.LoopGuardMode.fromStored(
+            prefs.getString(loopGuardKey(modelId), org.bindx.runtime.common.LoopGuardMode.BALANCED.name),
+        )
+
     fun resolveTfFastMode(prefs: SharedPreferences, modelId: String): Boolean =
         prefs.getBoolean(tfFastModeKey(modelId), true)
 

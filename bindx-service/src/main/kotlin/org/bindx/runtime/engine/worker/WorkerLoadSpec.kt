@@ -42,6 +42,7 @@ internal data class WorkerLoadSpec(
     val tfExpBits: Int = 4,
     val tfMtpEnabled: Boolean = true,
     val tfPrefillChunk: Int = 0,
+    val loopGuardMode: String = "BALANCED",
 ) {
     fun toJson(): String = JSONObject()
         .put("modelUri", modelUri)
@@ -79,6 +80,7 @@ internal data class WorkerLoadSpec(
         .put("tfExpBits", tfExpBits)
         .put("tfMtpEnabled", tfMtpEnabled)
         .put("tfPrefillChunk", tfPrefillChunk)
+        .put("loopGuardMode", loopGuardMode)
         .toString()
 
     companion object {
@@ -126,6 +128,7 @@ internal data class WorkerLoadSpec(
                 tfExpBits = o.optInt("tfExpBits", 4),
                 tfMtpEnabled = o.optBoolean("tfMtpEnabled", true),
                 tfPrefillChunk = o.optInt("tfPrefillChunk", 0),
+                loopGuardMode = o.optString("loopGuardMode", "BALANCED"),
             )
         }
     }

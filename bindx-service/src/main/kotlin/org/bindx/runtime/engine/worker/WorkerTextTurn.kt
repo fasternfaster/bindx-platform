@@ -461,7 +461,22 @@ internal class WorkerTextTurn(
             // Thinking off (budget 0): the client gets the answer only. Thought blocks and leaked thought
             // markers are dropped here for both engines; a reply that was only thought fails the turn.
             val answerOnly = if (spec.maxThoughtTokens == 0) NonThinkingStream { toClient.onToken(it) } else null
-            val listener = answerOnly?.let { stream -> TokenListener { stream.push(it) } } ?: toClient
+            val baseListener = answerOnly?.let { stream -> TokenListener { stream.push(it) } } ?: toClient
+            val loopGuard = org.bindx.runtime.common.LoopGuard(
+                org.bindx.runtime.common.LoopGuardMode.fromStored(spec.loopGuardMode),
+            )
+            val listener = TokenListener { token ->
+                val hit = loopGuard.onToken(token)
+                if (hit != null) {
+                    Log.w(
+                        tag,
+                        "LOOP_GUARD_TRIGGERED kind=${hit.kind} period=${hit.periodTokens} " +
+                            "inThinking=${hit.inThinking} detail=${hit.detail}",
+                    )
+                    return@TokenListener false
+                }
+                baseListener.onToken(token)
+            }
             activeLiteRt?.updateConfig(
                 EngineConfig(
                     contextLength = spec.nCtx,
@@ -499,6 +514,7 @@ internal class WorkerTextTurn(
                         audio,
                         structured.messagesJson,
                         structured.toolsJson,
+                        loopGuard,
                     )
                 } catch (_: MediaCacheMissException) {
                     fail(pipe, events, BindXError.ERROR_MEDIA_CACHE_MISS, BindXError.getMessage(BindXError.ERROR_MEDIA_CACHE_MISS))
@@ -549,6 +565,7 @@ internal class WorkerTextTurn(
                         audio,
                         structured.messagesJson,
                         structured.toolsJson,
+                        loopGuard,
                     )
                 } finally {
                     activeLlama.contextBeat = null
@@ -560,6 +577,11 @@ internal class WorkerTextTurn(
                     Log.i(tag, "TEST_STT_THROWAWAY_WORKER_CANCELLED requestId=${request.requestId}")
                 }
                 throw CancellationException("Generation stopped by user")
+            }
+            if (success && loopGuard.detection != null && !loopGuard.recoveredFromThinking) {
+                if (loopGuard.detection!!.inThinking && activeTensorFold == null) {
+                    toClient.onToken("\n</think>\n")
+                }
             }
             if (success && answerOnly != null) {
                 answerOnly.finish()
@@ -632,11 +654,16 @@ internal class WorkerTextTurn(
                     timestampMs = System.currentTimeMillis(),
                 ),
             )
+            val finishReason = if (loopGuard.detection != null && !loopGuard.recoveredFromThinking) {
+                "loop"
+            } else {
+                counts?.finishReason ?: EngineTurnCounts.FINISH_STOP
+            }
             val audit = JSONObject()
                 .put("responseText", response.toString())
                 .put("completionTokens", publishedCompletion)
                 .put("contextTokens", counts?.contextTokens ?: 0)
-                .put("finishReason", counts?.finishReason ?: EngineTurnCounts.FINISH_STOP)
+                .put("finishReason", finishReason)
                 .put("prefillMs", counts?.prefillMs ?: 0L)
                 .put("imageCount", counts?.media?.imageCount ?: 0)
                 .put("imageTokens", counts?.media?.imageTokens ?: 0)
