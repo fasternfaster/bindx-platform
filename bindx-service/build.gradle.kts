@@ -63,7 +63,7 @@ android {
         applicationId = "org.bindx.runtime"
         minSdk = 27
         targetSdk = 36
-        versionCode = 12
+        versionCode = 13
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
