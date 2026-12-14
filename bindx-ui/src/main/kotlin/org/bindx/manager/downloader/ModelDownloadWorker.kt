@@ -16,9 +16,13 @@ import androidx.work.workDataOf
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import okhttp3.Call
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.bindx.manager.data.db.DownloadFailure
@@ -32,7 +36,7 @@ class ModelDownloadWorker(
 ) : CoroutineWorker(context, params) {
 
     internal var httpClient: OkHttpClient = defaultHttpClient
-    private var activeCall: Call? = null
+    private val activeCalls: MutableSet<Call> = ConcurrentHashMap.newKeySet()
     private var lastProgressAtMs = 0L
     private var lastProgressBytes = 0L
     internal var rootResolver: (String) -> DocumentFile? = { uriStr ->
@@ -115,10 +119,17 @@ class ModelDownloadWorker(
         internal val defaultHttpClient: OkHttpClient by lazy {
             OkHttpClient
                 .Builder()
+                .dispatcher(
+                    Dispatcher().apply {
+                        maxRequests = 32
+                        maxRequestsPerHost = 16
+                    },
+                )
+                .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
                 .followRedirects(true)
                 .followSslRedirects(true)
-                .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
                 .build()
         }
 
@@ -170,6 +181,8 @@ class ModelDownloadWorker(
             openAppendStream: ((DocumentFile) -> OutputStream?)? = null,
             activeCall: ((Call) -> Unit)? = null,
             keepExistingManifest: Boolean = false,
+            activeCalls: MutableSet<Call> = ConcurrentHashMap.newKeySet(),
+            openRandomAccess: ((DocumentFile) -> RandomAccessSink?)? = null,
         ): Boolean {
             val existingManifest = targetDir.findFile(MANIFEST_FILE_NAME)
             if (existingManifest != null && existingManifest.length() > 0) {
@@ -265,116 +278,80 @@ class ModelDownloadWorker(
 
                     var success = false
                     var tries = 0
+                    val effectiveEntrySize = when {
+                        entry.sizeBytes > 0L -> entry.sizeBytes
+                        entries.size == 1 && expectedTotalBytes > 0L -> expectedTotalBytes
+                        else -> 0L
+                    }
                     while (tries < 2 && !success) {
                         tries++
-                        val reqBuilder = Request.Builder()
-                            .url(entry.url)
-                            .header("User-Agent", "BindX-Model-Manager/1.0")
-                            .header("Accept-Encoding", "identity")
-                        if (!authToken.isNullOrBlank() && entry.url.contains("huggingface.co")) {
-                            reqBuilder.header("Authorization", "Bearer $authToken")
-                        }
-                        if (from > 0) reqBuilder.header("Range", "bytes=$from-")
-                        val capture = DownloadSizeCapture()
-                        val call = httpClient.newBuilder().addNetworkInterceptor(capture).build().newCall(reqBuilder.build())
-                        activeCall?.invoke(call)
-                        val outcome = try {
-                            call.execute().use { response ->
-                                val bodyLength = response.body?.contentLength() ?: -1L
-                                if (from > 0 && response.code == 200 && !rangeWasIgnored(from, response.code, bodyLength)) {
-                                    "restart"
-                                } else if (shouldStop()) {
-                                    "stopped"
-                                } else if (response.code == 416 && from > 0) {
-                                    if (rangeUnsatisfiedMeansComplete(from, response.header("Content-Range"), entry.sizeBytes)) {
-                                        totalBytesDownloadedAcrossFiles += if (entry.sizeBytes > 0) entry.sizeBytes else from
-                                        "ok"
+                        val transferOutcome = try {
+                            ParallelRangeDownloader.downloadFile(
+                                httpClient = httpClient,
+                                url = entry.url,
+                                displayLabel = entry.path,
+                                from = from,
+                                expectedFileSize = effectiveEntrySize,
+                                authToken = authToken,
+                                openOutput = {
+                                    if (from > 0) openAppendStream?.invoke(targetFile) else openOutputStream(targetFile)
+                                },
+                                onProgress = { carried, observed ->
+                                    val reportedTotal = packageReportedTotal(
+                                        entrySizes = entries.map { it.sizeBytes },
+                                        index = index,
+                                        httpTotal = observed,
+                                        expectedTotal = expectedTotalBytes,
+                                        completedBytes = totalBytesDownloadedAcrossFiles,
+                                    )
+                                    val progressPercent: Int = if (reportedTotal > 0L) {
+                                        val totalSoFar = totalBytesDownloadedAcrossFiles + carried
+                                        ((totalSoFar * 100) / reportedTotal).toInt().coerceIn(0, 99)
+                                    } else if (observed > 0L) {
+                                        val fileFraction = carried.toDouble() / observed
+                                        (((index + fileFraction) / entries.size) * 100).toInt().coerceIn(0, 99)
                                     } else {
-                                        onError?.invoke("Download failed HTTP 416 for ${entry.path}")
-                                        "keep"
+                                        (((index.toDouble() + (if (carried > 0) 0.5 else 0.0)) / entries.size) * 100).toInt().coerceIn(0, 99)
                                     }
-                                } else if (!response.isSuccessful) {
-                                    onError?.invoke("Download failed HTTP ${response.code} for ${entry.path}")
-                                    "fail"
-                                } else {
-                                    val body = response.body
-                                    if (body == null) {
-                                        onError?.invoke("Empty response body for ${entry.path}")
-                                        "fail"
-                                    } else {
-                                        val fileLength = body.contentLength()
-                                        val inputStream = body.byteStream()
-                                        val outputStream: OutputStream = (
-                                            if (from > 0) openAppendStream?.invoke(targetFile) else openOutputStream(targetFile)
-                                            ) ?: run {
-                                            onError?.invoke("Failed to open output stream for ${entry.path}")
-                                            return@use "fail"
-                                        }
-                                        val httpTotal = httpDownloadTotal(from, response.code, fileLength, response.header("Content-Range"))
-                                        val observed = bestObservedTotal(httpTotal, capture.best())
-                                        val reportedTotal = packageReportedTotal(
-                                            entrySizes = entries.map { it.sizeBytes },
-                                            index = index,
-                                            httpTotal = observed,
-                                            expectedTotal = expectedTotalBytes,
-                                            completedBytes = totalBytesDownloadedAcrossFiles,
-                                        )
-                                        val buffer = ByteArray(128 * 1024)
-                                        var bytesRead: Int
-                                        var currentFileRead = 0L
-                                        var skipLeft = if (rangeWasIgnored(from, response.code, fileLength)) from else 0L
-                                        var halted = false
-                                        outputStream.use { os ->
-                                            while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                                                if (shouldStop()) {
-                                                    halted = true
-                                                    break
-                                                }
-                                                var offset = 0
-                                                var count = bytesRead
-                                                if (skipLeft > 0L) {
-                                                    val drop = minOf(skipLeft, count.toLong()).toInt()
-                                                    skipLeft -= drop
-                                                    offset += drop
-                                                    count -= drop
-                                                }
-                                                if (count <= 0) continue
-                                                os.write(buffer, offset, count)
-                                                currentFileRead += count
-                                                val carried = from + currentFileRead
-                                                val progressPercent: Int = if (reportedTotal > 0L) {
-                                                    val totalSoFar = totalBytesDownloadedAcrossFiles + carried
-                                                    ((totalSoFar * 100) / reportedTotal).toInt().coerceIn(0, 99)
-                                                } else if (fileLength > 0) {
-                                                    val fileFraction = carried.toDouble() / (from + fileLength)
-                                                    (((index + fileFraction) / entries.size) * 100).toInt().coerceIn(0, 99)
-                                                } else {
-                                                    (((index.toDouble() + (if (carried > 0) 0.5 else 0.0)) / entries.size) * 100).toInt().coerceIn(0, 99)
-                                                }
-                                                onBytes(totalBytesDownloadedAcrossFiles + carried, reportedTotal)
-                                                onProgress(progressPercent)
-                                            }
-                                            os.flush()
-                                        }
-                                        if (halted || shouldStop()) {
-                                            "stopped"
-                                        } else if (skipLeft > 0L) {
-                                            "keep"
-                                        } else {
-                                            totalBytesDownloadedAcrossFiles += if (entry.sizeBytes > 0) entry.sizeBytes else from + currentFileRead
-                                            "ok"
-                                        }
-                                    }
-                                }
-                            }
+                                    onBytes(totalBytesDownloadedAcrossFiles + carried, reportedTotal)
+                                    onProgress(progressPercent)
+                                },
+                                shouldStop = shouldStop,
+                                activeCalls = activeCalls,
+                                openRandomAccess = openRandomAccess?.let { opener -> { opener(targetFile) } },
+                            )
                         } catch (e: CancellationException) {
                             if (discardPartialOnStop()) targetFile.delete()
                             throw e
-                        } catch (e: Exception) {
-                            if (shouldStop()) {
-                                "stopped"
-                            } else {
-                                onError?.invoke("Download error for ${entry.path}: ${e.message ?: e.javaClass.simpleName}")
+                        }
+                        val outcome = when (transferOutcome) {
+                            is TransferOutcome.Ok -> {
+                                totalBytesDownloadedAcrossFiles += if (entry.sizeBytes > 0) {
+                                    entry.sizeBytes
+                                } else {
+                                    from + transferOutcome.bytesWrittenThisAttempt
+                                }
+                                "ok"
+                            }
+
+                            TransferOutcome.Restart -> "restart"
+
+                            TransferOutcome.Stopped -> "stopped"
+
+                            TransferOutcome.Keep -> "keep"
+
+                            is TransferOutcome.Unsatisfied -> {
+                                if (rangeUnsatisfiedMeansComplete(from, transferOutcome.contentRange, entry.sizeBytes)) {
+                                    totalBytesDownloadedAcrossFiles += if (entry.sizeBytes > 0) entry.sizeBytes else from
+                                    "ok"
+                                } else {
+                                    onError?.invoke("Download failed HTTP 416 for ${entry.path}")
+                                    "keep"
+                                }
+                            }
+
+                            is TransferOutcome.Fail -> {
+                                onError?.invoke(transferOutcome.message)
                                 "fail"
                             }
                         }
@@ -477,7 +454,11 @@ class ModelDownloadWorker(
     }
 
     override suspend fun doWork(): Result {
-        kotlin.coroutines.coroutineContext[Job]?.invokeOnCompletion { activeCall?.cancel() }
+        kotlin.coroutines.coroutineContext[Job]?.invokeOnCompletion {
+            for (call in activeCalls.toList()) {
+                call.cancel()
+            }
+        }
         return try {
             val result = download()
             val modelId = inputData.getString(KEY_MODEL_ID)
@@ -606,7 +587,8 @@ class ModelDownloadWorker(
             },
             discardPartialOnStop = { !(keepPartial || DownloadControl.isPause(modelId)) },
             openAppendStream = { file -> applicationContext.contentResolver.openOutputStream(file.uri, "wa") },
-            activeCall = { activeCall = it },
+            activeCalls = activeCalls,
+            openRandomAccess = ::openRandomAccessSink,
         )
 
         if (isStopped) {
@@ -710,97 +692,54 @@ class ModelDownloadWorker(
             var finished = false
             while (tries < 2 && !finished) {
                 tries++
-                val reqBuilder =
-                    Request
-                        .Builder()
-                        .url(modelUrl)
-                        .header("User-Agent", "BindX-Model-Manager/1.0")
-                        .header("Accept-Encoding", "identity")
-                if (!authToken.isNullOrBlank() && modelUrl.contains("huggingface.co")) {
-                    reqBuilder.header("Authorization", "Bearer $authToken")
-                }
-                if (from > 0) reqBuilder.header("Range", "bytes=$from-")
-                val capture = DownloadSizeCapture()
-                val call = httpClient.newBuilder().addNetworkInterceptor(capture).build().newCall(reqBuilder.build())
-                activeCall = call
-                val outcome = try {
-                    call.execute().use { response ->
-                        val peekedLength = response.body?.contentLength() ?: -1L
-                        if (from > 0 && response.code == 200 && !rangeWasIgnored(from, response.code, peekedLength)) {
-                            "restart"
-                        } else if (stopping()) {
-                            "stopped"
-                        } else if (response.code == 416 && from > 0) {
-                            if (rangeUnsatisfiedMeansComplete(from, response.header("Content-Range"), expectedTotal)) {
-                                "ok"
-                            } else {
-                                "unsatisfied"
-                            }
-                        } else if (!response.isSuccessful) {
-                            val reason = "Download failed HTTP ${response.code} for $displayName"
-                            showFailureNotification(displayName, reason)
-                            "fail:$reason"
-                        } else {
-                            val body = response.body ?: run {
-                                val reason = "Empty response body for $displayName"
-                                showFailureNotification(displayName, reason)
-                                return@use "fail:$reason"
-                            }
-                            val remaining = body.contentLength()
-                            val httpTotal = httpDownloadTotal(from, response.code, remaining, response.header("Content-Range"))
-                            val totalBytes = resolvedDownloadTotal(bestObservedTotal(httpTotal, capture.best()), expectedTotal)
+                val transferOutcome = try {
+                    ParallelRangeDownloader.downloadFile(
+                        httpClient = httpClient,
+                        url = modelUrl,
+                        displayLabel = displayName,
+                        from = from,
+                        expectedFileSize = expectedTotal,
+                        authToken = authToken,
+                        openOutput = {
                             val mode = if (from > 0) "wa" else "wt"
-                            val outputStream = applicationContext.contentResolver.openOutputStream(weightFile.uri, mode)
-                                ?: return@use "fail:stream"
-                            val inputStream = body.byteStream()
-                            val buffer = ByteArray(128 * 1024)
-                            var bytesRead: Int
-                            var added = 0L
-                            var skipLeft = if (rangeWasIgnored(from, response.code, remaining)) from else 0L
-                            var halted = false
-                            outputStream.use { os ->
-                                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                                    if (stopping()) {
-                                        halted = true
-                                        break
-                                    }
-                                    var offset = 0
-                                    var count = bytesRead
-                                    if (skipLeft > 0L) {
-                                        val drop = minOf(skipLeft, count.toLong()).toInt()
-                                        skipLeft -= drop
-                                        offset += drop
-                                        count -= drop
-                                    }
-                                    if (count <= 0) continue
-                                    os.write(buffer, offset, count)
-                                    added += count
-                                    if (totalBytes > 0L || added > 0L) {
-                                        val progressPercent = if (totalBytes > 0L) {
-                                            (((from + added) * 100) / totalBytes).toInt().coerceIn(0, 99)
-                                        } else {
-                                            0
-                                        }
-                                        updateProgress(progressPercent, displayName, from + added, totalBytes)
-                                    }
+                            applicationContext.contentResolver.openOutputStream(weightFile.uri, mode)
+                        },
+                        onProgress = { carried, observed ->
+                            val totalBytes = resolvedDownloadTotal(observed, expectedTotal)
+                            if (totalBytes > 0L || carried > 0L) {
+                                val progressPercent = if (totalBytes > 0L) {
+                                    ((carried * 100) / totalBytes).toInt().coerceIn(0, 99)
+                                } else {
+                                    0
                                 }
-                                os.flush()
+                                updateProgress(progressPercent, displayName, carried, totalBytes)
                             }
-                            if (halted || stopping()) {
-                                "stopped"
-                            } else if (skipLeft > 0L) {
-                                "keep"
-                            } else {
-                                "ok"
-                            }
-                        }
-                    }
+                        },
+                        shouldStop = ::stopping,
+                        activeCalls = activeCalls,
+                        openRandomAccess = { openRandomAccessSink(weightFile) },
+                    )
                 } catch (e: CancellationException) {
                     if (dropPartial()) weightFile.delete()
                     DownloadControl.clear(modelId)
                     throw e
-                } catch (e: Exception) {
-                    if (stopping()) "stopped" else throw e
+                }
+                val outcome = when (transferOutcome) {
+                    is TransferOutcome.Ok -> "ok"
+                    TransferOutcome.Restart -> "restart"
+                    TransferOutcome.Stopped -> "stopped"
+                    TransferOutcome.Keep -> "keep"
+                    is TransferOutcome.Unsatisfied -> {
+                        if (rangeUnsatisfiedMeansComplete(from, transferOutcome.contentRange, expectedTotal)) {
+                            "ok"
+                        } else {
+                            "unsatisfied"
+                        }
+                    }
+                    is TransferOutcome.Fail -> {
+                        showFailureNotification(displayName, transferOutcome.message)
+                        "fail:${transferOutcome.message}"
+                    }
                 }
                 when (outcome) {
                     "ok" -> finished = true
@@ -952,6 +891,33 @@ class ModelDownloadWorker(
     }
 
     private fun byteSize(file: DocumentFile): Long = storedBytes(applicationContext, file)
+
+    private fun openRandomAccessSink(file: DocumentFile): RandomAccessSink? {
+        val pfd = try {
+            applicationContext.contentResolver.openFileDescriptor(file.uri, "rw")
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return try {
+            val fos = java.io.FileOutputStream(pfd.fileDescriptor)
+            RandomAccessSink(
+                channel = fos.channel,
+                owner = java.io.Closeable {
+                    try {
+                        fos.close()
+                    } finally {
+                        pfd.close()
+                    }
+                },
+            )
+        } catch (_: Exception) {
+            try {
+                pfd.close()
+            } catch (_: Exception) {
+            }
+            null
+        }
+    }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
