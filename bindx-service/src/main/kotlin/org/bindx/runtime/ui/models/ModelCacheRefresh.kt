@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 internal const val LITERT_CACHE_DIR = "litert_cache"
+internal const val TENSORFOLD_SAF_DIR = "tensorfold_saf"
 
 /** Bits match [FileObserver]. Kept here so JVM tests do not read the Android stub. */
 internal const val CACHE_EVENT_MODIFY = 0x00000002
@@ -48,10 +49,12 @@ internal data class ModelCacheWatchSet(
     val parentDirs: List<File>,
 )
 
-/** `litert_cache` plus the cache and files roots [org.bindx.runtime.storage.LiteRtModelCache] scans. */
+/** `litert_cache` + `tensorfold_saf` plus the cache and files roots [org.bindx.runtime.storage.LiteRtModelCache] scans. */
 internal fun modelCacheWatchSet(cacheDir: File?, filesDir: File?): ModelCacheWatchSet {
     val parents = listOfNotNull(cacheDir, filesDir).distinctBy { it.path }
-    val caches = parents.map { File(it, LITERT_CACHE_DIR) }
+    val tfRoot = cacheDir?.let { File(it, TENSORFOLD_SAF_DIR) }
+    val tfModelDirs = tfRoot?.takeIf { it.isDirectory }?.listFiles()?.filter { it.isDirectory }.orEmpty()
+    val caches = parents.map { File(it, LITERT_CACHE_DIR) } + listOfNotNull(tfRoot) + tfModelDirs
     return ModelCacheWatchSet(caches, parents)
 }
 
@@ -164,7 +167,7 @@ internal class ModelCacheDirectoryWatch(
             override fun onEvent(event: Int, path: String?) {
                 val set = modelCacheWatchSet(cacheDir, filesDir)
                 val changed = revision.onDirectoryEvent(set.cacheDirs, set.parentDirs, event)
-                if (path == LITERT_CACHE_DIR) handler.post { arm() }
+                if (path == LITERT_CACHE_DIR || path == TENSORFOLD_SAF_DIR) handler.post { arm() }
                 if (!changed) return
                 handler.removeCallbacks(deliver)
                 handler.postDelayed(deliver, CACHE_REFRESH_DEBOUNCE_MS)

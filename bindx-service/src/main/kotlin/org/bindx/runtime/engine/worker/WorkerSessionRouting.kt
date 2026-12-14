@@ -53,9 +53,15 @@ internal fun WorkerTextTurn.generateSession(
             cacheMib = spec.moeCacheMib,
             mtpEnabled = spec.tfMtpEnabled,
             prefillChunk = spec.tfPrefillChunk,
+            ioThreads = spec.tfIoThreads,
+            ioMode = spec.tfIoMode,
+            ioChunks = spec.tfIoChunks,
+            q2Pack = spec.tfQ2Pack,
+            maxCtx = spec.nCtx.coerceIn(256, 4096),
         )
         try {
-            if (spec.maxThoughtTokens != 0 || !toolsJson.isNullOrBlank()) {
+            val hasToolHistory = messagesJson.contains("\"tool\"") || messagesJson.contains("\"tool_calls\"")
+            if (spec.maxThoughtTokens != 0 || !toolsJson.isNullOrBlank() || hasToolHistory) {
                 val rawPrompt = buildTensorFoldThinkingPrompt(messagesJson, spec.maxThoughtTokens, toolsJson)
                 if (spec.maxThoughtTokens != 0) {
                     var openedThink = false

@@ -3,6 +3,12 @@ package org.bindx.chat.ui
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -13,9 +19,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.graphicsLayer
 
 internal const val AURORA_SHADER_SRC = """
     uniform float2 uResolution;
@@ -103,27 +111,100 @@ internal fun AuroraBackground(
     amplitude: Float = 1.2f,
     blend: Float = 0.6f,
     speed: Float = 0.8f,
+    useLightweightGradient: Boolean = false,
 ) {
     Box(modifier = modifier.background(Color.Black)) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            AuroraShaderCanvas(
-                colorStops = colorStops,
-                amplitude = amplitude,
-                blend = blend,
-                speed = speed,
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(colorStops[0].copy(alpha = 0.5f), Color.Black),
+        when {
+            useLightweightGradient -> AuroraLightweightGradient(colorStops = colorStops)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                AuroraShaderCanvas(
+                    colorStops = colorStops,
+                    amplitude = amplitude,
+                    blend = blend,
+                    speed = speed,
+                )
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(colorStops[0].copy(alpha = 0.5f), Color.Black),
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun AuroraLightweightGradient(
+    colorStops: List<Color>,
+) {
+    val transition = rememberInfiniteTransition(label = "aurora_lightweight")
+    val driftPrimary by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "aurora_drift_primary",
+    )
+    val driftSecondary by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "aurora_drift_secondary",
+    )
+    val primaryColor = colorStops.getOrElse(0) { AuroraCyan }
+    val secondaryColor = colorStops.getOrElse(1) { AuroraGreen }
+    val primaryBrush = remember(primaryColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                primaryColor.copy(alpha = 0.52f),
+                primaryColor.copy(alpha = 0.16f),
+                Color.Black,
+            ),
+        )
+    }
+    val secondaryBrush = remember(secondaryColor) {
+        Brush.radialGradient(
+            colors = listOf(
+                secondaryColor.copy(alpha = 0.42f),
+                secondaryColor.copy(alpha = 0.10f),
+                Color.Transparent,
+            ),
+            center = Offset(0.5f, 0.25f),
+            radius = 900f,
+        )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = 0.72f + 0.28f * driftPrimary
+                scaleY = 1.0f + 0.12f * driftPrimary
+                translationY = -48f * driftPrimary
+            }
+            .background(primaryBrush),
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = 0.55f + 0.45f * driftSecondary
+                scaleX = 1.05f + 0.15f * driftSecondary
+                translationX = (-60f + 120f * driftSecondary)
+                translationY = 40f * (1f - driftSecondary)
+            }
+            .background(secondaryBrush),
+    )
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)

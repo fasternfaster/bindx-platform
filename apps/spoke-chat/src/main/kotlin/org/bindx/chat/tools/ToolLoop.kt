@@ -14,7 +14,9 @@ internal data class ParsedToolCall(
 
 internal sealed class ToolLoopDecision {
     data object Answer : ToolLoopDecision()
-    data class Run(val call: ParsedToolCall) : ToolLoopDecision()
+    data class Run(val calls: List<ParsedToolCall>) : ToolLoopDecision() {
+        val call: ParsedToolCall get() = calls.first()
+    }
     data object Cap : ToolLoopDecision()
 }
 
@@ -93,28 +95,41 @@ internal object ToolLoop {
     }
 
     fun decide(toolCallsJson: String, roundsAlreadyRun: Int, maxRounds: Int): ToolLoopDecision {
-        val call = firstCall(toolCallsJson) ?: return ToolLoopDecision.Answer
+        val calls = allCalls(toolCallsJson)
+        if (calls.isEmpty()) return ToolLoopDecision.Answer
         if (maxRounds > SpokeTools.UNLIMITED_ROUNDS && roundsAlreadyRun >= maxRounds) {
             return ToolLoopDecision.Cap
         }
-        return ToolLoopDecision.Run(call)
+        val batch = if (maxRounds > SpokeTools.UNLIMITED_ROUNDS) {
+            calls.take((maxRounds - roundsAlreadyRun).coerceAtLeast(1))
+        } else {
+            calls
+        }
+        return ToolLoopDecision.Run(batch)
     }
 
-    fun firstCall(toolCallsJson: String): ParsedToolCall? {
-        if (toolCallsJson.isBlank()) return null
-        val arr = runCatching { JSONArray(toolCallsJson) }.getOrNull() ?: return null
-        if (arr.length() == 0) return null
-        val obj = arr.optJSONObject(0) ?: return null
-        val name = obj.optString("name").trim()
-        if (name.isEmpty()) return null
-        val id = obj.optString("id").trim().ifEmpty { "call-0" }
-        val thoughtSignature = obj.optString("thought_signature").ifBlank { obj.optString("thoughtSignature") }
-        return ParsedToolCall(
-            id = id,
-            name = name,
-            arguments = obj.optString("arguments"),
-            thoughtSignature = thoughtSignature,
-        )
+    fun firstCall(toolCallsJson: String): ParsedToolCall? = allCalls(toolCallsJson).firstOrNull()
+
+    fun allCalls(toolCallsJson: String): List<ParsedToolCall> {
+        if (toolCallsJson.isBlank()) return emptyList()
+        val arr = runCatching { JSONArray(toolCallsJson) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<ParsedToolCall>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val name = obj.optString("name").trim()
+            if (name.isEmpty()) continue
+            val id = obj.optString("id").trim().ifEmpty { "call-$i" }
+            val thoughtSignature = obj.optString("thought_signature").ifBlank { obj.optString("thoughtSignature") }
+            out.add(
+                ParsedToolCall(
+                    id = id,
+                    name = name,
+                    arguments = obj.optString("arguments"),
+                    thoughtSignature = thoughtSignature,
+                ),
+            )
+        }
+        return out
     }
 }
 
@@ -420,13 +435,15 @@ internal object ToolSupport {
 
     fun isLiteRt(model: ModelOption): Boolean = model.format.equals("LiteRT", ignoreCase = true)
 
+    fun isTensorFold(model: ModelOption): Boolean = model.format.equals("TensorFold", ignoreCase = true)
+
     /**
      * Why the Tools rows are disabled, or null when this model can be offered tools.
-     * LiteRT uses the conversation tool API. A GGUF whose template reports no tool support,
-     * and any other on-device format, do not. This is not a context-window limit.
+     * LiteRT uses the conversation tool API, and TensorFold injects Qwen4 tool schemas.
+     * A GGUF whose template reports no tool support, and any other on-device format, do not.
      */
     fun unsupportedReason(model: ModelOption?, resident: Int): String? {
-        if (model == null || model.isCloud || isLiteRt(model)) return null
+        if (model == null || model.isCloud || isLiteRt(model) || isTensorFold(model)) return null
         if (model.format.isNotBlank() && !isGguf(model)) return SpokeTools.FORMAT_REASON
         if (resident == 0) return SpokeTools.TEMPLATE_REASON
         return null

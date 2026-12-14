@@ -13,6 +13,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
@@ -418,6 +421,250 @@ open class InferenceCoordinator(internal val context: Context) {
                             }
                             stream.aiNode.pauseGenerationClock()
                             stream.onDisplayRefresh()
+                            if (decision.calls.size > 1) {
+                                val batchId = "batch-$executed"
+                                val batchStartedAt = System.currentTimeMillis()
+                                val hasInteractiveCall = decision.calls.any { c ->
+                                    c.name == SpokeTools.ASK_USER.functionName ||
+                                        c.name == SpokeTools.GENERATE_IMAGE.functionName ||
+                                        c.name == SpokeTools.ASK_PICTURE.functionName ||
+                                        ToolApproval.phoneDataPrompt(c.name, c.arguments) != null
+                                }
+                                if (thinking.isNotBlank() && stream.aiNode.thinkingMs == 0L && roundGenMs > 0L) {
+                                    stream.aiNode.thinkingMs = roundGenMs
+                                }
+                                val currentSettings = SpokeTools.read(spokePrefs)
+                                val currentMcpServers = mcpManager?.servers().orEmpty()
+                                val currentMcpStates = mcpManager?.states().orEmpty()
+                                for (c in decision.calls) {
+                                    val gate = ToolCallGate.check(
+                                        callName = c.name,
+                                        offeredTools = stream.offeredTools,
+                                        settings = currentSettings,
+                                        mcpServers = currentMcpServers,
+                                        mcpStates = currentMcpStates,
+                                        localModel = turnIsLocal,
+                                    )
+                                    if (gate == null && (
+                                            SpokeTools.leavesPhone(c.name) ||
+                                                stream.offeredTools.any { it.functionName == c.name && it.leavesPhone }
+                                            )
+                                    ) {
+                                        stream.aiNode.usedWeb = true
+                                    }
+                                }
+                                stream.aiNode.liveToolName = decision.calls.joinToString(", ") { it.name }
+                                stream.aiNode.liveToolArguments = ""
+                                stream.onDisplayRefresh()
+
+                                suspend fun executeBatchCall(call: ParsedToolCall): ToolRun {
+                                    val gate = ToolCallGate.check(
+                                        callName = call.name,
+                                        offeredTools = stream.offeredTools,
+                                        settings = currentSettings,
+                                        mcpServers = currentMcpServers,
+                                        mcpStates = currentMcpStates,
+                                        localModel = turnIsLocal,
+                                    )
+                                    if (gate != null) return gate
+                                    return try {
+                                        runApproved(call.name, call.arguments, security) { name, arguments ->
+                                            val matchedSkill = if (
+                                                turnMasterActive &&
+                                                skillsMasterMode.isActive(turnIsLocal) &&
+                                                SpokeTools.byFunction(name) == null
+                                            ) {
+                                                SpokeSkills.findEnabledSkill(name, turnSkills, localModel = turnIsLocal)
+                                            } else {
+                                                null
+                                            }
+                                            val activeMcp = if (matchedSkill == null && turnMasterActive) {
+                                                mcpManager?.takeIf { it.isMcpTool(name) }
+                                            } else {
+                                                null
+                                            }
+                                            val activePlatform = if (matchedSkill == null && activeMcp == null && turnMasterActive) {
+                                                platformToolManager?.takeIf { it.isPlatformTool(name) }
+                                            } else {
+                                                null
+                                            }
+                                            when {
+                                                matchedSkill?.kind == SkillKind.IMAGE_PROMPT -> ImagePromptSkill.run(
+                                                    model = PictureTools.imageModel(availableModels, selectedImageGenModelId),
+                                                    contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                )
+                                                matchedSkill?.kind == SkillKind.SETTINGS -> {
+                                                    val port = settingsPort ?: PrefsSpokeSettingsPort(spokePrefs)
+                                                    val outcome = SettingsSkill.run(
+                                                        arguments = arguments,
+                                                        port = port,
+                                                        contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                    )
+                                                    mcpManager?.onWebAccessChanged(SpokeTools.read(spokePrefs).webAccess)
+                                                    outcome
+                                                }
+                                                activeMcp != null -> {
+                                                    val liveSettings = SpokeTools.read(spokePrefs)
+                                                    if (!SpokeTools.isMasterActive(liveSettings, turnIsLocal)) {
+                                                        ToolRun("Tools are turned off.", error = true)
+                                                    } else {
+                                                        val (leavesPhone, mcpRun) = activeMcp.callTool(
+                                                            functionName = name,
+                                                            argumentsJson = arguments,
+                                                            webAccess = SpokeTools.isWebAccessActive(liveSettings, turnIsLocal),
+                                                            contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                            localModel = turnIsLocal,
+                                                        )
+                                                        if (leavesPhone && !stream.aiNode.usedWeb) stream.aiNode.usedWeb = true
+                                                        mcpRun
+                                                    }
+                                                }
+                                                activePlatform != null -> {
+                                                    val liveSettings = SpokeTools.read(spokePrefs)
+                                                    if (!SpokeTools.isMasterActive(liveSettings, turnIsLocal)) {
+                                                        ToolRun("Tools are turned off.", error = true)
+                                                    } else {
+                                                        val (leavesPhone, platformRun) = activePlatform.callTool(
+                                                            client = client,
+                                                            functionName = name,
+                                                            argumentsJson = arguments,
+                                                            webAccess = SpokeTools.isWebAccessActive(liveSettings, turnIsLocal),
+                                                        )
+                                                        if (leavesPhone && !stream.aiNode.usedWeb) stream.aiNode.usedWeb = true
+                                                        platformRun
+                                                    }
+                                                }
+                                                else -> withContext(Dispatchers.IO) {
+                                                    val skillOutcome = if (matchedSkill != null) {
+                                                        SpokeSkills.runSkill(
+                                                            name = name,
+                                                            arguments = arguments,
+                                                            skills = turnSkills,
+                                                            contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                            localModel = turnIsLocal,
+                                                        )
+                                                    } else {
+                                                        null
+                                                    }
+                                                    skillOutcome ?: SpokeToolRunner.run(
+                                                        name,
+                                                        arguments,
+                                                        ToolTurnContext(
+                                                            turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
+                                                            facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                                            webFallback = WebViewHop(context),
+                                                            cancelled = { !isActive },
+                                                            workspace = openWorkspace(),
+                                                            sandbox = IsolatedCodeSandbox(context),
+                                                            contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                            documents = ChatDocuments(
+                                                                DocumentPrompt.idsIn(conversationTree),
+                                                                documentStore,
+                                                                DocumentPrompt.namesByIdIn(conversationTree),
+                                                            ),
+                                                            pages = pageCache,
+                                                            chatId = conversationTree.sessionId,
+                                                            clipboard = AndroidClipboard(context),
+                                                            location = AndroidLocation(context),
+                                                            pageViewer = pageViewer,
+                                                            visionZoom = stream.visionZoomSession,
+                                                            webSearchConfig = toolSettings.webSearchConfig(),
+                                                            webSearchCache = webSearchCache,
+                                                            allChats = runCatching { AndroidAllChatsSource(ChatSessionManager(context)) }.getOrNull(),
+                                                            phoneData = runCatching { AndroidPhoneDataProviders.create(context) }.getOrNull(),
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        val detail = e.message?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+                                        ToolRun("Error: ${detail.ifBlank { "The tool failed." }}", error = true)
+                                    }
+                                }
+
+                                val outcomes = try {
+                                    if (hasInteractiveCall) {
+                                        decision.calls.map { call -> executeBatchCall(call) }
+                                    } else {
+                                        coroutineScope {
+                                            decision.calls.map { call -> async(Dispatchers.IO) { executeBatchCall(call) } }.awaitAll()
+                                        }
+                                    }
+                                } finally {
+                                    stream.aiNode.liveToolName = null
+                                    stream.aiNode.liveToolArguments = null
+                                }
+                                val batchDurationMs = System.currentTimeMillis() - batchStartedAt
+                                if (!isActive) throw CancellationException()
+                                val preface = stream.textBuffer.toString().trim()
+                                stream.textBuffer.clear()
+                                stream.thinkingBuffer.clear()
+                                stream.aiNode.text = ""
+                                stream.aiNode.thinkingText = null
+                                stream.aiNode.thinkingMs = 0L
+                                stream.onVoiceTranscriptUpdated("")
+                                val newRounds = decision.calls.mapIndexed { idx, call ->
+                                    val outcome = outcomes[idx]
+                                    val shown = outcome.forModel()
+                                    val candidateId = call.id
+                                    val roundId = if (
+                                        candidateId.isBlank() ||
+                                        stream.aiNode.toolRounds.any { it.id == candidateId }
+                                    ) {
+                                        "call-${executed + idx}"
+                                    } else {
+                                        candidateId
+                                    }
+                                    ToolRound(
+                                        id = roundId,
+                                        name = call.name,
+                                        arguments = call.arguments,
+                                        result = shown.text,
+                                        error = shown.error,
+                                        preface = if (idx == 0) preface else "",
+                                        thinking = if (idx == 0) thinking else "",
+                                        genMs = if (idx == 0) roundGenMs else 0L,
+                                        tokensPerSec = if (idx == 0) roundTps else 0f,
+                                        completionTokens = if (idx == 0) roundCompletion else 0,
+                                        prefillMs = if (idx == 0) roundPrefillMs else 0L,
+                                        promptTokens = if (idx == 0) roundPromptTokens else 0,
+                                        loadMs = if (idx == 0) roundLoadMs else 0L,
+                                        apiTimings = if (idx == 0) roundApiTimings else false,
+                                        imageUri = outcome.imageUri,
+                                        imageUris = outcome.effectiveImageUris(),
+                                        attachImageToModel = outcome.attachImageToModel,
+                                        memoryUndo = outcome.memoryUndo,
+                                        debugImageUri = outcome.debugImageUri,
+                                        thoughtSignature = call.thoughtSignature,
+                                        batchId = batchId,
+                                    )
+                                }
+                                stream.aiNode.toolRounds = stream.aiNode.toolRounds + newRounds
+                                withContext(Dispatchers.IO) {
+                                    newRounds.forEach { r ->
+                                        recordToolAudit(
+                                            client = client,
+                                            sessionId = conversationTree.auditSessionId,
+                                            parentSessionId = conversationTree.parentSessionId,
+                                            branchId = conversationTree.branchId,
+                                            name = r.name,
+                                            arguments = r.arguments,
+                                            outcome = ToolRun(r.result, r.error),
+                                            durationMs = batchDurationMs,
+                                            timestampMs = batchStartedAt,
+                                        )
+                                    }
+                                }
+                                stream.onDisplayRefresh()
+                                stream.refreshVisionTools(client)
+                                executed += decision.calls.size
+                                answerOnly = stream.maxToolRounds > SpokeTools.UNLIMITED_ROUNDS &&
+                                    executed >= stream.maxToolRounds
+                                continue
+                            }
                             val gateRejection = ToolCallGate.check(
                                 callName = decision.call.name,
                                 offeredTools = stream.offeredTools,

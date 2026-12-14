@@ -26,6 +26,27 @@ internal class SafTensorFoldBridge(
     companion object {
         private const val TAG = "SafTensorFoldBridge"
 
+        private const val Q2_PACK_FILE = "experts_q2.bin"
+
+        fun stageDir(context: Context, modelId: String): File {
+            val safeId = modelId.replace(Regex("[^a-zA-Z0-9._-]+"), "_").ifBlank { "tensorfold" }
+            return File(context.cacheDir, "tensorfold_saf/$safeId")
+        }
+
+        fun q2PackFile(context: Context, modelId: String): File =
+            File(stageDir(context, modelId), Q2_PACK_FILE)
+
+        fun q2PackSizeBytes(context: Context, modelId: String): Long =
+            q2PackFile(context, modelId).takeIf { it.isFile }?.length() ?: 0L
+
+        fun clearQ2Pack(context: Context, modelId: String): Boolean {
+            val dir = stageDir(context, modelId)
+            val mainDeleted = !File(dir, Q2_PACK_FILE).exists() || File(dir, Q2_PACK_FILE).delete()
+            val tmpFile = File(dir, "$Q2_PACK_FILE.tmp")
+            if (tmpFile.exists()) tmpFile.delete()
+            return mainDeleted
+        }
+
         private fun canOpenForRead(file: File): Boolean {
             if (!file.isFile) return false
             return runCatching { FileInputStream(file).use { it.read() } >= -1 }.getOrDefault(false)
@@ -62,8 +83,7 @@ internal class SafTensorFoldBridge(
         }
         val uri = runCatching { Uri.parse(modelUri) }.getOrNull() ?: return null
         val rootDoc = resolvePackDocumentDir(uri) ?: return null
-        val safeId = modelId.replace(Regex("[^a-zA-Z0-9._-]+"), "_").ifBlank { "tensorfold" }
-        val stageDir = File(context.cacheDir, "tensorfold_saf/$safeId")
+        val stageDir = stageDir(context, modelId)
         stageDir.mkdirs()
 
         return try {

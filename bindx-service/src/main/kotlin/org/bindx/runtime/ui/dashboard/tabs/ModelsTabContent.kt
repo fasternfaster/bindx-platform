@@ -84,10 +84,15 @@ fun ModelsTabContent(
         SafModelLoader.dedupeByDisplayLabel(configuredFolderUris).toSet()
     }
     val scannedTotalBytes = rememberScannedFolderTotalBytes(context)
-    val effectiveTotalBytes = remember(models, configuredFolderUris, totalStorageBytes, scannedTotalBytes) {
+    val cacheRevision = rememberModelCacheRevision()
+    val cacheTotalBytes = remember(models, cacheRevision) {
+        models.sumOf { SafModelLoader.getModelCacheSizeBytes(context, it) }
+    }
+    val effectiveTotalBytes = remember(models, configuredFolderUris, totalStorageBytes, scannedTotalBytes, cacheTotalBytes) {
         totalStorageBytes ?: resolveTotalModelStorageBytes(
             models = models,
             scannedTotalBytes = scannedTotalBytes,
+            cacheTotalBytes = cacheTotalBytes,
         )
     }
     val tuningPrefs = remember { ModelTuningPrefs.prefs(context) }
@@ -164,7 +169,6 @@ fun ModelsTabContent(
         keys = modelKeys,
         availableModalities = availableFilters,
     )
-    val cacheRevision = rememberModelCacheRevision()
     val listState = rememberLazyListState()
     LazyColumn(
         state = listState,

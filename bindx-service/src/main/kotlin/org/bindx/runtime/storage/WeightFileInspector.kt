@@ -1,7 +1,10 @@
 package org.bindx.runtime.storage
 
+import android.content.Context
+import android.net.Uri
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.io.SequenceInputStream
 import java.nio.ByteBuffer
@@ -139,6 +142,8 @@ internal object WeightFileInspector {
         val contextLength: Int? = null,
         /** `<arch>.block_count`. Null when absent. */
         val blockCount: Int? = null,
+        /** `<arch>.expert_count`. Non-null and > 0 for Mixture-of-Experts GGUFs. */
+        val expertCount: Int? = null,
         /** `<arch>.attention.head_count`. Null when absent. A scalar, not a per-layer list. */
         val headCount: Int? = null,
         /**
@@ -182,6 +187,10 @@ internal object WeightFileInspector {
                     it.equals("lfm3-omni", ignoreCase = true) ||
                     it.equals("lfm3-vl", ignoreCase = true)
             }
+
+        /** True when the GGUF header declares routed MoE experts (`<arch>.expert_count > 0`). */
+        val isMoe: Boolean
+            get() = (expertCount ?: 0) > 0
     }
 
     /**
@@ -462,6 +471,7 @@ internal object WeightFileInspector {
         var samplingTopK: Int? = null
         var contextLength: Int? = null
         var blockCount: Int? = null
+        var expertCount: Int? = null
         var headCount: Int? = null
         var kvHeads: List<Int>? = null
         var keyLength: Int? = null
@@ -607,6 +617,14 @@ internal object WeightFileInspector {
                     blockCount = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 }
 
+                expertCount == null && key.endsWith(".expert_count") && (type == 4 || type == 5) -> {
+                    expertCount = reader.readU32().toInt()
+                }
+
+                expertCount == null && key.endsWith(".expert_count") && (type == 10 || type == 11) -> {
+                    expertCount = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                }
+
                 arch != null && key == "$arch.attention.head_count" && (type == 4 || type == 5) -> {
                     headCount = reader.readU32().toInt()
                 }
@@ -681,6 +699,7 @@ internal object WeightFileInspector {
             samplingTopK = samplingTopK,
             contextLength = contextLength,
             blockCount = blockCount,
+            expertCount = expertCount,
             headCount = headCount,
             kvHeads = kvHeads,
             keyLength = keyLength,
@@ -719,6 +738,26 @@ internal object WeightFileInspector {
             return Modality.TEXT_TO_IMAGE
         }
         return null
+    }
+
+    fun inspectGgufUri(context: Context, uriString: String): GgufInfo? {
+        if (uriString.isBlank()) return null
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            val leaf = uri.lastPathSegment?.substringAfterLast('/') ?: uriString.substringAfterLast('/')
+            when (uri.scheme) {
+                "file", null -> {
+                    val path = uri.path ?: uriString
+                    val file = File(path)
+                    if (!file.isFile) return null
+                    FileInputStream(file).buffered().use { inspectGgufInfo(it, leaf) }
+                }
+                "content" -> {
+                    context.contentResolver.openInputStream(uri)?.buffered()?.use { inspectGgufInfo(it, leaf) }
+                }
+                else -> null
+            }
+        }.getOrNull()
     }
 
     private fun inspectLiteRtLm(input: InputStream): WeightFileInfo? {

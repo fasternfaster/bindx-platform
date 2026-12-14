@@ -40,9 +40,8 @@ class PhononTtsEngine(
          * Checks if the directory or modelId represents a Phonon model pack.
          */
         fun isPhononModel(modelId: String, modelUri: Uri?): Boolean {
-            if (modelId.contains("phonon", ignoreCase = true)) return true
-            val dir = resolveModelDirectory(modelUri) ?: return false
-            if (dir.isDirectory) {
+            val dir = resolveModelDirectory(modelUri)
+            if (dir != null && dir.isDirectory) {
                 val manifest = File(dir, ManifestPackGrouper.MANIFEST_FILE)
                 if (manifest.exists()) {
                     try {
@@ -51,8 +50,12 @@ class PhononTtsEngine(
                         if (engine.contains("PHONON", ignoreCase = true)) return true
                     } catch (_: Exception) {}
                 }
+                if (File(dir, "flow_lm.onnx").isFile && File(dir, "mimi_decoder.onnx").isFile) {
+                    return true
+                }
+                return false
             }
-            return false
+            return modelId.contains("phonon", ignoreCase = true)
         }
 
         internal fun resolveModelDirectory(uri: Uri?): File? {

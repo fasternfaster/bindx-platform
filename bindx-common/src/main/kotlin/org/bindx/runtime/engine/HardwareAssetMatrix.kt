@@ -210,10 +210,11 @@ object HardwareAssetMatrix {
                 modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
                 (modality != null && !modality.equals("TEXT_LLM", ignoreCase = true) && !modality.equals("VISION", ignoreCase = true))
 
+        val cleanLeaf = clean.substringAfterLast('/').substringAfterLast('\\')
         val isTensorFold =
             !isNonLlm && (
                 activeBackend?.contains("TensorFold", ignoreCase = true) == true ||
-                    (clean.endsWith("config.json", ignoreCase = true) && clean.contains("qwen4", ignoreCase = true))
+                    cleanLeaf.equals("config.json", ignoreCase = true)
                 )
 
         val isLiteRtBundle =
@@ -225,8 +226,7 @@ object HardwareAssetMatrix {
         val isGenieOrNpuBundle =
             clean.endsWith("genie_config.json", ignoreCase = true) ||
                 clean.contains("geniex", ignoreCase = true) ||
-                clean.contains("qairt", ignoreCase = true) ||
-                clean.contains("qwen3_4b", ignoreCase = true)
+                clean.contains("qairt", ignoreCase = true)
 
         val isSerializedBin =
             !isNonLlm && (

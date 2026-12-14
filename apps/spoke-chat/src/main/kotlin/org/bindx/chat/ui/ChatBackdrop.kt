@@ -60,6 +60,19 @@ internal enum class ChatBackdrop {
     Aurora,
 }
 
+internal fun isGpuAcceleratedBackdrop(
+    route: String?,
+    modelFormat: String?,
+    isCloud: Boolean,
+): Boolean {
+    if (isCloud) return false
+    if (modelFormat.equals("TENSORFOLD", ignoreCase = true)) return true
+    val r = route.orEmpty()
+    return r.contains("GPU", ignoreCase = true) ||
+        r.contains("Vulkan", ignoreCase = true) ||
+        r.contains("OpenCL", ignoreCase = true)
+}
+
 internal fun chatBackdrop(
     isPreparing: Boolean,
     animationsEnabled: Boolean = true,
@@ -79,6 +92,7 @@ private const val BACKDROP_FADE_MS = 420
 internal fun ChatBackdropLayer(
     backdrop: ChatBackdrop,
     modifier: Modifier = Modifier,
+    useLightweightAurora: Boolean = false,
 ) {
     val fade = remember { Animatable(0f) }
     var shown by remember { mutableStateOf(ChatBackdrop.Black) }
@@ -101,7 +115,10 @@ internal fun ChatBackdropLayer(
     if (shown != ChatBackdrop.Black) {
         Box(modifier.graphicsLayer { alpha = fade.value }) {
             when (shown) {
-                ChatBackdrop.Aurora -> AuroraBackground(Modifier.fillMaxSize())
+                ChatBackdrop.Aurora -> AuroraBackground(
+                    modifier = Modifier.fillMaxSize(),
+                    useLightweightGradient = useLightweightAurora,
+                )
                 ChatBackdrop.Prism -> PrismBackground(Modifier.fillMaxSize())
                 ChatBackdrop.Black -> Unit
             }

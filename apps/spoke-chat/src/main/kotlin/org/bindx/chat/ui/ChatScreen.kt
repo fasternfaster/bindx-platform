@@ -355,8 +355,15 @@ fun ChatScreen(
                     isPreparing = isTurnPreparing(viewModel.isGenerating, activeGeneratingNode),
                     animationsEnabled = viewModel.backgroundAnimations,
                 )
+                val selectedTextModel = viewModel.selectedTextModel
+                val useLightweightAurora = isGpuAcceleratedBackdrop(
+                    route = activeGeneratingNode?.route,
+                    modelFormat = selectedTextModel?.format,
+                    isCloud = selectedTextModel?.isCloud == true,
+                )
                 ChatBackdropLayer(
                     backdrop = activeBackdrop,
+                    useLightweightAurora = useLightweightAurora,
                     modifier = Modifier.matchParentSize(),
                 )
                 val parkingSlots = rememberSpokeParkingSlots(

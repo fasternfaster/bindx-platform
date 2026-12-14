@@ -18,6 +18,11 @@ data class TensorFoldTuning(
     val cacheMib: Int = 0,
     val mtpEnabled: Boolean = true,
     val prefillChunk: Int = 0,
+    val ioThreads: Int = 12,
+    val ioMode: String = "",
+    val ioChunks: Int = 1,
+    val q2Pack: Boolean = false,
+    val maxCtx: Int = 4096,
 )
 
 /**
@@ -54,6 +59,7 @@ class TensorFoldEngine(
     /** Receives cumulative-delta UTF-8 byte slices from JNI and flushes complete UTF-8 characters. */
     internal class Utf8DeltaBridge(
         private val listener: TokenListener,
+        private val onPrefillProgress: (Int, Int) -> Unit = { _, _ -> },
         private val onStopRequested: () -> Unit,
     ) {
         private val decoder = Charsets.UTF_8.newDecoder()
@@ -103,6 +109,13 @@ class TensorFoldEngine(
                 listener.onToken(text)
             }
         }
+
+        @Suppress("unused")
+        fun onPrefillProgress(done: Int, total: Int) {
+            if (!cancelled.get()) {
+                onPrefillProgress.invoke(done, total)
+            }
+        }
     }
 
     /** Tracks prefill duration, streamed token count, and throttled context beats for one TensorFold call. */
@@ -129,8 +142,10 @@ class TensorFoldEngine(
                     }
                 }
                 completionPieces++
-                val currentContext = (priorCounts?.contextTokens ?: promptTokens) + completionPieces
-                beat.observe(currentContext)?.let { contextBeat?.invoke(it) }
+                if (promptTokens > 0) {
+                    val currentContext = (priorCounts?.contextTokens ?: promptTokens) + completionPieces
+                    beat.observe(currentContext)?.let { contextBeat?.invoke(it) }
+                }
             }
             return downstream.onToken(token)
         }
@@ -138,8 +153,10 @@ class TensorFoldEngine(
         fun finish(): EngineTurnCounts {
             return if (priorCounts == null) {
                 val prefillMs = if (firstTokenMs > 0L) firstTokenMs else (nowMs() - startedAt).coerceAtLeast(1L)
-                val totalContext = promptTokens + completionPieces
-                beat.finish(totalContext)?.let { contextBeat?.invoke(it) }
+                val totalContext = if (promptTokens > 0) promptTokens + completionPieces else 0
+                if (totalContext > 0) {
+                    beat.finish(totalContext)?.let { contextBeat?.invoke(it) }
+                }
                 EngineTurnCounts(
                     promptTokens = promptTokens,
                     completionTokens = completionPieces,
@@ -148,8 +165,10 @@ class TensorFoldEngine(
                 )
             } else {
                 val totalCompletion = priorCounts.completionTokens + completionPieces
-                val totalContext = priorCounts.contextTokens + completionPieces
-                beat.finish(totalContext)?.let { contextBeat?.invoke(it) }
+                val totalContext = if (priorCounts.contextTokens > 0) priorCounts.contextTokens + completionPieces else 0
+                if (totalContext > 0) {
+                    beat.finish(totalContext)?.let { contextBeat?.invoke(it) }
+                }
                 priorCounts.copy(
                     completionTokens = totalCompletion,
                     contextTokens = totalContext,
@@ -160,6 +179,7 @@ class TensorFoldEngine(
 
     var contextBeat: ((Int) -> Unit)? = null
     var prefillBeat: ((Int, Long) -> Unit)? = null
+    var prefillProgressBeat: ((Int, Int) -> Unit)? = null
 
     @Volatile
     private var turnCounts: EngineTurnCounts? = null
@@ -184,6 +204,11 @@ class TensorFoldEngine(
         cacheMib: Int,
         mtpEnabled: Boolean,
         prefillChunk: Int,
+        ioThreads: Int,
+        ioMode: String,
+        ioChunks: Int,
+        q2Pack: Boolean,
+        maxCtx: Int,
     ): Int
 
     private external fun nativeGenerateRaw(
@@ -196,9 +221,16 @@ class TensorFoldEngine(
         cacheMib: Int,
         mtpEnabled: Boolean,
         prefillChunk: Int,
+        ioThreads: Int,
+        ioMode: String,
+        ioChunks: Int,
+        q2Pack: Boolean,
+        maxCtx: Int,
     ): Int
 
     private external fun nativeStop()
+
+    private external fun nativeGetLastStats(): LongArray?
 
     fun isAvailable(): Boolean = jniLoaded && runCatching { nativeIsAvailable() }.getOrDefault(false)
 
@@ -259,15 +291,27 @@ class TensorFoldEngine(
     ) {
         val dir = loadedModelDir ?: throw InferenceException("TensorFoldEngine is not loaded.")
         turnCounts = null
-        val estPromptTokens = (messagesJson.length / 4).coerceAtLeast(1)
         val tracker = TurnTracker(
-            promptTokens = estPromptTokens,
+            promptTokens = 0,
             priorCounts = null,
-            prefillBeat = prefillBeat,
+            prefillBeat = null,
             contextBeat = contextBeat,
             downstream = callback,
         )
-        val bridge = Utf8DeltaBridge(tracker) { stop() }
+        var prefillReported = false
+        val bridge = Utf8DeltaBridge(
+            listener = tracker,
+            onPrefillProgress = { done, total ->
+                prefillProgressBeat?.invoke(done, total)
+                if (!prefillReported && done >= total && total > 0) {
+                    val s = runCatching { nativeGetLastStats() }.getOrNull()
+                    if (s != null && s.size >= 5 && s[0] > 0L) {
+                        prefillReported = true
+                        prefillBeat?.invoke(s[0].toInt(), s[2].coerceAtLeast(1L))
+                    }
+                }
+            },
+        ) { stop() }
         val rc = nativeGenerateMessages(
             dir,
             messagesJson.toByteArray(Charsets.UTF_8),
@@ -278,9 +322,16 @@ class TensorFoldEngine(
             tuning.cacheMib,
             tuning.mtpEnabled,
             tuning.prefillChunk,
+            tuning.ioThreads,
+            tuning.ioMode,
+            tuning.ioChunks,
+            tuning.q2Pack,
+            tuning.maxCtx,
         )
         bridge.flushRemaining()
-        turnCounts = tracker.finish()
+        val nativeStats = runCatching { nativeGetLastStats() }.getOrNull()
+        val tracked = tracker.finish()
+        turnCounts = mergeNativeStats(tracked, prior = null, nativeStats = nativeStats)
         if (rc == -2) {
             throw InferenceException("TensorFold Vulkan initialization or allocation failed (rc=-2).")
         } else if (rc != 0) {
@@ -299,15 +350,27 @@ class TensorFoldEngine(
         if (!continuation) {
             turnCounts = null
         }
-        val estPromptTokens = (renderedPrompt.length / 4).coerceAtLeast(1)
         val tracker = TurnTracker(
-            promptTokens = estPromptTokens,
+            promptTokens = 0,
             priorCounts = prior,
-            prefillBeat = prefillBeat,
+            prefillBeat = null,
             contextBeat = contextBeat,
             downstream = callback,
         )
-        val bridge = Utf8DeltaBridge(tracker) { stop() }
+        var prefillReported = continuation
+        val bridge = Utf8DeltaBridge(
+            listener = tracker,
+            onPrefillProgress = { done, total ->
+                prefillProgressBeat?.invoke(done, total)
+                if (!prefillReported && done >= total && total > 0) {
+                    val s = runCatching { nativeGetLastStats() }.getOrNull()
+                    if (s != null && s.size >= 5 && s[0] > 0L) {
+                        prefillReported = true
+                        prefillBeat?.invoke(s[0].toInt(), s[2].coerceAtLeast(1L))
+                    }
+                }
+            },
+        ) { stop() }
         val rc = nativeGenerateRaw(
             dir,
             renderedPrompt.toByteArray(Charsets.UTF_8),
@@ -318,13 +381,52 @@ class TensorFoldEngine(
             tuning.cacheMib,
             tuning.mtpEnabled,
             tuning.prefillChunk,
+            tuning.ioThreads,
+            tuning.ioMode,
+            tuning.ioChunks,
+            tuning.q2Pack,
+            tuning.maxCtx,
         )
         bridge.flushRemaining()
-        turnCounts = tracker.finish()
+        val nativeStats = runCatching { nativeGetLastStats() }.getOrNull()
+        val tracked = tracker.finish()
+        turnCounts = mergeNativeStats(tracked, prior = prior, nativeStats = nativeStats)
         if (rc == -2) {
             throw InferenceException("TensorFold Vulkan initialization or allocation failed (rc=-2).")
         } else if (rc != 0) {
             throw InferenceException("TensorFold generation failed (rc=$rc).")
+        }
+    }
+
+    private fun mergeNativeStats(
+        tracked: EngineTurnCounts,
+        prior: EngineTurnCounts?,
+        nativeStats: LongArray?,
+    ): EngineTurnCounts {
+        if (nativeStats == null || nativeStats.size < 5) return tracked
+        val prefillTok = nativeStats[0].toInt().coerceAtLeast(0)
+        val totalPromptTok = nativeStats[1].toInt().coerceAtLeast(0)
+        val prefillMs = nativeStats[2].coerceAtLeast(0L)
+        val genTok = nativeStats[3].toInt().coerceAtLeast(0)
+        if (prefillTok == 0 && totalPromptTok == 0 && genTok == 0) return tracked
+        return if (prior == null) {
+            val ctx = if (totalPromptTok > 0) totalPromptTok + genTok else 0
+            if (ctx > 0) contextBeat?.invoke(ctx)
+            EngineTurnCounts(
+                promptTokens = prefillTok,
+                completionTokens = if (genTok > 0) genTok else tracked.completionTokens,
+                contextTokens = ctx,
+                prefillMs = if (prefillMs > 0L) prefillMs else tracked.prefillMs,
+            )
+        } else {
+            val addedGen = if (genTok > 0) genTok else (tracked.completionTokens - prior.completionTokens).coerceAtLeast(0)
+            val totalGen = prior.completionTokens + addedGen
+            val ctx = if (prior.contextTokens > 0) prior.contextTokens + addedGen else if (totalPromptTok > 0) totalPromptTok + addedGen else 0
+            if (ctx > 0) contextBeat?.invoke(ctx)
+            prior.copy(
+                completionTokens = totalGen,
+                contextTokens = ctx,
+            )
         }
     }
 

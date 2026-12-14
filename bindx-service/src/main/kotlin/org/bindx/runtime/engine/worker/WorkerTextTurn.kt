@@ -447,6 +447,23 @@ internal class WorkerTextTurn(
             activeLiteRt?.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
             activeTensorFold?.contextBeat = { count -> events.onContextTokens(count) }
             activeTensorFold?.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
+            var sentReadStart = false
+            activeTensorFold?.prefillProgressBeat = { done, total ->
+                if (total > 0) {
+                    val code = if (!sentReadStart) {
+                        sentReadStart = true
+                        InferenceStatus.WARMING_UP
+                    } else {
+                        InferenceStatus.WORKER_ALIVE
+                    }
+                    emit(events, code, spec, "", "", started, read = "$done/$total")
+                }
+            }
+            val structured = structuredTurn(request, prompt, activeLlama, liteRt = activeLiteRt != null, tensorFold = activeTensorFold != null)
+            if (structured.unsupported) {
+                fail(pipe, events, BindXError.ERROR_BAD_REQUEST, "This model's chat template does not include tool calls.")
+                return
+            }
             val toClient = TokenListener { token ->
                 // A cancelled job (the client cancelled the call) stops generation at the next token.
                 if (isCancelled()) return@TokenListener false
@@ -460,10 +477,16 @@ internal class WorkerTextTurn(
                 }
                 batcher.offer(token) && pipeStalled.get() == null && pipeClosed.get() == null
             }
+            val toolCallFilter = if (activeTensorFold != null && !structured.toolsJson.isNullOrBlank()) {
+                TensorFoldToolCallFilter { toClient.onToken(it) }
+            } else {
+                null
+            }
+            val clientTarget = toolCallFilter?.let { filter -> TokenListener { filter.push(it) } } ?: toClient
             // Thinking off (budget 0): the client gets the answer only. Thought blocks and leaked thought
             // markers are dropped here for both engines; a reply that was only thought fails the turn.
-            val answerOnly = if (spec.maxThoughtTokens == 0) NonThinkingStream { toClient.onToken(it) } else null
-            val baseListener = answerOnly?.let { stream -> TokenListener { stream.push(it) } } ?: toClient
+            val answerOnly = if (spec.maxThoughtTokens == 0) NonThinkingStream { clientTarget.onToken(it) } else null
+            val baseListener = answerOnly?.let { stream -> TokenListener { stream.push(it) } } ?: clientTarget
             val loopGuard = org.bindx.runtime.common.LoopGuard(
                 org.bindx.runtime.common.LoopGuardMode.fromStored(spec.loopGuardMode),
             )
@@ -497,11 +520,6 @@ internal class WorkerTextTurn(
                 ),
             )
             lastTurnWarm = false
-            val structured = structuredTurn(request, prompt, activeLlama, liteRt = activeLiteRt != null, tensorFold = activeTensorFold != null)
-            if (structured.unsupported) {
-                fail(pipe, events, BindXError.ERROR_BAD_REQUEST, "This model's chat template does not include tool calls.")
-                return
-            }
             var success = try {
                 try {
                     generateSession(
@@ -531,6 +549,7 @@ internal class WorkerTextTurn(
                 activeLiteRt?.prefillBeat = null
                 activeTensorFold?.contextBeat = null
                 activeTensorFold?.prefillBeat = null
+                activeTensorFold?.prefillProgressBeat = null
             }
             // Vulkan on this Adreno throws during decode (device lost or a shader that will not
             // compile). That used to abort the worker. Catching it leaves the process up; reload
@@ -595,6 +614,9 @@ internal class WorkerTextTurn(
                     Log.w(tag, "TEST_THOUGHT_DROPPED thinking=off thoughtChars=${answerOnly.thoughtChars} answerChars=${answerOnly.answerChars}")
                 }
             }
+            if (success) {
+                toolCallFilter?.finish()
+            }
             batcher.flush()
             val stalled = pipeStalled.get()
             if (stalled != null) {
@@ -613,7 +635,14 @@ internal class WorkerTextTurn(
                 activeTensorFold != null -> activeTensorFold.takeTurnCounts()
                 else -> null
             }
-            val toolCalls = counts?.toolCallsJson.orEmpty()
+            val toolCalls = counts?.toolCallsJson.orEmpty().ifBlank {
+                if (activeTensorFold != null && !structured.toolsJson.isNullOrBlank()) {
+                    val rawToolSource = toolCallFilter?.capturedToolText()?.ifBlank { response.toString() } ?: response.toString()
+                    parseTensorFoldToolCalls(rawToolSource)
+                } else {
+                    ""
+                }
+            }
             val toolOnly = toolCalls.isNotBlank()
             if (!success || (!toolOnly && (!generated || response.isEmpty()))) {
                 val message = EmptyTurnMessage.of(
@@ -661,10 +690,10 @@ internal class WorkerTextTurn(
                     timestampMs = System.currentTimeMillis(),
                 ),
             )
-            val finishReason = if (loopGuard.detection != null && !loopGuard.recoveredFromThinking) {
-                "loop"
-            } else {
-                counts?.finishReason ?: EngineTurnCounts.FINISH_STOP
+            val finishReason = when {
+                toolCalls.isNotBlank() -> EngineTurnCounts.FINISH_TOOL_CALL
+                loopGuard.detection != null && !loopGuard.recoveredFromThinking -> "loop"
+                else -> counts?.finishReason ?: EngineTurnCounts.FINISH_STOP
             }
             val audit = JSONObject()
                 .put("responseText", response.toString())
@@ -890,8 +919,9 @@ internal class WorkerTextTurn(
         swapFrom: String,
         swapTo: String,
         started: Long,
+        read: String = "",
     ) {
-        val detail = InferenceStatusDetail.encode(spec.modality, spec.modelId, swapFrom, swapTo)
+        val detail = InferenceStatusDetail.encode(spec.modality, spec.modelId, swapFrom, swapTo, read = read)
         events.onStatus(code, detail, (System.currentTimeMillis() - started).coerceAtLeast(0L))
     }
 
@@ -938,24 +968,37 @@ internal fun buildTensorFoldThinkingPrompt(
                 sb.append(wrapped.toString()).append('\n')
             }
             sb.append("</tools>\n\nIf you choose to call a function, use exactly this format:\n")
-            sb.append("<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call>")
+            sb.append("<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call>\n\n")
+            sb.append("<IMPORTANT>\nReminder:\n")
+            sb.append("- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n")
+            sb.append("- Required parameters MUST be specified\n")
+            sb.append("- Once you receive a <tool_response>, use it to answer the user directly instead of repeating the same tool call\n")
+            sb.append("</IMPORTANT>")
         }
     }
     sb.append("<|im_end|>\n")
     val arr = JSONArray(messagesJson)
-    for (i in 0 until arr.length()) {
-        val obj = arr.optJSONObject(i) ?: continue
+    var i = 0
+    while (i < arr.length()) {
+        val obj = arr.optJSONObject(i)
+        if (obj == null) {
+            i++
+            continue
+        }
         val rawRole = obj.optString("role")
         val role = if (rawRole == "developer") "system" else rawRole
         val content = obj.optString("content")
         when (role) {
             "system", "user" -> {
                 sb.append("<|im_start|>").append(role).append('\n').append(content).append("<|im_end|>\n")
+                i++
             }
             "assistant" -> {
-                sb.append("<|im_start|>assistant\n<think></think>").append(content.trim())
+                val trimmed = content.trim()
+                sb.append("<|im_start|>assistant\n<think></think>").append(trimmed)
                 val calls = obj.optJSONArray("tool_calls")
-                if (calls != null) {
+                if (calls != null && calls.length() > 0) {
+                    if (trimmed.isNotEmpty()) sb.append('\n')
                     for (j in 0 until calls.length()) {
                         val call = calls.optJSONObject(j) ?: continue
                         val fn = call.optJSONObject("function")
@@ -966,6 +1009,7 @@ internal fun buildTensorFoldThinkingPrompt(
                             is String -> runCatching { JSONObject(rawArgs) }.getOrNull()
                             else -> null
                         }
+                        if (j > 0) sb.append('\n')
                         sb.append("<tool_call>\n<function=").append(name).append(">\n")
                         if (argsObj != null) {
                             val keys = argsObj.keys()
@@ -979,12 +1023,25 @@ internal fun buildTensorFoldThinkingPrompt(
                         }
                         sb.append("</function>\n</tool_call>")
                     }
+                    sb.append('\n')
+                }
+                sb.append("<|im_end|>\n")
+                i++
+            }
+            "tool" -> {
+                sb.append("<|im_start|>user\n")
+                while (i < arr.length()) {
+                    val toolObj = arr.optJSONObject(i)
+                    val toolRole = toolObj?.optString("role")
+                    if (toolRole != "tool") break
+                    sb.append("<tool_response>\n")
+                        .append(toolObj.optString("content"))
+                        .append("\n</tool_response>\n")
+                    i++
                 }
                 sb.append("<|im_end|>\n")
             }
-            "tool" -> {
-                sb.append("<|im_start|>tool\n").append(content).append("\n<|im_end|>\n")
-            }
+            else -> i++
         }
     }
     sb.append("<|im_start|>assistant\n<think>")
@@ -992,4 +1049,222 @@ internal fun buildTensorFoldThinkingPrompt(
         sb.append("</think>")
     }
     return sb.toString()
+}
+
+private val TENSORFOLD_THINK_BLOCK_RE = Regex("""<think>[\s\S]*?</think>""", RegexOption.IGNORE_CASE)
+private val TENSORFOLD_TOOL_CALL_RE = Regex("""<tool_call>([\s\S]*?)</tool_call>""", RegexOption.IGNORE_CASE)
+private val TENSORFOLD_FUNCTION_RE = Regex("""<function=([^>\s]+)>([\s\S]*?)</function>?""", RegexOption.IGNORE_CASE)
+private val TENSORFOLD_PARAM_RE = Regex("""<parameter=([^>\s]+)>([\s\S]*?)</parameter>""", RegexOption.IGNORE_CASE)
+
+/**
+ * Buffers streamed TensorFold tokens just enough to strip `<tool_call>...</tool_call>` and
+ * `<function=...>...</function>` blocks outside `<think>...</think>` from visible client output,
+ * while capturing them so [parseTensorFoldToolCalls] still extracts the structured call.
+ */
+internal class TensorFoldToolCallFilter(
+    private val downstream: (String) -> Boolean,
+) {
+    private val pending = StringBuilder()
+    private val capturedToolBlocks = StringBuilder()
+    private var inThink = false
+    private var inToolCall = false
+    private var toolEndTag = ""
+    private var skipLeadingNewlines = false
+
+    fun push(token: String): Boolean {
+        if (token.isEmpty()) return true
+        pending.append(token)
+        return drain(final = false)
+    }
+
+    fun finish(): Boolean = drain(final = true)
+
+    fun capturedToolText(): String = capturedToolBlocks.toString()
+
+    private fun drain(final: Boolean): Boolean {
+        while (pending.isNotEmpty()) {
+            val buf = pending.toString()
+            if (inToolCall) {
+                val endIdx = buf.indexOf(toolEndTag, ignoreCase = true)
+                if (endIdx >= 0) {
+                    val after = endIdx + toolEndTag.length
+                    capturedToolBlocks.append(buf, 0, after)
+                    pending.delete(0, after)
+                    inToolCall = false
+                    toolEndTag = ""
+                    skipLeadingNewlines = true
+                    continue
+                }
+                if (final) {
+                    capturedToolBlocks.append(buf)
+                    pending.clear()
+                    val unclosed = capturedToolBlocks.toString()
+                    if (parseTensorFoldToolCalls(unclosed).isBlank()) {
+                        capturedToolBlocks.clear()
+                        inToolCall = false
+                        toolEndTag = ""
+                        return downstream(unclosed)
+                    }
+                    inToolCall = false
+                    toolEndTag = ""
+                    return true
+                }
+                val hold = partialSuffixLen(buf, listOf(toolEndTag))
+                val take = buf.length - hold
+                if (take > 0) {
+                    capturedToolBlocks.append(buf, 0, take)
+                    pending.delete(0, take)
+                }
+                return true
+            }
+
+            if (skipLeadingNewlines) {
+                var idx = 0
+                while (idx < buf.length && (buf[idx] == '\n' || buf[idx] == '\r')) idx++
+                if (idx > 0) {
+                    pending.delete(0, idx)
+                    if (pending.isNotEmpty()) {
+                        skipLeadingNewlines = false
+                    }
+                    continue
+                }
+                skipLeadingNewlines = false
+            }
+
+            if (inThink) {
+                val closeIdx = buf.indexOf("</think>", ignoreCase = true)
+                if (closeIdx >= 0) {
+                    val after = closeIdx + "</think>".length
+                    val chunk = buf.substring(0, after)
+                    pending.delete(0, after)
+                    inThink = false
+                    if (!downstream(chunk)) return false
+                    continue
+                }
+                if (final) {
+                    pending.clear()
+                    return downstream(buf)
+                }
+                val hold = partialSuffixLen(buf, listOf("</think>"))
+                val emitLen = buf.length - hold
+                if (emitLen > 0) {
+                    val chunk = buf.substring(0, emitLen)
+                    pending.delete(0, emitLen)
+                    if (!downstream(chunk)) return false
+                }
+                return true
+            }
+
+            val thinkIdx = buf.indexOf("<think>", ignoreCase = true)
+            val tcIdx = buf.indexOf("<tool_call>", ignoreCase = true)
+            val fnIdx = buf.indexOf("<function=", ignoreCase = true)
+            val nextIdx = listOf(thinkIdx, tcIdx, fnIdx).filter { it >= 0 }.minOrNull() ?: -1
+            if (nextIdx >= 0) {
+                if (nextIdx > 0) {
+                    val prefix = buf.substring(0, nextIdx)
+                    pending.delete(0, nextIdx)
+                    if (!downstream(prefix)) return false
+                    continue
+                }
+                if (thinkIdx == 0) {
+                    pending.delete(0, "<think>".length)
+                    inThink = true
+                    if (!downstream("<think>")) return false
+                    continue
+                }
+                inToolCall = true
+                toolEndTag = if (tcIdx == 0) "</tool_call>" else "</function>"
+                capturedToolBlocks.append('\n')
+                continue
+            }
+
+            if (final) {
+                pending.clear()
+                return downstream(buf)
+            }
+            val hold = partialSuffixLen(buf, OUTSIDE_OPEN_TAGS)
+            val emitLen = buf.length - hold
+            if (emitLen > 0) {
+                val chunk = buf.substring(0, emitLen)
+                pending.delete(0, emitLen)
+                if (!downstream(chunk)) return false
+            }
+            return true
+        }
+        return true
+    }
+
+    private fun partialSuffixLen(text: String, tags: List<String>): Int {
+        val lastLt = text.lastIndexOf('<')
+        if (lastLt < 0) return 0
+        val tail = text.substring(lastLt)
+        for (tag in tags) {
+            if (tail.length < tag.length && tag.startsWith(tail, ignoreCase = true)) {
+                return tail.length
+            }
+        }
+        return 0
+    }
+
+    private companion object {
+        val OUTSIDE_OPEN_TAGS = listOf("<think>", "<tool_call>", "<function=")
+    }
+}
+
+/**
+ * Extracts Qwen 4 `<tool_call>` or bare `<function=...>` blocks outside `<think>...</think>` into the
+ * JSON array expected by `InferenceStats.toolCallsJson` (`[{"id","name","arguments"}]`).
+ * Note: TensorFold's `tokenizer.decode(..., skip_special_tokens=true)` strips `<tool_call>`/`</tool_call>`,
+ * leaving bare `<function=name><parameter=k>v</parameter></function>` blocks.
+ */
+internal fun parseTensorFoldToolCalls(responseText: String): String {
+    if (!responseText.contains("<function=", ignoreCase = true) &&
+        !responseText.contains("<tool_call>", ignoreCase = true)
+    ) {
+        return ""
+    }
+    val outsideThink = TENSORFOLD_THINK_BLOCK_RE.replace(responseText, "")
+    val out = JSONArray()
+    TENSORFOLD_FUNCTION_RE.findAll(outsideThink).forEachIndexed { idx, fnMatch ->
+        val fnName = fnMatch.groupValues[1].trim()
+        if (fnName.isNotEmpty()) {
+            val argsObj = JSONObject()
+            TENSORFOLD_PARAM_RE.findAll(fnMatch.groupValues[2]).forEach { paramMatch ->
+                val key = paramMatch.groupValues[1].trim()
+                val value = paramMatch.groupValues[2].trim('\r', '\n')
+                if (key.isNotEmpty()) argsObj.put(key, value)
+            }
+            out.put(
+                JSONObject()
+                    .put("id", "call-$idx")
+                    .put("name", fnName)
+                    .put("arguments", argsObj.toString()),
+            )
+        }
+    }
+    if (out.length() > 0) return out.toString()
+
+    TENSORFOLD_TOOL_CALL_RE.findAll(outsideThink).forEachIndexed { idx, match ->
+        val body = match.groupValues[1].trim()
+        if (body.startsWith("{")) {
+            val obj = runCatching { JSONObject(body) }.getOrNull()
+            val fnObj = obj?.optJSONObject("function")
+            val fnName = (fnObj?.optString("name")?.ifBlank { null } ?: obj?.optString("name").orEmpty()).trim()
+            if (fnName.isNotEmpty()) {
+                val rawArgs = fnObj?.opt("arguments") ?: obj?.opt("arguments")
+                val argsJson = when (rawArgs) {
+                    is JSONObject -> rawArgs.toString()
+                    is String -> rawArgs.ifBlank { "{}" }
+                    else -> "{}"
+                }
+                out.put(
+                    JSONObject()
+                        .put("id", obj?.optString("id")?.ifBlank { null } ?: "call-$idx")
+                        .put("name", fnName)
+                        .put("arguments", argsJson),
+                )
+            }
+        }
+    }
+    return if (out.length() > 0) out.toString() else ""
 }

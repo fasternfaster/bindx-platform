@@ -405,8 +405,12 @@ internal suspend fun runSerialBenchmarkSuite(
                     val turnThermal = watcher.beginTurn()
                     // Token arrival times, stamped off the main thread (flowOn below) so UI work does not skew the slices.
                     val tokenTimesNs = ArrayList<Long>()
+                    val contextBeatsNs = ArrayList<Pair<Int, Long>>()
                     var firstTokenTime = 0L
                     var tokenCount = 0
+                    var contextBaseline = -1
+                    var contextGenerated = 0
+                    var thinkingTokensMeasured = 0
                     val rawAccumulated = StringBuilder()
                     var promptTokensCount = 0
                     var prefillDurationMs = 0L
@@ -415,6 +419,9 @@ internal suspend fun runSerialBenchmarkSuite(
                     var backend = ""
                     var serverGenMs = -1L
                     var serverGenTokens = -1
+                    var runtimeCompletionTokens = 0
+                    var runtimeDurationMs = 0L
+                    var runtimeTtftMs = 0L
 
                     val baseReq = InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
@@ -466,6 +473,28 @@ internal suspend fun runSerialBenchmarkSuite(
                                     }
                                 }
 
+                                is InferenceEvent.ContextTokens -> {
+                                    if (event.contextTokens > 0) {
+                                        if (tokenCount == 0) {
+                                            contextBaseline = event.contextTokens
+                                        } else {
+                                            contextBeatsNs.add(event.contextTokens to atNs)
+                                            if (contextBaseline < 0) {
+                                                contextBaseline = (event.contextTokens - tokenCount).coerceAtLeast(0)
+                                            }
+                                            contextGenerated = (event.contextTokens - contextBaseline).coerceAtLeast(0)
+                                            val liveTokens = org.bindx.runtime.common.stats.TokenCounts.liveRateTokens(tokenCount, contextGenerated)
+                                            if (result.isStillThinking) {
+                                                thinkingTokensMeasured = liveTokens
+                                            }
+                                            result = result.copy(
+                                                activeTurnTokenCount = liveTokens,
+                                            )
+                                            onUpdateResult(result)
+                                        }
+                                    }
+                                }
+
                                 is InferenceEvent.Token -> {
                                     val now = System.currentTimeMillis()
                                     if (firstTokenTime == 0L) {
@@ -476,13 +505,17 @@ internal suspend fun runSerialBenchmarkSuite(
                                     rawAccumulated.append(event.text)
 
                                     val parsed = parseThoughtTags(rawAccumulated.toString(), isStreaming = true)
+                                    val liveTokens = org.bindx.runtime.common.stats.TokenCounts.liveRateTokens(tokenCount, contextGenerated)
+                                    if (parsed.isStillThinking) {
+                                        thinkingTokensMeasured = liveTokens
+                                    }
                                     result = result.copy(
                                         currentStreamingResponse = parsed.answer,
                                         currentStreamingThinking = parsed.thinking,
                                         isStillThinking = parsed.isStillThinking,
                                         activeTurnStartTime = turnStartTime,
                                         activeTurnFirstTokenTime = firstTokenTime,
-                                        activeTurnTokenCount = tokenCount,
+                                        activeTurnTokenCount = liveTokens,
                                     )
                                     onUpdateResult(result)
                                 }
@@ -504,6 +537,11 @@ internal suspend fun runSerialBenchmarkSuite(
                                                 0.0
                                             }
                                         } else {
+                                            runtimeCompletionTokens = stats.completionTokens.takeIf { it > 0 }
+                                                ?: event.completionTokens.takeIf { it > 0 }
+                                                ?: 0
+                                            runtimeDurationMs = stats.durationMs
+                                            runtimeTtftMs = stats.ttftMs
                                             if (promptTokensCount == 0 && stats.promptTokens > 0) {
                                                 promptTokensCount = stats.promptTokens
                                             }
@@ -514,6 +552,8 @@ internal suspend fun runSerialBenchmarkSuite(
                                                 prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
                                             }
                                         }
+                                    } else if (event.completionTokens > 0) {
+                                        runtimeCompletionTokens = event.completionTokens
                                     }
                                 }
 
@@ -532,24 +572,36 @@ internal suspend fun runSerialBenchmarkSuite(
                     val turnEndTime = System.currentTimeMillis()
                     val turnDuration = turnEndTime - turnStartTime
                     val ttft = if (firstTokenTime > 0) firstTokenTime - turnStartTime else 0L
-                    val reportedTokens = if (serverGenTokens >= 0) serverGenTokens else tokenCount
-                    val tps = if (serverGenMs >= 0) {
+                    val reportedTokens = when {
+                        serverGenTokens >= 0 -> serverGenTokens
+                        runtimeCompletionTokens > 0 -> runtimeCompletionTokens
+                        else -> tokenCount
+                    }
+                    val runtimeDecodeMs = if (runtimeDurationMs > 0L) {
+                        org.bindx.runtime.common.stats.TurnPhases.decodeMs(runtimeDurationMs, runtimeTtftMs)
+                    } else {
+                        0L
+                    }
+                    val decodeDurationMs = when {
+                        serverGenMs >= 0L -> serverGenMs
+                        runtimeDecodeMs > 0L -> runtimeDecodeMs
+                        firstTokenTime > 0L && turnEndTime > firstTokenTime -> turnEndTime - firstTokenTime
+                        else -> (turnDuration - ttft).coerceAtLeast(0L)
+                    }
+                    val tps = if (serverGenMs >= 0L) {
                         val steps = (serverGenTokens - 1).coerceAtLeast(0)
                         if (serverGenMs > 0L && steps > 0) steps * 1000.0 / serverGenMs else 0.0
-                    } else if (turnDuration > 0 && tokenCount > 0) {
-                        tokenCount.toDouble() / (turnDuration / 1000.0)
                     } else {
-                        0.0
+                        computeDecodeTokPerSec(reportedTokens, decodeDurationMs, turnDuration)
                     }
+                    val peakTps = BenchmarkThrottle.peakContextSliceTps(contextBeatsNs)
+                        ?: if (reportedTokens <= tokenCount) BenchmarkThrottle.peakSliceTps(tokenTimesNs) else null
 
                     // Fallback for prefill if engine did not report explicit prefill event
                     if (serverGenMs < 0 && prefillDurationMs == 0L && ttft > 0L) {
                         prefillDurationMs = ttft
                     }
-                    if (serverGenMs < 0 && promptTokensCount == 0) {
-                        promptTokensCount = (promptText.length / 4).coerceAtLeast(1)
-                    }
-                    if (prefillTps == 0.0 && prefillDurationMs > 0L) {
+                    if (prefillTps == 0.0 && prefillDurationMs > 0L && promptTokensCount > 0) {
                         prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
                     }
 
@@ -561,10 +613,10 @@ internal suspend fun runSerialBenchmarkSuite(
                         null
                     }
 
-                    val thoughtTokensCount = if (!finalParsed.thinking.isNullOrBlank()) {
-                        (finalParsed.thinking.length / 4).coerceAtLeast(1)
-                    } else {
+                    val thoughtTokensCount = if (finalParsed.thinking.isNullOrBlank()) {
                         0
+                    } else {
+                        thinkingTokensMeasured.coerceAtMost(reportedTokens)
                     }
 
                     completedTurns.add(
@@ -589,7 +641,8 @@ internal suspend fun runSerialBenchmarkSuite(
                             minThermalHeadroom = turnThermal.minHeadroom,
                             maxThermalHeadroom = turnThermal.maxHeadroom,
                             tpsDropRatio = BenchmarkThrottle.tpsDropRatio(tokenTimesNs),
-                            peakTokPerSec = BenchmarkThrottle.peakSliceTps(tokenTimesNs),
+                            peakTokPerSec = peakTps,
+                            generationMs = decodeDurationMs,
                         ),
                     )
 
@@ -657,6 +710,17 @@ internal suspend fun runSerialBenchmarkSuite(
         thermalSampler.cancel()
         platformTts?.shutdown()
     }
+}
+
+internal fun computeDecodeTokPerSec(
+    tokenCount: Int,
+    decodeDurationMs: Long,
+    turnDurationMs: Long,
+): Double = when {
+    decodeDurationMs > 0L && tokenCount > 1 -> (tokenCount - 1).toDouble() * 1000.0 / decodeDurationMs
+    decodeDurationMs > 0L && tokenCount == 1 -> 1000.0 / decodeDurationMs
+    turnDurationMs > 0L && tokenCount > 0 -> tokenCount.toDouble() * 1000.0 / turnDurationMs
+    else -> 0.0
 }
 
 internal fun sendUnloadBroadcast(context: Context) {

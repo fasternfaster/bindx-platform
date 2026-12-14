@@ -42,6 +42,10 @@ internal data class WorkerLoadSpec(
     val tfExpBits: Int = 4,
     val tfMtpEnabled: Boolean = true,
     val tfPrefillChunk: Int = 0,
+    val tfIoThreads: Int = 12,
+    val tfIoMode: String = "",
+    val tfIoChunks: Int = 1,
+    val tfQ2Pack: Boolean = false,
     val loopGuardMode: String = "BALANCED",
 ) {
     fun toJson(): String = JSONObject()
@@ -80,6 +84,10 @@ internal data class WorkerLoadSpec(
         .put("tfExpBits", tfExpBits)
         .put("tfMtpEnabled", tfMtpEnabled)
         .put("tfPrefillChunk", tfPrefillChunk)
+        .put("tfIoThreads", tfIoThreads)
+        .put("tfIoMode", tfIoMode)
+        .put("tfIoChunks", tfIoChunks)
+        .put("tfQ2Pack", tfQ2Pack)
         .put("loopGuardMode", loopGuardMode)
         .toString()
 
@@ -128,6 +136,10 @@ internal data class WorkerLoadSpec(
                 tfExpBits = o.optInt("tfExpBits", 4),
                 tfMtpEnabled = o.optBoolean("tfMtpEnabled", true),
                 tfPrefillChunk = o.optInt("tfPrefillChunk", 0),
+                tfIoThreads = o.optInt("tfIoThreads", 12),
+                tfIoMode = o.optString("tfIoMode", ""),
+                tfIoChunks = o.optInt("tfIoChunks", 1),
+                tfQ2Pack = o.optBoolean("tfQ2Pack", false),
                 loopGuardMode = o.optString("loopGuardMode", "BALANCED"),
             )
         }

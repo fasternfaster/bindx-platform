@@ -110,7 +110,7 @@ internal object ChatToolTranscript {
                 ),
             ),
         )
-        aiNode?.toolRounds?.forEach { appendRound(arr, it) }
+        aiNode?.toolRounds?.let { appendRounds(arr, it) }
         // The answer pass only. This line is not stored on the tree.
         if (closingUserLine.isNotBlank()) {
             arr.put(role("user", closingUserLine.trim()))
@@ -144,41 +144,65 @@ internal object ChatToolTranscript {
                 ),
             )
             node.sender == "AI" -> {
-                node.toolRounds.forEach { appendRound(arr, it) }
+                appendRounds(arr, node.toolRounds)
                 val answer = plain(node.text)
                 if (answer.isNotBlank()) arr.put(role("assistant", answer))
             }
         }
     }
 
-    private fun appendRound(arr: JSONArray, round: ToolRound) {
-        val call = JSONObject()
-            .put("id", round.id)
-            .put("type", "function")
-            .put(
-                "function",
-                JSONObject()
-                    .put("name", round.name)
-                    .put("arguments", round.arguments),
-            )
-            .apply {
-                if (round.thoughtSignature.isNotBlank()) {
-                    put("thought_signature", round.thoughtSignature)
+    private fun appendRounds(arr: JSONArray, rounds: List<ToolRound>) {
+        var i = 0
+        while (i < rounds.size) {
+            val first = rounds[i]
+            val batch = mutableListOf(first)
+            if (first.batchId.isNotBlank()) {
+                var j = i + 1
+                while (j < rounds.size && rounds[j].batchId == first.batchId) {
+                    batch.add(rounds[j])
+                    j++
                 }
             }
+            appendBatch(arr, batch)
+            i += batch.size
+        }
+    }
+
+    private fun appendBatch(arr: JSONArray, batch: List<ToolRound>) {
+        val calls = JSONArray()
+        for (round in batch) {
+            calls.put(
+                JSONObject()
+                    .put("id", round.id)
+                    .put("type", "function")
+                    .put(
+                        "function",
+                        JSONObject()
+                            .put("name", round.name)
+                            .put("arguments", round.arguments),
+                    )
+                    .apply {
+                        if (round.thoughtSignature.isNotBlank()) {
+                            put("thought_signature", round.thoughtSignature)
+                        }
+                    },
+            )
+        }
         arr.put(
             JSONObject()
                 .put("role", "assistant")
-                .put("content", round.preface)
-                .put("tool_calls", JSONArray().put(call)),
+                .put("content", batch.first().preface)
+                .put("tool_calls", calls),
         )
-        arr.put(
-            JSONObject()
-                .put("role", "tool")
-                .put("name", round.name)
-                .put("tool_call_id", round.id)
-                .put("content", round.result),
-        )
+        for (round in batch) {
+            arr.put(
+                JSONObject()
+                    .put("role", "tool")
+                    .put("name", round.name)
+                    .put("tool_call_id", round.id)
+                    .put("content", round.result),
+            )
+        }
     }
 
     private fun role(role: String, content: String): JSONObject =

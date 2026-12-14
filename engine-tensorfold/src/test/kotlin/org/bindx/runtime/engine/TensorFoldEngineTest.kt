@@ -103,4 +103,30 @@ class TensorFoldEngineTest {
         assertEquals(124, mergedCounts.contextTokens)
         assertEquals(124, contContextEvents.last())
     }
+
+    @Test
+    fun `turnTracker with unknown promptTokens reports prefillMs and completionTokens without inventing prompt or context`() {
+        var clockMs = 100L
+        val prefillEvents = mutableListOf<Pair<Int, Long>>()
+        val contextEvents = mutableListOf<Int>()
+        val tracker = TensorFoldEngine.TurnTracker(
+            promptTokens = 0,
+            nowMs = { clockMs },
+            prefillBeat = { tokens, ms -> prefillEvents.add(tokens to ms) },
+            contextBeat = { count -> contextEvents.add(count) },
+            downstream = TokenListener { true },
+        )
+        clockMs = 1350L
+        assertTrue(tracker.onToken("Hi"))
+        clockMs = 1550L
+        assertTrue(tracker.onToken("!"))
+        val counts = tracker.finish()
+
+        assertEquals(listOf(0 to 1250L), prefillEvents)
+        assertTrue(contextEvents.isEmpty())
+        assertEquals(0, counts.promptTokens)
+        assertEquals(2, counts.completionTokens)
+        assertEquals(0, counts.contextTokens)
+        assertEquals(1250L, counts.prefillMs)
+    }
 }

@@ -80,7 +80,11 @@ internal class TtsInferencePath(
         ttsJobs[request.requestId] = coroutineContext[Job]!!
         coroutineContext.ensureActive()
         val modelId = selectedModel?.modelId ?: "piper_tts"
-        val effectiveRequest = if (request.systemPrompt.isNullOrBlank() && modelId.contains("phonon", ignoreCase = true)) {
+        val isPhonon = org.bindx.runtime.engine.PhononTtsEngine.isPhononModel(
+            modelId,
+            selectedModel?.fileUriString?.let(android.net.Uri::parse),
+        )
+        val effectiveRequest = if (request.systemPrompt.isNullOrBlank() && isPhonon) {
             val savedVoice = runCatching { TtsOptionsPrefs.load(app, modelId).voicePrompt }.getOrNull()
             if (!savedVoice.isNullOrBlank()) request.copy(systemPrompt = savedVoice) else request
         } else {

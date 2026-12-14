@@ -13,9 +13,12 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 using TfCallback = void (*)(void* opaque, const uint8_t* bytes, size_t len);
+using TfProgressCallback = void (*)(void* opaque, uint32_t done, uint32_t total);
 using FnGenerateMessages = int (*)(const char* modelDir, const uint8_t* messages, size_t len, TfCallback cb, void* ctx);
 using FnGenerateRaw = int (*)(const char* modelDir, const uint8_t* prompt, size_t len, TfCallback cb, void* ctx);
 using FnStop = void (*)();
+using FnSetProgressCallback = void (*)(TfProgressCallback cb, void* ctx);
+using FnGetLastStats = void (*)(uint32_t* prefillTokens, uint32_t* totalPromptTokens, uint64_t* prefillMs, uint32_t* generatedTokens, uint64_t* decodeMs);
 
 namespace {
 std::mutex g_lib_mutex;
@@ -23,6 +26,8 @@ void* g_lib_handle = nullptr;
 FnGenerateMessages g_vk_generate_messages = nullptr;
 FnGenerateRaw g_generate_raw = nullptr;
 FnStop g_vk_stop = nullptr;
+FnSetProgressCallback g_vk_set_progress = nullptr;
+FnGetLastStats g_vk_get_last_stats = nullptr;
 bool g_init_attempted = false;
 
 bool ensureLoaded() {
@@ -39,6 +44,8 @@ bool ensureLoaded() {
     g_vk_generate_messages = reinterpret_cast<FnGenerateMessages>(dlsym(g_lib_handle, "tf_vk_chat_generate_messages"));
     g_generate_raw = reinterpret_cast<FnGenerateRaw>(dlsym(g_lib_handle, "tf_chat_generate"));
     g_vk_stop = reinterpret_cast<FnStop>(dlsym(g_lib_handle, "tf_vk_chat_stop"));
+    g_vk_set_progress = reinterpret_cast<FnSetProgressCallback>(dlsym(g_lib_handle, "tf_vk_set_progress_callback"));
+    g_vk_get_last_stats = reinterpret_cast<FnGetLastStats>(dlsym(g_lib_handle, "tf_vk_get_last_stats"));
     if (!g_vk_generate_messages || !g_vk_stop) {
         LOGE("Required TensorFold symbols missing: gen=%p stop=%p", g_vk_generate_messages, g_vk_stop);
         return false;
@@ -51,6 +58,7 @@ struct StreamCtx {
     JNIEnv* env;
     jobject bridge;
     jmethodID onDeltaMethod;
+    jmethodID onProgressMethod;
     size_t prevLen;
     bool cancelled;
     std::vector<uint8_t> pendingTail;
@@ -62,7 +70,12 @@ void applyTensorFoldEnv(
     jint jExpBits,
     jint jCacheMib,
     jboolean jMtpEnabled,
-    jint jPrefillChunk
+    jint jPrefillChunk,
+    jint jIoThreads,
+    const char* ioMode,
+    jint jIoChunks,
+    jboolean jQ2Pack,
+    jint jMaxCtx
 ) {
     char buf[16];
     if (jMaxTokens > 0) {
@@ -83,11 +96,37 @@ void applyTensorFoldEnv(
     }
     setenv("TF_VK_MTP", jMtpEnabled ? "1" : "0", 1);
     if (jPrefillChunk >= 2) {
-        int chunk = jPrefillChunk > 512 ? 512 : static_cast<int>(jPrefillChunk);
+        int chunk = jPrefillChunk > 1024 ? 1024 : static_cast<int>(jPrefillChunk);
         std::snprintf(buf, sizeof(buf), "%d", chunk);
         setenv("TF_VK_PREFILL_CHUNK", buf, 1);
     } else {
         setenv("TF_VK_PREFILL_CHUNK", "0", 1);
+    }
+    if (jIoThreads > 0) {
+        int threads = jIoThreads < 1 ? 1 : (jIoThreads > 16 ? 16 : static_cast<int>(jIoThreads));
+        std::snprintf(buf, sizeof(buf), "%d", threads);
+        setenv("TF_VK_IO_THREADS", buf, 1);
+    } else {
+        unsetenv("TF_VK_IO_THREADS");
+    }
+    if (ioMode && ioMode[0] != '\0') {
+        setenv("TF_VK_IO_MODE", ioMode, 1);
+    } else {
+        unsetenv("TF_VK_IO_MODE");
+    }
+    if (jIoChunks == 1 || jIoChunks == 2) {
+        std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(jIoChunks));
+        setenv("TF_VK_IO_CHUNKS", buf, 1);
+    } else {
+        unsetenv("TF_VK_IO_CHUNKS");
+    }
+    setenv("TF_VK_Q2_PACK", jQ2Pack ? "1" : "0", 1);
+    if (jMaxCtx > 0) {
+        int ctx = jMaxCtx < 256 ? 256 : (jMaxCtx > 4096 ? 4096 : static_cast<int>(jMaxCtx));
+        std::snprintf(buf, sizeof(buf), "%d", ctx);
+        setenv("TF_VK_MAX_CTX", buf, 1);
+    } else {
+        unsetenv("TF_VK_MAX_CTX");
     }
 }
 
@@ -154,6 +193,17 @@ void onTokenCallback(void* opaque, const uint8_t* bytes, size_t len) {
         if (g_vk_stop) g_vk_stop();
     }
 }
+
+void onProgressCallback(void* opaque, uint32_t done, uint32_t total) {
+    auto* ctx = static_cast<StreamCtx*>(opaque);
+    if (!ctx || ctx->cancelled || !ctx->onProgressMethod) {
+        return;
+    }
+    ctx->env->CallVoidMethod(ctx->bridge, ctx->onProgressMethod, static_cast<jint>(done), static_cast<jint>(total));
+    if (ctx->env->ExceptionCheck()) {
+        ctx->env->ExceptionClear();
+    }
+}
 } // namespace
 
 extern "C" {
@@ -175,7 +225,12 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
     jint jExpBits,
     jint jCacheMib,
     jboolean jMtpEnabled,
-    jint jPrefillChunk
+    jint jPrefillChunk,
+    jint jIoThreads,
+    jstring jIoMode,
+    jint jIoChunks,
+    jboolean jQ2Pack,
+    jint jMaxCtx
 ) {
     if (!ensureLoaded()) return -10;
     const char* modelDir = env->GetStringUTFChars(jModelDir, nullptr);
@@ -189,6 +244,7 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
 
     jclass bridgeCls = env->GetObjectClass(jBridge);
     jmethodID onDelta = env->GetMethodID(bridgeCls, "onDeltaBytes", "([B)Z");
+    jmethodID onProgress = env->GetMethodID(bridgeCls, "onPrefillProgress", "(II)V");
     env->DeleteLocalRef(bridgeCls);
     if (!onDelta) {
         env->ReleaseByteArrayElements(jMessagesUtf8, msgBytes, JNI_ABORT);
@@ -196,8 +252,11 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
         return -12;
     }
 
-    applyTensorFoldEnv(jMaxTokens, jFastMode, jExpBits, jCacheMib, jMtpEnabled, jPrefillChunk);
-    StreamCtx ctx{env, jBridge, onDelta, 0, false, {}};
+    const char* ioMode = jIoMode ? env->GetStringUTFChars(jIoMode, nullptr) : nullptr;
+    applyTensorFoldEnv(jMaxTokens, jFastMode, jExpBits, jCacheMib, jMtpEnabled, jPrefillChunk, jIoThreads, ioMode, jIoChunks, jQ2Pack, jMaxCtx);
+    if (jIoMode && ioMode) env->ReleaseStringUTFChars(jIoMode, ioMode);
+    StreamCtx ctx{env, jBridge, onDelta, onProgress, 0, false, {}};
+    if (g_vk_set_progress) g_vk_set_progress(onProgressCallback, &ctx);
     int rc = g_vk_generate_messages(
         modelDir,
         reinterpret_cast<const uint8_t*>(msgBytes),
@@ -205,6 +264,7 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateMessages(
         onTokenCallback,
         &ctx
     );
+    if (g_vk_set_progress) g_vk_set_progress(nullptr, nullptr);
     flushPendingTail(ctx);
 
     env->ReleaseByteArrayElements(jMessagesUtf8, msgBytes, JNI_ABORT);
@@ -224,7 +284,12 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
     jint jExpBits,
     jint jCacheMib,
     jboolean jMtpEnabled,
-    jint jPrefillChunk
+    jint jPrefillChunk,
+    jint jIoThreads,
+    jstring jIoMode,
+    jint jIoChunks,
+    jboolean jQ2Pack,
+    jint jMaxCtx
 ) {
     if (!ensureLoaded() || !g_generate_raw) return -10;
     const char* modelDir = env->GetStringUTFChars(jModelDir, nullptr);
@@ -238,6 +303,7 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
 
     jclass bridgeCls = env->GetObjectClass(jBridge);
     jmethodID onDelta = env->GetMethodID(bridgeCls, "onDeltaBytes", "([B)Z");
+    jmethodID onProgress = env->GetMethodID(bridgeCls, "onPrefillProgress", "(II)V");
     env->DeleteLocalRef(bridgeCls);
     if (!onDelta) {
         env->ReleaseByteArrayElements(jPromptUtf8, promptBytes, JNI_ABORT);
@@ -245,8 +311,11 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
         return -12;
     }
 
-    applyTensorFoldEnv(jMaxTokens, jFastMode, jExpBits, jCacheMib, jMtpEnabled, jPrefillChunk);
-    StreamCtx ctx{env, jBridge, onDelta, 0, false, {}};
+    const char* ioMode = jIoMode ? env->GetStringUTFChars(jIoMode, nullptr) : nullptr;
+    applyTensorFoldEnv(jMaxTokens, jFastMode, jExpBits, jCacheMib, jMtpEnabled, jPrefillChunk, jIoThreads, ioMode, jIoChunks, jQ2Pack, jMaxCtx);
+    if (jIoMode && ioMode) env->ReleaseStringUTFChars(jIoMode, ioMode);
+    StreamCtx ctx{env, jBridge, onDelta, onProgress, 0, false, {}};
+    if (g_vk_set_progress) g_vk_set_progress(onProgressCallback, &ctx);
     int rc = g_generate_raw(
         modelDir,
         reinterpret_cast<const uint8_t*>(promptBytes),
@@ -254,6 +323,7 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGenerateRaw(
         onTokenCallback,
         &ctx
     );
+    if (g_vk_set_progress) g_vk_set_progress(nullptr, nullptr);
     flushPendingTail(ctx);
 
     env->ReleaseByteArrayElements(jPromptUtf8, promptBytes, JNI_ABORT);
@@ -266,6 +336,30 @@ Java_org_bindx_runtime_engine_TensorFoldEngine_nativeStop(JNIEnv*, jobject) {
     if (ensureLoaded() && g_vk_stop) {
         g_vk_stop();
     }
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_org_bindx_runtime_engine_TensorFoldEngine_nativeGetLastStats(JNIEnv* env, jobject) {
+    if (!ensureLoaded() || !g_vk_get_last_stats) {
+        return nullptr;
+    }
+    uint32_t prefillTokens = 0;
+    uint32_t totalPromptTokens = 0;
+    uint64_t prefillMs = 0;
+    uint32_t generatedTokens = 0;
+    uint64_t decodeMs = 0;
+    g_vk_get_last_stats(&prefillTokens, &totalPromptTokens, &prefillMs, &generatedTokens, &decodeMs);
+    jlongArray out = env->NewLongArray(5);
+    if (!out) return nullptr;
+    jlong vals[5] = {
+        static_cast<jlong>(prefillTokens),
+        static_cast<jlong>(totalPromptTokens),
+        static_cast<jlong>(prefillMs),
+        static_cast<jlong>(generatedTokens),
+        static_cast<jlong>(decodeMs),
+    };
+    env->SetLongArrayRegion(out, 0, 5, vals);
+    return out;
 }
 
 } // extern "C"

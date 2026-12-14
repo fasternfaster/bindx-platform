@@ -978,6 +978,7 @@ internal fun ToolsSettingsSection(
                             settings = settings,
                             indent = showWebAccessGate,
                             enabled = toolsSupported && settings.webAccess && settings.webSearch,
+                            contextTokens = contextTokens,
                             onSelectEngine = { engine ->
                                 onSettingsChange(settings.copy(webSearchEngine = engine))
                             },
@@ -2111,6 +2112,7 @@ private fun WebSearchOptionsBlock(
     settings: SpokeToolSettings,
     indent: Boolean,
     enabled: Boolean,
+    contextTokens: Int,
     onSelectEngine: (WebSearchEngine) -> Unit,
     onResultsChange: (Int) -> Unit,
     onConfigureCustom: () -> Unit,
@@ -2218,6 +2220,16 @@ private fun WebSearchOptionsBlock(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                 )
             }
+        }
+        val configuredCount = WebTools.clampResults(settings.webSearchMaxResults)
+        val effectiveCount = org.bindx.chat.tools.ResultCaps.effectiveWebSearchResults(configuredCount, contextTokens)
+        if (contextTokens > 0 && effectiveCount < configuredCount) {
+            val ctxLabel = if (contextTokens % 1024 == 0) "${contextTokens / 1024}K" else "$contextTokens"
+            Text(
+                text = "Capped to $effectiveCount ${if (effectiveCount == 1) "result" else "results"} for current model ($ctxLabel context)",
+                color = Color(0xFFFFB74D),
+                fontSize = 11.sp,
+            )
         }
 
         if (settings.webSearchEngine == WebSearchEngine.CUSTOM) {

@@ -741,7 +741,7 @@ private fun BenchmarkCustomTuningDialog(
                     }
                     Text("Prefill Chunk", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(null to "Hub", 0 to "Off", 32 to "32", 64 to "64", 128 to "128").forEach { (v, label) ->
+                        listOf(null to "Hub", 0 to "Off", 32 to "32", 64 to "64", 128 to "128", 256 to "256", 512 to "512", 1024 to "1024").forEach { (v, label) ->
                             FilterChip(selected = prefillChunk == v, onClick = { prefillChunk = v }, label = { Text(label, fontSize = 11.sp) })
                         }
                     }

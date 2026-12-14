@@ -781,7 +781,10 @@ class BindXService : Service() {
         }
         val weightBytes = if (isCloud) 0L else (weightHeader?.weightBytes?.takeIf { it > 0L } ?: model.sizeBytes)
         val declaredCtx = maxOf(model.contextWindow, weightHeader?.declaredContext ?: 0)
-        val moeStreaming = !isCloud && org.bindx.runtime.ui.models.ModelTuningPrefs.resolveMoeStreaming(tuningPrefs, model.modelId, model.fileUriString)
+        val ggufIsMoe = !isCloud && modelFormat == "GGUF" &&
+            !tuningPrefs.contains(org.bindx.runtime.ui.models.ModelTuningPrefs.moeStreamingKey(model.modelId)) &&
+            org.bindx.runtime.storage.WeightFileInspector.inspectGgufUri(this, model.fileUriString)?.isMoe == true
+        val moeStreaming = !isCloud && org.bindx.runtime.ui.models.ModelTuningPrefs.resolveMoeStreaming(tuningPrefs, model.modelId, defaultEnabled = ggufIsMoe)
         val moeCacheMib = if (!isCloud) org.bindx.runtime.ui.models.ModelTuningPrefs.resolveMoeCacheMib(tuningPrefs, model.modelId) else 0
         val moeCacheBytes = if (!isCloud && (modelFormat == "TensorFold" || (moeStreaming && modelFormat == "GGUF"))) {
             moeCacheMib.toLong() * 1024L * 1024L

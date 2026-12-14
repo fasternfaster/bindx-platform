@@ -34,6 +34,8 @@ data class ToolRound(
     val debugImageUri: String = "",
     /** Opaque Gemini thought signature associated with this tool call, if any. */
     val thoughtSignature: String = "",
+    /** Shared identifier for parallel tool calls emitted in the same assistant turn. */
+    val batchId: String = "",
 ) {
     fun effectiveImageUris(): List<String> =
         imageUris.ifEmpty { listOfNotNull(imageUri.takeIf { it.isNotBlank() }) }
@@ -61,6 +63,7 @@ data class ToolRound(
         .put("debugImageUri", debugImageUri)
         .apply {
             if (thoughtSignature.isNotBlank()) put("thoughtSignature", thoughtSignature)
+            if (batchId.isNotBlank()) put("batchId", batchId)
         }
 
     companion object {
@@ -86,6 +89,7 @@ data class ToolRound(
             memoryUndo = obj.optString("memoryUndo"),
             debugImageUri = obj.optString("debugImageUri"),
             thoughtSignature = obj.optString("thoughtSignature"),
+            batchId = obj.optString("batchId"),
         )
     }
 }

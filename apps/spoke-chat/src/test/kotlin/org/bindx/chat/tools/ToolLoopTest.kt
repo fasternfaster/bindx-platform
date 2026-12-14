@@ -270,6 +270,13 @@ class ToolLoopTest {
         )
         assertTrue(ToolSupport.sheetEnabled(litert, resident = -1))
         assertNull(ToolSupport.unsupportedReason(litert, resident = -1))
+        val tensorFold = litert.copy(format = "TensorFold", canCallTools = true)
+        assertTrue(ToolSupport.sheetEnabled(tensorFold, resident = -1))
+        assertNull(ToolSupport.unsupportedReason(tensorFold, resident = -1))
+        assertEquals(
+            listOf("clock", "calculator", "search_chat"),
+            ToolSupport.toolsForTurn(tensorFold, settings, resident = -1).map { it.functionName },
+        )
         val onnx = litert.copy(format = "ONNX")
         assertTrue(ToolSupport.toolsForTurn(onnx, settings, resident = -1).isEmpty())
         assertFalse(ToolSupport.sheetEnabled(onnx, resident = -1))
@@ -322,5 +329,84 @@ class ToolLoopTest {
             .first { it.optString("role") == "assistant" }
         val toolCall = assistantMsg.getJSONArray("tool_calls").getJSONObject(0)
         assertEquals("sig-xyz", toolCall.getString("thought_signature"))
+    }
+
+    @Test
+    fun parallelToolCallsBatchIntoSingleAssistantTurnAndRespectRoundCap() {
+        val multiJson = """
+            [
+              {"id":"c1","name":"web_search","arguments":"{\"query\":\"TSLA\"}"},
+              {"id":"c2","name":"web_search","arguments":"{\"query\":\"NVDA\"}"},
+              {"id":"c3","name":"clock","arguments":"{}"}
+            ]
+        """.trimIndent()
+        val fullDecision = ToolLoop.decide(multiJson, roundsAlreadyRun = 0, maxRounds = 8) as ToolLoopDecision.Run
+        assertEquals(3, fullDecision.calls.size)
+        assertEquals(listOf("web_search", "web_search", "clock"), fullDecision.calls.map { it.name })
+
+        val cappedDecision = ToolLoop.decide(multiJson, roundsAlreadyRun = 6, maxRounds = 8) as ToolLoopDecision.Run
+        assertEquals(2, cappedDecision.calls.size)
+        assertEquals(listOf("c1", "c2"), cappedDecision.calls.map { it.id })
+
+        val r1 = ToolRound(
+            id = "c1",
+            name = "web_search",
+            arguments = "{\"query\":\"TSLA\"}",
+            result = "TSLA 410",
+            error = false,
+            preface = "Checking both.",
+            batchId = "batch-0",
+        )
+        val r2 = ToolRound(
+            id = "c2",
+            name = "web_search",
+            arguments = "{\"query\":\"NVDA\"}",
+            result = "NVDA 140",
+            error = false,
+            preface = "",
+            batchId = "batch-0",
+        )
+        val r3 = ToolRound(
+            id = "c3",
+            name = "clock",
+            arguments = "{}",
+            result = "10:45",
+            error = false,
+            preface = "",
+            batchId = "",
+        )
+        val restored1 = ToolRound.fromJson(r1.toJson())
+        assertEquals("batch-0", restored1.batchId)
+
+        val tree = org.bindx.chat.data.ConversationTree()
+        tree.nodes["u1"] = org.bindx.chat.data.MessageNode(id = "u1", parentId = null, sender = "USER", text = "Compare")
+        tree.nodes["a1"] = org.bindx.chat.data.MessageNode(
+            id = "a1",
+            parentId = "u1",
+            sender = "AI",
+            text = "",
+            toolRounds = listOf(r1, r2, r3),
+        )
+        val messages = org.json.JSONArray(
+            ChatToolTranscript.messagesJson(
+                tree = tree,
+                aiNodeId = "a1",
+                currentPrompt = "Compare",
+                customSystemPrompt = "",
+            ),
+        )
+        val roles = (0 until messages.length()).map { messages.getJSONObject(it).getString("role") }
+        assertEquals(listOf("user", "assistant", "tool", "tool", "assistant", "tool"), roles)
+        val batchedAssistant = messages.getJSONObject(1)
+        assertEquals("Checking both.", batchedAssistant.getString("content"))
+        assertEquals(2, batchedAssistant.getJSONArray("tool_calls").length())
+    }
+
+    @Test
+    fun effectiveWebSearchResultsReflectsContextWindowCap() {
+        assertEquals(1, ResultCaps.effectiveWebSearchResults(5, 4096))
+        assertEquals(2, ResultCaps.effectiveWebSearchResults(5, 8192))
+        assertEquals(5, ResultCaps.effectiveWebSearchResults(5, 16384))
+        assertEquals(5, ResultCaps.effectiveWebSearchResults(5, 0))
     }
 }

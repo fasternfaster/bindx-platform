@@ -318,7 +318,7 @@ object TurnPhases {
     fun phaseStatusLabel(statusCode: Int, cloudTurn: Boolean = false, promptRead: String? = null): String? = when (statusCode) {
         InferenceStatus.LOADING_WEIGHTS -> "Loading model weights..."
         InferenceStatus.COMPILING_SHADERS -> "Compiling shaders..."
-        InferenceStatus.WARMING_UP -> if (cloudTurn) readingPromptLabel(promptRead) else "Warming up engine..."
+        InferenceStatus.WARMING_UP -> if (cloudTurn || !promptRead.isNullOrBlank()) readingPromptLabel(promptRead) else "Warming up engine..."
         else -> null
     }
 

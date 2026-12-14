@@ -1,5 +1,6 @@
 package org.bindx.runtime.ui.models
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.SharedPreferences
 import org.bindx.runtime.storage.Lfm3DepthManifest
@@ -101,17 +102,11 @@ object ModelTuningPrefs {
     fun moeStreamingKey(modelId: String) = "moe_stream_$modelId"
     fun moeCacheMibKey(modelId: String) = "moe_cache_mib_$modelId"
 
-    fun isLikelyMoeModel(modelId: String, fileUriString: String = ""): Boolean {
-        val hay = "$modelId $fileUriString".lowercase()
-        return hay.contains("moe") || hay.contains("a3b") || hay.contains("qwen4") ||
-            hay.contains("mixtral") || hay.contains("deepseek")
-    }
-
-    fun resolveMoeStreaming(prefs: SharedPreferences, modelId: String, fileUriString: String = ""): Boolean =
+    fun resolveMoeStreaming(prefs: SharedPreferences, modelId: String, defaultEnabled: Boolean = false): Boolean =
         if (prefs.contains(moeStreamingKey(modelId))) {
             prefs.getBoolean(moeStreamingKey(modelId), false)
         } else {
-            isLikelyMoeModel(modelId, fileUriString)
+            defaultEnabled
         }
 
     fun resolveMoeCacheMib(prefs: SharedPreferences, modelId: String): Int =
@@ -130,6 +125,14 @@ object ModelTuningPrefs {
 
     fun tfPrefillChunkKey(modelId: String) = "tf_prefill_chunk_$modelId"
 
+    fun tfIoThreadsKey(modelId: String) = "tf_io_threads_$modelId"
+
+    fun tfIoModeKey(modelId: String) = "tf_io_mode_$modelId"
+
+    fun tfIoChunksKey(modelId: String) = "tf_io_chunks_$modelId"
+
+    fun tfQ2PackKey(modelId: String) = "tf_q2_pack_$modelId"
+
     fun loopGuardKey(modelId: String) = "loop_guard_$modelId"
 
     fun resolveLoopGuard(prefs: SharedPreferences, modelId: String): org.bindx.runtime.common.LoopGuardMode =
@@ -146,8 +149,35 @@ object ModelTuningPrefs {
     fun resolveTfMtp(prefs: SharedPreferences, modelId: String): Boolean =
         prefs.getBoolean(tfMtpKey(modelId), true)
 
-    fun resolveTfPrefillChunk(prefs: SharedPreferences, modelId: String): Int =
-        prefs.getInt(tfPrefillChunkKey(modelId), 0).coerceIn(0, 512)
+    private const val TF_PREFILL_CHUNK_HIGH_RAM_THRESHOLD_BYTES = 10L * 1024L * 1024L * 1024L
+
+    fun defaultTfPrefillChunk(totalRamBytes: Long): Int =
+        if (totalRamBytes >= TF_PREFILL_CHUNK_HIGH_RAM_THRESHOLD_BYTES) 1024 else 512
+
+    fun defaultTfPrefillChunk(context: Context): Int {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 512
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        return defaultTfPrefillChunk(info.totalMem)
+    }
+
+    fun resolveTfPrefillChunk(prefs: SharedPreferences, modelId: String, totalRamBytes: Long = 0L): Int =
+        prefs.getInt(tfPrefillChunkKey(modelId), defaultTfPrefillChunk(totalRamBytes)).coerceIn(0, 1024)
+
+    fun resolveTfPrefillChunk(context: Context, prefs: SharedPreferences, modelId: String): Int =
+        prefs.getInt(tfPrefillChunkKey(modelId), defaultTfPrefillChunk(context)).coerceIn(0, 1024)
+
+    fun resolveTfIoThreads(prefs: SharedPreferences, modelId: String): Int =
+        prefs.getInt(tfIoThreadsKey(modelId), 12).coerceIn(0, 16)
+
+    fun resolveTfIoMode(prefs: SharedPreferences, modelId: String): String =
+        prefs.getString(tfIoModeKey(modelId), "").orEmpty().trim()
+
+    fun resolveTfIoChunks(prefs: SharedPreferences, modelId: String): Int =
+        prefs.getInt(tfIoChunksKey(modelId), 1).let { if (it == 1 || it == 2) it else 1 }
+
+    fun resolveTfQ2Pack(prefs: SharedPreferences, modelId: String): Boolean =
+        prefs.getBoolean(tfQ2PackKey(modelId), false)
 
     fun applyTensorFoldTuning(
         editor: SharedPreferences.Editor,
@@ -156,12 +186,14 @@ object ModelTuningPrefs {
         expBits: Int,
         mtpEnabled: Boolean,
         prefillChunk: Int,
+        q2Pack: Boolean = false,
     ) {
         editor
             .putBoolean(tfFastModeKey(modelId), fastMode)
             .putInt(tfExpBitsKey(modelId), expBits.coerceIn(2, 4))
             .putBoolean(tfMtpKey(modelId), mtpEnabled)
-            .putInt(tfPrefillChunkKey(modelId), prefillChunk.coerceIn(0, 512))
+            .putInt(tfPrefillChunkKey(modelId), prefillChunk.coerceIn(0, 1024))
+            .putBoolean(tfQ2PackKey(modelId), q2Pack)
     }
 
     fun visionAccelKey(modelId: String) = "vision_accel_$modelId"

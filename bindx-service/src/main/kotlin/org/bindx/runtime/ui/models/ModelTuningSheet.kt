@@ -228,11 +228,16 @@ fun ModelTuningSheet(
         m == Modality.VISION || model.modalitiesCsv.split(',', ';', '|').any { it.trim().uppercase() == Modality.VISION }
     }
 
-    val isTts = remember(selectedModality, model.modality, model.modelId) {
+    val isPhononModelPack = remember(model.modelId, model.fileUriString) {
+        org.bindx.runtime.engine.PhononTtsEngine.isPhononModel(
+            model.modelId,
+            runCatching { android.net.Uri.parse(model.fileUriString) }.getOrNull(),
+        )
+    }
+
+    val isTts = remember(selectedModality, model.modality, isPhononModelPack) {
         val m = selectedModality.ifBlank { model.modality }.uppercase()
-        m == Modality.TTS || m == "TEXT_TO_SPEECH" ||
-            model.modelId.contains("phonon", ignoreCase = true) ||
-            model.modelId.contains("piper", ignoreCase = true)
+        m == Modality.TTS || m == "TEXT_TO_SPEECH" || isPhononModelPack
     }
     var ttsOptions by remember(model.modelId) {
         mutableStateOf(TtsOptionsPrefs.load(app, model.modelId))
@@ -443,12 +448,34 @@ fun ModelTuningSheet(
             LiteRtModelCache.unusedCacheSizeBytes(app, model, accelerator)
         }.getOrDefault(0L)
     }
-    var moeStreaming by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveMoeStreaming(prefs, model.modelId, model.fileUriString)) }
+    val ggufIsMoe by androidx.compose.runtime.produceState(
+        initialValue = false,
+        key1 = model.fileUriString,
+        key2 = modelFormat,
+    ) {
+        value = if (modelFormat == "GGUF") {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                org.bindx.runtime.storage.WeightFileInspector.inspectGgufUri(app, model.fileUriString)?.isMoe == true
+            }
+        } else {
+            false
+        }
+    }
+    var moeStreaming by remember(model.modelId) {
+        mutableStateOf(ModelTuningPrefs.resolveMoeStreaming(prefs, model.modelId))
+    }
+    LaunchedEffect(ggufIsMoe, model.modelId) {
+        if (ggufIsMoe && !prefs.contains(ModelTuningPrefs.moeStreamingKey(model.modelId))) {
+            moeStreaming = true
+        }
+    }
     var moeCacheMib by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveMoeCacheMib(prefs, model.modelId)) }
     var tfFastMode by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveTfFastMode(prefs, model.modelId)) }
     var tfExpBits by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveTfExpBits(prefs, model.modelId)) }
+    var tfQ2Pack by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveTfQ2Pack(prefs, model.modelId)) }
+    var q2PackBytes by remember(model.modelId) { mutableStateOf(org.bindx.runtime.storage.SafTensorFoldBridge.q2PackSizeBytes(app, model.modelId)) }
     var tfMtpEnabled by remember(model.modelId) { mutableStateOf(ModelTuningPrefs.resolveTfMtp(prefs, model.modelId)) }
-    var tfPrefillChunk by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveTfPrefillChunk(prefs, model.modelId)) }
+    var tfPrefillChunk by remember(model.modelId) { mutableIntStateOf(ModelTuningPrefs.resolveTfPrefillChunk(app, prefs, model.modelId)) }
     val moeCacheBytes = if (modelFormat == "TensorFold" || (moeStreaming && modelFormat == "GGUF")) {
         moeCacheMib * 1024L * 1024L
     } else {
@@ -905,7 +932,7 @@ fun ModelTuningSheet(
                                         options = ttsOptions,
                                         onOptionsChanged = { ttsOptions = it },
                                         availableVoicePrompts = availableVoices,
-                                        isPhononModel = model.modelId.contains("phonon", ignoreCase = true),
+                                        isPhononModel = isPhononModelPack,
                                         supportsMixedAudio = org.bindx.runtime.service.SpeechOutGate.speaksThroughLlama(model),
                                     )
                                 }
@@ -975,8 +1002,9 @@ fun ModelTuningSheet(
                                         sliderMax = contextSliderMax,
                                         coResidencyNote = contextBudget?.coResidencyNote,
                                     )
-                                    if (modelFormat == "GGUF" || modelFormat == "TensorFold") {
-                                        val isTensorFold = modelFormat == "TensorFold"
+                                    val isTensorFold = modelFormat == "TensorFold"
+                                    val isMoeEligible = isTensorFold || (modelFormat == "GGUF" && (ggufIsMoe || moeStreaming))
+                                    if (isMoeEligible) {
                                         if (!isTensorFold) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -1076,6 +1104,47 @@ fun ModelTuningSheet(
                                                 )
                                             }
                                         }
+                                        if (tfExpBits == 2 || q2PackBytes > 0L) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = if (q2PackBytes > 0L) 2.dp else 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                    CompactKnobHeader(
+                                                        title = "2-bit expert pack cache",
+                                                        infoText = "Pre-packs all MoE experts into a ~10.4 GB sequential 2-bit file on disk (built once on first load). Skips 4-bit flash reads and CPU requantization for faster 2-bit prefill and decode. Only active when Expert cache precision is 2-bit.",
+                                                    )
+                                                }
+                                                CompactSwitch(
+                                                    checked = tfQ2Pack,
+                                                    onCheckedChange = { tfQ2Pack = it },
+                                                )
+                                            }
+                                            if (q2PackBytes > 0L) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = String.format(java.util.Locale.US, "%.1f GB cached", q2PackBytes / 1_000_000_000.0),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    androidx.compose.material3.TextButton(
+                                                        onClick = {
+                                                            if (org.bindx.runtime.storage.SafTensorFoldBridge.clearQ2Pack(app, model.modelId)) {
+                                                                q2PackBytes = 0L
+                                                                notifyModelCacheChanged()
+                                                            }
+                                                        },
+                                                    ) {
+                                                        Text("Clear")
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1094,13 +1163,14 @@ fun ModelTuningSheet(
                                         }
                                         CompactKnobHeader(
                                             title = "Prefill chunk",
-                                            infoText = "Processes prompt tokens in layer-by-layer chunks of this size instead of one token at a time. Setting 64 speeds up prompt reading (especially for long chats) without changing output quality.",
+                                            infoText = "Processes prompt tokens in layer-by-layer chunks of this size instead of one token at a time. Larger chunks (128–1024) reduce flash reads on long prompts without changing output quality.",
                                         )
-                                        Row(
+                                        @OptIn(ExperimentalLayoutApi::class)
+                                        FlowRow(
                                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            listOf(0 to "Off", 32 to "32", 64 to "64", 128 to "128").forEach { (chunk, label) ->
+                                            listOf(0 to "Off", 32 to "32", 64 to "64", 128 to "128", 256 to "256", 512 to "512", 1024 to "1024").forEach { (chunk, label) ->
                                                 FilterChip(
                                                     selected = tfPrefillChunk == chunk,
                                                     onClick = { tfPrefillChunk = chunk },
@@ -1458,7 +1528,8 @@ fun ModelTuningSheet(
                                 editor
                                     .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
                                     .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat, ggufGpuAvailable).name)
-                                if (modelFormat == "GGUF" || modelFormat == "TensorFold") {
+                                val isSaveMoeEligible = modelFormat == "TensorFold" || (modelFormat == "GGUF" && (ggufIsMoe || moeStreaming))
+                                if (isSaveMoeEligible) {
                                     ModelTuningPrefs.applyMoeStreaming(
                                         editor,
                                         model.modelId,
@@ -1474,6 +1545,7 @@ fun ModelTuningSheet(
                                         expBits = tfExpBits,
                                         mtpEnabled = tfMtpEnabled,
                                         prefillChunk = tfPrefillChunk,
+                                        q2Pack = tfQ2Pack,
                                     )
                                 }
                             }

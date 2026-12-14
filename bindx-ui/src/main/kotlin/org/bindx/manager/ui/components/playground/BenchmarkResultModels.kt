@@ -145,7 +145,19 @@ data class BenchmarkCandidateResult(
 ) {
     val tempDeltaCelsius: Float get() = (endTempCelsius - startTempCelsius).coerceAtLeast(0.0f)
     val overallTokPerSec: Double
-        get() = if (totalDurationMs > 0 && totalTokens > 0) (totalTokens * 1000.0) / totalDurationMs else 0.0
+        get() {
+            val decodeTurns = turns.filter { it.tokens > 0 && it.generationMs > 0L }
+            if (decodeTurns.isNotEmpty()) {
+                val totalDecodeMs = decodeTurns.sumOf { it.generationMs }
+                val totalDecodeSteps = decodeTurns.sumOf { (it.tokens - 1).coerceAtLeast(1) }
+                if (totalDecodeMs > 0L && totalDecodeSteps > 0) {
+                    return totalDecodeSteps * 1000.0 / totalDecodeMs
+                }
+            }
+            val measured = turns.map { it.tokPerSec }.filter { it > 0.0 }
+            if (measured.isNotEmpty()) return measured.average()
+            return if (totalDurationMs > 0 && totalTokens > 0) (totalTokens * 1000.0) / totalDurationMs else 0.0
+        }
     val totalAudioMs: Long get() = turns.sumOf { it.audioDurationMs }
 
     /** Sum of generation time / sum of audio; 0 (n/a) when any audio turn did not report generation time. */

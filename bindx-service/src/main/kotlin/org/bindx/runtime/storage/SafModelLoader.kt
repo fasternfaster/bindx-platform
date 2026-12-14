@@ -605,7 +605,7 @@ class SafModelLoader(
         fun getModelCacheSizeBytes(
             context: Context,
             model: LocalModelEntity,
-        ): Long = LiteRtModelCache.sizeBytes(context, model)
+        ): Long = LiteRtModelCache.sizeBytes(context, model) + SafTensorFoldBridge.q2PackSizeBytes(context, model.modelId)
 
         /** JVM-safe decode (android.net.Uri.decode is null in plain unit tests). */
         fun decodeUri(s: String): String = ModelFolderUris.decodeUri(s)

@@ -49,4 +49,17 @@ class MessageNodeBubbleStatusTest {
         assertFalse(node.updateBubbleStatus(InferenceStatus.WORKER_ALIVE, "200/480"))
         assertNull(node.bubbleStatusLabel)
     }
+
+    @Test
+    fun aLocalTurnShowsPromptReadProgressWhenReported() {
+        val node = MessageNode(sender = "AI", text = "", isCloudTurn = false)
+        assertTrue(node.updateBubbleStatus(InferenceStatus.WARMING_UP, "0/325"))
+        assertEquals("Reading prompt... 0/325", node.bubbleStatusLabel)
+        assertTrue(node.updateBubbleStatus(InferenceStatus.WORKER_ALIVE, "128/325"))
+        assertEquals("Reading prompt... 128/325", node.bubbleStatusLabel)
+        assertTrue(node.updateBubbleStatus(InferenceStatus.GENERATING))
+        assertNull(node.bubbleStatusLabel)
+        assertFalse(node.updateBubbleStatus(InferenceStatus.WORKER_ALIVE, "256/325"))
+        assertNull(node.bubbleStatusLabel)
+    }
 }

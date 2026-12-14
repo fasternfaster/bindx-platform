@@ -2313,9 +2313,9 @@
       "verified_context": 32768,
       "benchmarks": {
         "SM8750": {
-          "tokens_per_sec": 5.9,
+          "tokens_per_sec": 14.7,
           "device": "Galaxy S25 (SM8750 TensorFold Vulkan)",
-          "notes": "Fast 4b mode, 4-bit expert cache, 2 GB cache, ~6.0 GB PSS",
+          "notes": "Fast 4b mode, 2-bit expert pack cache (~9.9 GB), 2.5 GB RAM cache, MTP On, c1024 (up to 14.7 t/s decode / 67.3 t/s long-context prefill; 53.8 t/s prefill in 4-bit mode; ~6–10 t/s without pack)",
           "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
         }
       },

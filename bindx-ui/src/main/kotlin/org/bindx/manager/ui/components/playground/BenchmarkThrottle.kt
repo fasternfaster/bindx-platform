@@ -51,6 +51,30 @@ object BenchmarkThrottle {
         return best
     }
 
+    /**
+     * Fastest non-overlapping window of at least [slice] engine-reported vocabulary tokens
+     * from (contextTokens, timestampNs) beats, or null when fewer than [slice] tokens elapsed.
+     */
+    fun peakContextSliceTps(beats: List<Pair<Int, Long>>, slice: Int = SLICE_TOKENS): Double? {
+        if (beats.size < 2) return null
+        var best: Double? = null
+        var i = 0
+        while (i < beats.size - 1) {
+            val (c0, t0) = beats[i]
+            var j = i + 1
+            while (j < beats.size && beats[j].first - c0 < slice) j++
+            if (j >= beats.size) break
+            val dTok = beats[j].first - c0
+            val dt = beats[j].second - t0
+            if (dTok >= slice && dt > 0L) {
+                val tps = dTok * 1e9 / dt
+                if (best == null || tps > best) best = tps
+            }
+            i = j
+        }
+        return best
+    }
+
     fun peakTps(r: BenchmarkCandidateResult): Double? = r.turns.mapNotNull { it.peakTokPerSec }.maxOrNull()
 
     fun isTpsDrop(ratio: Double?): Boolean = ratio != null && ratio < TPS_DROP_RATIO

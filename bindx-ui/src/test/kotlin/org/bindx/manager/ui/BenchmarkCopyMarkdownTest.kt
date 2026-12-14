@@ -83,4 +83,50 @@ class BenchmarkCopyMarkdownTest {
         assertFalse(lines.first { it.startsWith("|") }.contains("Peak t/s"))
         assertFalse(lines.any { it.startsWith("retry later") })
     }
+
+    @Test
+    fun decodeTokPerSecAndOverallExcludeColdLoadAndPrefill() {
+        val decodeTps = org.bindx.manager.ui.components.playground.computeDecodeTokPerSec(
+            tokenCount = 277,
+            decodeDurationMs = 6700L,
+            turnDurationMs = 15150L,
+        )
+        assertEquals(276.0 * 1000.0 / 6700.0, decodeTps, 0.01)
+
+        val candidate = result(
+            BenchmarkTask.TEXT,
+            Modality.TEXT_LLM,
+            TurnResult(
+                prompt = "p",
+                response = "r",
+                ttftMs = 8450L,
+                tokPerSec = decodeTps,
+                tokens = 277,
+                durationMs = 15150L,
+                generationMs = 6700L,
+            ),
+        )
+        assertEquals(276.0 * 1000.0 / 6700.0, candidate.overallTokPerSec, 0.01)
+
+        // Micro-batched chunks (e.g. 3 IPC chunks for 10 vocab tokens) must use reported vocab tokens
+        // and TurnPhases.decodeMs(durationMs, ttftMs), matching the chat bubble footer.
+        val runtimeDecodeMs = org.bindx.runtime.common.stats.TurnPhases.decodeMs(durationMs = 2000L, ttftMs = 1800L)
+        assertEquals(200L, runtimeDecodeMs)
+        val vocabTps = org.bindx.manager.ui.components.playground.computeDecodeTokPerSec(
+            tokenCount = 10,
+            decodeDurationMs = runtimeDecodeMs,
+            turnDurationMs = 2000L,
+        )
+        assertEquals(45.0, vocabTps, 0.01)
+
+        // peakContextSliceTps measures real (contextTokens, timestampNs) windows without chunk scaling.
+        val peak = org.bindx.manager.ui.components.playground.BenchmarkThrottle.peakContextSliceTps(
+            beats = listOf(
+                100 to 0L,
+                116 to 400_000_000L,   // 16 tokens in 0.4s = 40.0 t/s
+                132 to 200_000_000L + 400_000_000L, // 16 tokens in 0.2s = 80.0 t/s
+            ),
+        )
+        assertEquals(80.0, peak!!, 0.01)
+    }
 }

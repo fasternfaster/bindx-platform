@@ -64,9 +64,11 @@ internal fun formatModelStorageBytes(bytes: Long): String {
 internal fun resolveTotalModelStorageBytes(
     models: List<LocalModelEntity>,
     scannedTotalBytes: Long = 0L,
+    cacheTotalBytes: Long = 0L,
 ): Long {
     val modelsSum = models.sumOf { it.sizeBytes.coerceAtLeast(0L) }
-    return if (models.isEmpty()) scannedTotalBytes.coerceAtLeast(0L) else maxOf(scannedTotalBytes, modelsSum)
+    val base = if (models.isEmpty()) scannedTotalBytes.coerceAtLeast(0L) else maxOf(scannedTotalBytes, modelsSum)
+    return base + cacheTotalBytes.coerceAtLeast(0L)
 }
 
 internal fun formatTotalModelStorageSummary(
@@ -179,10 +181,15 @@ fun ModelStorageCard(
         SafModelLoader.dedupeByDisplayLabel(configuredFolderUris)
     }
     val totalActiveFolders = foldersToShow.size
-    val effectiveTotalBytes = remember(models, configuredFolderUris, totalStorageBytes, scannedTotalBytes) {
+    val cacheRevision = org.bindx.runtime.ui.models.rememberModelCacheRevision()
+    val cacheTotalBytes = remember(models, cacheRevision) {
+        models.sumOf { SafModelLoader.getModelCacheSizeBytes(context, it) }
+    }
+    val effectiveTotalBytes = remember(models, configuredFolderUris, totalStorageBytes, scannedTotalBytes, cacheTotalBytes) {
         totalStorageBytes ?: resolveTotalModelStorageBytes(
             models = models,
             scannedTotalBytes = scannedTotalBytes,
+            cacheTotalBytes = cacheTotalBytes,
         )
     }
     val totalSummaryText = remember(effectiveTotalBytes, models.size) {

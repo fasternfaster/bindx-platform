@@ -1158,7 +1158,12 @@ internal class TextInferencePath(
         val moeCacheBytes = when {
             format == ModelFormat.TENSORFOLD ->
                 resolvedMoeCacheMib.toLong() * 1024L * 1024L
-            format == ModelFormat.GGUF && ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString) ->
+            format == ModelFormat.GGUF && ModelTuningPrefs.resolveMoeStreaming(
+                prefs,
+                modelId,
+                defaultEnabled = !prefs.contains(ModelTuningPrefs.moeStreamingKey(modelId)) &&
+                    org.bindx.runtime.storage.WeightFileInspector.inspectGgufUri(context, selectedModel.fileUriString)?.isMoe == true,
+            ) ->
                 resolvedMoeCacheMib.toLong() * 1024L * 1024L
             else -> 0L
         }
@@ -1354,7 +1359,13 @@ internal class TextInferencePath(
             },
             moeCacheMib = if (tp?.moeCacheMib != null && tp.moeCacheMib!! > 0) {
                 tp.moeCacheMib!!
-            } else if (format == ModelFormat.TENSORFOLD || ModelTuningPrefs.resolveMoeStreaming(prefs, modelId, selectedModel.fileUriString)) {
+            } else if (format == ModelFormat.TENSORFOLD || (format == ModelFormat.GGUF && ModelTuningPrefs.resolveMoeStreaming(
+                    prefs,
+                    modelId,
+                    defaultEnabled = !prefs.contains(ModelTuningPrefs.moeStreamingKey(modelId)) &&
+                        org.bindx.runtime.storage.WeightFileInspector.inspectGgufUri(context, selectedModel.fileUriString)?.isMoe == true,
+                ))
+            ) {
                 ModelTuningPrefs.resolveMoeCacheMib(prefs, modelId)
             } else {
                 0
@@ -1362,7 +1373,11 @@ internal class TextInferencePath(
             tfFastMode = tp?.tfFastMode ?: ModelTuningPrefs.resolveTfFastMode(prefs, modelId),
             tfExpBits = tp?.tfExpBits?.coerceIn(2, 4) ?: ModelTuningPrefs.resolveTfExpBits(prefs, modelId),
             tfMtpEnabled = tp?.tfMtpEnabled ?: ModelTuningPrefs.resolveTfMtp(prefs, modelId),
-            tfPrefillChunk = tp?.tfPrefillChunk?.coerceIn(0, 512) ?: ModelTuningPrefs.resolveTfPrefillChunk(prefs, modelId),
+            tfPrefillChunk = tp?.tfPrefillChunk?.coerceIn(0, 1024) ?: ModelTuningPrefs.resolveTfPrefillChunk(context, prefs, modelId),
+            tfIoThreads = ModelTuningPrefs.resolveTfIoThreads(prefs, modelId),
+            tfIoMode = ModelTuningPrefs.resolveTfIoMode(prefs, modelId),
+            tfIoChunks = ModelTuningPrefs.resolveTfIoChunks(prefs, modelId),
+            tfQ2Pack = ModelTuningPrefs.resolveTfQ2Pack(prefs, modelId),
             loopGuardMode = ModelTuningPrefs.resolveLoopGuard(prefs, modelId).name,
         )
         val promptLarge = TextPipeHelper.shouldUsePipe(workerPrompt)

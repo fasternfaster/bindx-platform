@@ -61,6 +61,20 @@ class ModelStorageSummaryTest {
     }
 
     @Test
+    fun `resolveTotalModelStorageBytes adds model cache bytes to model storage total`() {
+        val models = listOf(
+            model("m1", 1_500_000_000L),
+            model("m2", 3_300_000_000L),
+        )
+        val total = resolveTotalModelStorageBytes(
+            models = models,
+            scannedTotalBytes = 5_000_000_000L,
+            cacheTotalBytes = 10_360_000_000L,
+        )
+        assertEquals(15_360_000_000L, total)
+    }
+
+    @Test
     fun `formatFolderModelSummary includes folder model count and storage size`() {
         val folderUri = "file:///storage/emulated/0/Documents/LLM Models"
         val models = listOf(

@@ -47,7 +47,14 @@ internal object TensorFoldPackPath {
     }
 
     fun isTensorFoldModel(model: LocalModelEntity): Boolean {
-        if (model.modelId.startsWith("tf-", ignoreCase = true) && model.family.equals("qwen4", ignoreCase = true)) {
+        val cleanLeaf = model.fileUriString
+            .substringBefore('?')
+            .substringBefore('#')
+            .lowercase()
+            .trimEnd('/')
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+        if (cleanLeaf == "config.json" || cleanLeaf.endsWith("%2fconfig.json")) {
             return true
         }
         return isTensorFoldUri(model.fileUriString)

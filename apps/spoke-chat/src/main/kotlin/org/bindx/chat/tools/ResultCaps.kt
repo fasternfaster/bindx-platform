@@ -43,6 +43,17 @@ internal object ResultCaps {
         )
     }
 
+    /** Matches [WebTools.search] clamping for [requestedCount] under [contextTokens]. */
+    fun effectiveWebSearchResults(requestedCount: Int, contextTokens: Int): Int {
+        val clamped = WebTools.clampResults(requestedCount)
+        val budget = forWindow(contextTokens)
+        return if (budget.webSnippets < WebTools.MAX_RESULTS) {
+            clamped.coerceAtMost(budget.webSnippets.coerceAtLeast(1))
+        } else {
+            clamped
+        }
+    }
+
     /** A code job stays inside the shipped output cap. A short cap is kept. */
     fun clampText(chars: Int): Int {
         if (chars < 1) return CodeLimits.OUTPUT_CAP

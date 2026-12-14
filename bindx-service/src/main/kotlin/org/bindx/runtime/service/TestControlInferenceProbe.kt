@@ -73,6 +73,22 @@ internal object TestControlInferenceProbe {
                 tfEdit.putInt(org.bindx.runtime.ui.models.ModelTuningPrefs.tfPrefillChunkKey(modelId), intent.getIntExtra("tfPrefillChunk", 0))
                 hasTfExtra = true
             }
+            if (intent.hasExtra("tfIoThreads")) {
+                tfEdit.putInt(org.bindx.runtime.ui.models.ModelTuningPrefs.tfIoThreadsKey(modelId), intent.getIntExtra("tfIoThreads", 0))
+                hasTfExtra = true
+            }
+            if (intent.hasExtra("tfIoMode")) {
+                tfEdit.putString(org.bindx.runtime.ui.models.ModelTuningPrefs.tfIoModeKey(modelId), intent.getStringExtra("tfIoMode").orEmpty())
+                hasTfExtra = true
+            }
+            if (intent.hasExtra("tfIoChunks")) {
+                tfEdit.putInt(org.bindx.runtime.ui.models.ModelTuningPrefs.tfIoChunksKey(modelId), intent.getIntExtra("tfIoChunks", 0))
+                hasTfExtra = true
+            }
+            if (intent.hasExtra("tfQ2Pack")) {
+                tfEdit.putBoolean(org.bindx.runtime.ui.models.ModelTuningPrefs.tfQ2PackKey(modelId), intent.getBooleanExtra("tfQ2Pack", false))
+                hasTfExtra = true
+            }
             if (hasTfExtra) tfEdit.apply()
         }
         val stepsExtra = intent.getIntExtra("steps", 0)

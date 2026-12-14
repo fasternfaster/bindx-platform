@@ -455,8 +455,18 @@ fun CandidateModelExecutionCard(
                             else -> 0L
                         }
                         val currentTotalDurationMs = result.totalDurationMs + liveElapsedMs
-                        val displayTps = if (currentTotalDurationMs > 0L && currentTotalTokens > 0) {
-                            (currentTotalTokens.toDouble() * 1000.0) / currentTotalDurationMs
+                        val liveDecodeMs = if (result.isRunning && result.activeTurnFirstTokenTime > 0L) {
+                            (liveNow - result.activeTurnFirstTokenTime).coerceAtLeast(1L)
+                        } else {
+                            0L
+                        }
+                        val displayTps = if (result.isRunning) {
+                            val liveTotalDecodeMs = result.turns.sumOf { it.generationMs } + liveDecodeMs
+                            if (liveTotalDecodeMs > 0L && currentTotalTokens > 0) {
+                                (currentTotalTokens.toDouble() * 1000.0) / liveTotalDecodeMs
+                            } else {
+                                result.overallTokPerSec
+                            }
                         } else {
                             result.overallTokPerSec
                         }
@@ -687,8 +697,13 @@ fun CandidateModelExecutionCard(
                         } else {
                             0L
                         }
-                        val liveTps = if (liveElapsedMs > 0L && result.activeTurnTokenCount > 0) {
-                            (result.activeTurnTokenCount.toDouble() * 1000.0) / liveElapsedMs
+                        val liveDecodeMs = if (result.activeTurnFirstTokenTime > 0L) {
+                            (liveNow - result.activeTurnFirstTokenTime).coerceAtLeast(1L)
+                        } else {
+                            0L
+                        }
+                        val liveTps = if (liveDecodeMs > 0L && result.activeTurnTokenCount > 0) {
+                            (result.activeTurnTokenCount.toDouble() * 1000.0) / liveDecodeMs
                         } else {
                             0.0
                         }
