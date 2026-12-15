@@ -229,12 +229,14 @@ fun ModelDetailsScreen(
     val weightBytes = HubSearch.cardWeightBytes(variants, selectedVariant, userPickedQuant).let { bytes ->
         if (bytes > 0L) bytes else parseSize(model.sizeText)
     }
-    val ramEst = remember(context, weightBytes, model.verifiedContext, model.cacheOverheadMb) {
+    val moeCacheMb = remember(model, formatLabel) { model.estimatedMoeCacheMb(formatLabel) }
+    val ramEst = remember(context, weightBytes, model.verifiedContext, model.cacheOverheadMb, moeCacheMb) {
         estimateCommonModelRam(
             context = context,
             weightBytes = weightBytes,
             contextSize = model.verifiedContext,
             cacheOverheadMb = model.cacheOverheadMb,
+            moeCacheMb = moeCacheMb,
         )
     }
 
@@ -943,6 +945,7 @@ fun ModelDetailsScreen(
             weightBytes = weightBytes,
             initialContext = model.verifiedContext,
             cacheOverheadMb = model.cacheOverheadMb,
+            moeCacheMb = moeCacheMb,
             onDismiss = { showRamEstimator = false },
         )
     }

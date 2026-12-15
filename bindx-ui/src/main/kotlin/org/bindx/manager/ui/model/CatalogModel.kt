@@ -1,6 +1,7 @@
 package org.bindx.manager.ui.model
 
 import androidx.compose.ui.graphics.Color
+import org.bindx.runtime.common.ui.DEFAULT_MOE_CACHE_MB
 import org.bindx.runtime.engine.HardwareAssetMatrix
 
 data class PackageFile(
@@ -198,7 +199,35 @@ data class CatalogModel(
     }
 
     fun isCompatibleWith(deviceSoc: String = HardwareAssetMatrix.getSocModel()): Boolean = HardwareAssetMatrix.isSocCompatible(targetSoc, deviceSoc)
+
+    /**
+     * True when this model executes with bounded MoE expert streaming (TensorFold Vulkan or
+     * GGUF MoE expert-streaming) rather than loading all weight shards resident into RAM.
+     */
+    fun isMoeExpertStreamed(variantFormat: String = activeVariant.format): Boolean {
+        if (variantFormat.equals("TensorFold", ignoreCase = true)) return true
+        val manifest = manifestJson
+        if (!manifest.isNullOrBlank()) {
+            val engine = runCatching { org.json.JSONObject(manifest).optString("engine") }.getOrDefault("")
+            if (engine.equals("TENSORFOLD", ignoreCase = true)) return true
+        }
+        if (modalityCode.isNotBlank() && !modalityCode.equals("TEXT_LLM", ignoreCase = true)) return false
+        return listOf(id, name, hfRepo, description).any { text ->
+            text.isNotBlank() && MOE_MODEL_PATTERNS.any { it.containsMatchIn(text) }
+        }
+    }
+
+    /** Bounded MoE expert cache (MiB) used for RAM footprint estimation, or 0 for dense models. */
+    fun estimatedMoeCacheMb(variantFormat: String = activeVariant.format): Int =
+        if (isMoeExpertStreamed(variantFormat)) DEFAULT_MOE_CACHE_MB else 0
 }
+
+private val MOE_MODEL_PATTERNS = listOf(
+    Regex("""(?i)(?:^|[^a-z0-9])a\d+(?:\.\d+)?b(?:$|[^a-z0-9])"""),
+    Regex("""(?i)(?:^|[^a-z0-9])\d+x\d+(?:\.\d+)?b(?:$|[^a-z0-9])"""),
+    Regex("""(?i)(?:^|[^a-z0-9])\d+(?:\.\d+)?b[-_ ]\d+e(?:$|[^a-z0-9])"""),
+    Regex("""(?i)(?:^|[^a-z0-9])(?:moe|mixtral|mixture[- ]of[- ]experts)(?:$|[^a-z0-9])"""),
+)
 
 /**
  * Details card for a weight that is on the phone and not in model_catalog.json.

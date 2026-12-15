@@ -188,12 +188,14 @@ fun ModelCatalogCard(
     val weightBytes = HubSearch.cardWeightBytes(variants, selectedVariant, userPickedQuant).let { bytes ->
         if (bytes > 0L) bytes else parseSizeToBytes(model.sizeText)
     }
-    val ramEst = remember(context, weightBytes, model.verifiedContext, model.cacheOverheadMb) {
+    val moeCacheMb = remember(model, formatLabel) { model.estimatedMoeCacheMb(formatLabel) }
+    val ramEst = remember(context, weightBytes, model.verifiedContext, model.cacheOverheadMb, moeCacheMb) {
         estimateCommonModelRam(
             context = context,
             weightBytes = weightBytes,
             contextSize = model.verifiedContext,
             cacheOverheadMb = model.cacheOverheadMb,
+            moeCacheMb = moeCacheMb,
         )
     }
 
@@ -633,6 +635,7 @@ fun ModelCatalogCard(
             weightBytes = weightBytes,
             initialContext = model.verifiedContext,
             cacheOverheadMb = model.cacheOverheadMb,
+            moeCacheMb = moeCacheMb,
             onDismiss = { showRamEstimator = false },
         )
     }

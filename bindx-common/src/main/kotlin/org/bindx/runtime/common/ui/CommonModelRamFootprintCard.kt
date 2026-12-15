@@ -35,7 +35,14 @@ data class CommonModelRamEstimate(
     val ofTotal: Float,
     val isHighPressure: Boolean,
     val isMildPressure: Boolean,
+    val moeCacheMb: Int = 0,
 )
+
+/** Default bounded MoE expert cache (MiB), matching `ModelTuningPrefs.DEFAULT_MOE_CACHE_MIB`. */
+const val DEFAULT_MOE_CACHE_MB: Int = 2048
+
+/** Default resident non-expert weight ceiling (MiB) for expert-streamed MoE models, matching `PeakResourcePredictor`. */
+const val DEFAULT_MOE_NON_EXPERT_WEIGHT_MB: Int = 2000
 
 /** Builds a UI card estimate from an ENG-07.5 [PeakEstimate] and [MemoryBudget]. Pressure banners stay off. */
 fun peakRamEstimate(
@@ -69,21 +76,30 @@ fun readTuningMemoryBudget(context: Context): MemoryBudget {
     return MemoryBudget(memInfo.availMem, memInfo.totalMem, memInfo.lowMemory)
 }
 
-/** Estimates loaded RAM footprint across weights, KV cache (by context), scratch, and cache overhead. */
-fun estimateCommonModelRam(
-    context: Context,
+/** Pure RAM footprint calculation across weights, optional MoE expert cache, KV cache, scratch, and cache overhead. */
+fun calculateCommonModelRam(
     weightBytes: Long,
     contextSize: Int,
+    totalRamBytes: Long,
+    availRamBytes: Long,
     cacheOverheadMb: Int = 0,
+    moeCacheMb: Int = 0,
+    residentNonExpertMb: Int = 0,
 ): CommonModelRamEstimate {
-    val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    val memInfo = ActivityManager.MemoryInfo().also { actManager?.getMemoryInfo(it) }
-    val totalRamMb = (memInfo.totalMem / (1024 * 1024)).toInt().coerceAtLeast(1)
-    val availRamMb = (memInfo.availMem / (1024 * 1024)).toInt()
-    val weightMb = (weightBytes / (1024 * 1024)).toInt()
+    val totalRamMb = (totalRamBytes / (1024 * 1024)).toInt().coerceAtLeast(1)
+    val availRamMb = (availRamBytes / (1024 * 1024)).toInt().coerceAtLeast(0)
+    val rawWeightMb = (weightBytes / (1024 * 1024)).toInt().coerceAtLeast(0)
+    val nonExpertCapMb = if (residentNonExpertMb > 0) residentNonExpertMb else DEFAULT_MOE_NON_EXPERT_WEIGHT_MB
+    val useMoeStreaming = moeCacheMb > 0 && rawWeightMb > nonExpertCapMb + moeCacheMb
+    val weightMb = if (useMoeStreaming) nonExpertCapMb else rawWeightMb
+    val effectiveMoeCacheMb = if (useMoeStreaming) moeCacheMb else 0
     val kvCacheMb = ((contextSize * 0.5f) / 1024f).toInt().coerceAtLeast(1)
-    val scratchMb = 64
-    val totalEstimatedMb = weightMb + kvCacheMb + scratchMb + cacheOverheadMb
+    val scratchMb = if (useMoeStreaming) {
+        64 + ((weightMb + effectiveMoeCacheMb) * 0.25f).roundToInt()
+    } else {
+        64
+    }
+    val totalEstimatedMb = weightMb + effectiveMoeCacheMb + kvCacheMb + scratchMb + cacheOverheadMb
     val ofTotal = totalEstimatedMb.toFloat() / totalRamMb
     val reclaimableHeadroomMb = (totalRamMb * 0.20f).roundToInt()
     val isHighPressure = ofTotal >= 0.75f ||
@@ -101,6 +117,27 @@ fun estimateCommonModelRam(
         ofTotal = ofTotal,
         isHighPressure = isHighPressure,
         isMildPressure = isMildPressure,
+        moeCacheMb = effectiveMoeCacheMb,
+    )
+}
+
+/** Estimates loaded RAM footprint across weights, KV cache (by context), scratch, and cache overhead. */
+fun estimateCommonModelRam(
+    context: Context,
+    weightBytes: Long,
+    contextSize: Int,
+    cacheOverheadMb: Int = 0,
+    moeCacheMb: Int = 0,
+): CommonModelRamEstimate {
+    val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val memInfo = ActivityManager.MemoryInfo().also { actManager?.getMemoryInfo(it) }
+    return calculateCommonModelRam(
+        weightBytes = weightBytes,
+        contextSize = contextSize,
+        totalRamBytes = memInfo.totalMem,
+        availRamBytes = memInfo.availMem,
+        cacheOverheadMb = cacheOverheadMb,
+        moeCacheMb = moeCacheMb,
     )
 }
 
@@ -140,7 +177,12 @@ fun CommonModelRamFootprintCard(
                     fontSize = 13.sp,
                 )
             }
-            Text("• Weights: ${estimate.weightMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+            if (estimate.moeCacheMb > 0) {
+                Text("• Resident Weights: ${estimate.weightMb} MB (MoE expert-streamed)", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                Text("• MoE Expert Cache: ${estimate.moeCacheMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+            } else {
+                Text("• Weights: ${estimate.weightMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+            }
             if (estimate.contextTokens > 0) {
                 Text(
                     "• KV Cache: ${estimate.kvCacheMb} MB (at ${estimate.contextTokens} tokens)",
@@ -151,7 +193,15 @@ fun CommonModelRamFootprintCard(
             if (estimate.cacheOverheadMb > 0) {
                 Text("• Cache Overhead: ${estimate.cacheOverheadMb} MB (Compilation/LUT buffer)", fontSize = 11.sp, color = Color(0xFFAAAAAA))
             }
-            Text("• Scratch Buffer: ${estimate.scratchMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+            Text(
+                if (estimate.moeCacheMb > 0) {
+                    "• Workspace / Scratch: ${estimate.scratchMb} MB"
+                } else {
+                    "• Scratch Buffer: ${estimate.scratchMb} MB"
+                },
+                fontSize = 11.sp,
+                color = Color(0xFFAAAAAA),
+            )
             Text(
                 "• Device Free RAM: ${estimate.availRamMb} MB / ${estimate.totalRamMb} MB Total (${(estimate.ofTotal * 100).roundToInt()}% of total)",
                 fontSize = 11.sp,
@@ -200,6 +250,7 @@ fun RamEstimatorDialog(
     weightBytes: Long,
     initialContext: Int,
     cacheOverheadMb: Int = 0,
+    moeCacheMb: Int = 0,
     onDismiss: () -> Unit,
 ) {
     val minCtx = 512
@@ -209,8 +260,8 @@ fun RamEstimatorDialog(
     var currentCtx by remember { mutableIntStateOf(initialContext.coerceIn(minCtx, maxCtx)) }
     val exactEntry = rememberCommonExactEntry()
 
-    val estimate = remember(weightBytes, currentCtx, cacheOverheadMb) {
-        estimateCommonModelRam(context, weightBytes, currentCtx, cacheOverheadMb)
+    val estimate = remember(weightBytes, currentCtx, cacheOverheadMb, moeCacheMb) {
+        estimateCommonModelRam(context, weightBytes, currentCtx, cacheOverheadMb, moeCacheMb)
     }
 
     Dialog(
