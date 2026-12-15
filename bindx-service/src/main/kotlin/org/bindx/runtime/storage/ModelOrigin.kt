@@ -30,8 +30,15 @@ internal object ModelOrigin {
 
     fun read(context: Context, fileUriString: String): Origin {
         val leaf = leafName(fileUriString)
-        val doc = runCatching { DocumentFile.fromSingleUri(context, Uri.parse(fileUriString)) }.getOrNull()
-            ?: runCatching { DocumentFile.fromTreeUri(context, Uri.parse(fileUriString)) }.getOrNull()
+        val uri = Uri.parse(fileUriString)
+        val accessor = runCatching { SafPackAccessor.fromUri(context, uri) }.getOrNull()
+        val doc = if (android.provider.DocumentsContract.isTreeUri(uri)) {
+            runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
+                ?: runCatching { DocumentFile.fromSingleUri(context, uri) }.getOrNull()
+        } else {
+            runCatching { DocumentFile.fromSingleUri(context, uri) }.getOrNull()
+                ?: runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
+        }
         val parent = if (doc?.isDirectory == true) doc else doc?.parentFile
         val names = buildList {
             add("bindx.json")
@@ -40,10 +47,12 @@ internal object ModelOrigin {
         }
         var named = leaf
         for (name in names.distinct()) {
-            val file = parent?.findFile(name) ?: continue
-            val text = runCatching {
-                context.contentResolver.openInputStream(file.uri)?.use { it.bufferedReader().readText() }
-            }.getOrNull() ?: continue
+            val text = accessor?.readText(name) ?: run {
+                val file = runCatching { parent?.findFile(name) }.getOrNull() ?: return@run null
+                runCatching {
+                    context.contentResolver.openInputStream(file.uri)?.use { it.bufferedReader().readText() }
+                }.getOrNull()
+            } ?: continue
             val origin = runCatching { parse(text) }.getOrNull() ?: continue
             if (origin.fileName.isNotBlank()) named = origin.fileName
             if (origin.hfRepo.isNotBlank() || origin.downloadUrl.isNotBlank()) {

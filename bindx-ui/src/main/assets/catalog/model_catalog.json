@@ -211,9 +211,9 @@
       "benchmarks": {
         "SM8750": {
           "rtf": 0.36,
-          "latency_ms": 3319.0,
-          "device": "Galaxy S25 (SM8750 ONNX/VITS)",
-          "source": "On-Device Profiling (SM-S938U / SM8750 audit log)"
+          "latency_ms": 1220.0,
+          "device": "Galaxy S25 (SM8750 ONNX)",
+          "source": "On-Device Benchmark (SM-S938U / SM8750, 2026-12-15)"
         }
       },
       "package": {
@@ -248,152 +248,152 @@
           "description": "Extra English voices for this model. The download already includes a default voice, so you can skip these. Each file is one voice. Check the ones you want, or select all.",
           "files": [
             {
-              "name": "Zoey (US)",
-              "path": "voices/Zoey (US).safetensors",
+              "name": "Zoey (Female US)",
+              "path": "voices/Zoey (Female US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NbpkqMVS3CJeq2j8.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Juniper (US)",
-              "path": "voices/Juniper (US).safetensors",
+              "name": "Juniper (Female US)",
+              "path": "voices/Juniper (Female US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NIWIOv5vTi5eRMj8.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Everly (US)",
-              "path": "voices/Everly (US).safetensors",
+              "name": "Everly (Female US)",
+              "path": "voices/Everly (Female US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/vjFyp2BcCyTlUmYb.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Harper (US)",
-              "path": "voices/Harper (US).safetensors",
+              "name": "Harper (Female US)",
+              "path": "voices/Harper (Female US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/4SZHfMpw-p46Ywgs.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Hadley (US)",
-              "path": "voices/Hadley (US).safetensors",
+              "name": "Hadley (Female US)",
+              "path": "voices/Hadley (Female US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/bXwrkHhURL1VFJdG.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Delia (US)",
-              "path": "voices/Delia (US).safetensors",
+              "name": "Delia (Female US)",
+              "path": "voices/Delia (Female US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/nGzMHMPAWGaJFHOo.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Easton (US)",
-              "path": "voices/Easton (US).safetensors",
+              "name": "Easton (Male US)",
+              "path": "voices/Easton (Male US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/LMDIYE0Oa377Qh6Z.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Micah (US)",
-              "path": "voices/Micah (US).safetensors",
+              "name": "Micah (Male US)",
+              "path": "voices/Micah (Male US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/40QrMVgAxFiUnP9f.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Trevor (US)",
-              "path": "voices/Trevor (US).safetensors",
+              "name": "Trevor (Male US)",
+              "path": "voices/Trevor (Male US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/0zLApsZfVLLNaEGl.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Russell (US)",
-              "path": "voices/Russell (US).safetensors",
+              "name": "Russell (Male US)",
+              "path": "voices/Russell (Male US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/_6Aslh2DxfmnRLmP.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Preston (US)",
-              "path": "voices/Preston (US).safetensors",
+              "name": "Preston (Male US)",
+              "path": "voices/Preston (Male US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/qIxlZ7Ei8KvWlyQH.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Miles (US)",
-              "path": "voices/Miles (US).safetensors",
+              "name": "Miles (Male US)",
+              "path": "voices/Miles (Male US).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/d9XCyhjo4JhkHF1d.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Maeve (UK)",
-              "path": "voices/Maeve (UK).safetensors",
+              "name": "Maeve (Female UK)",
+              "path": "voices/Maeve (Female UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/6PWnV0Nq4wu7RVBT.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Freya (UK)",
-              "path": "voices/Freya (UK).safetensors",
+              "name": "Freya (Female UK)",
+              "path": "voices/Freya (Female UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/GgfEkEJtxZR7gnpy.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Pippa (UK)",
-              "path": "voices/Pippa (UK).safetensors",
+              "name": "Pippa (Female UK)",
+              "path": "voices/Pippa (Female UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/uem82D50GRv2Dwma.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Elodie-Rose (UK)",
-              "path": "voices/Elodie-Rose (UK).safetensors",
+              "name": "Elodie-Rose (Female UK)",
+              "path": "voices/Elodie-Rose (Female UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/y9bQqIDnyxwqK01t.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Imogen (UK)",
-              "path": "voices/Imogen (UK).safetensors",
+              "name": "Imogen (Female UK)",
+              "path": "voices/Imogen (Female UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gDT1nz7Ie36ZhL-C.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Lottie (UK)",
-              "path": "voices/Lottie (UK).safetensors",
+              "name": "Lottie (Female UK)",
+              "path": "voices/Lottie (Female UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/m9MxpY6IUGXtWp76.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Bryony (UK)",
-              "path": "voices/Bryony (UK).safetensors",
+              "name": "Bryony (Female UK)",
+              "path": "voices/Bryony (Female UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gfP44RlHwr2kEwk7.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Alfie (UK)",
-              "path": "voices/Alfie (UK).safetensors",
+              "name": "Alfie (Male UK)",
+              "path": "voices/Alfie (Male UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/X6NceqF285Gr04gb.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Hugh (UK)",
-              "path": "voices/Hugh (UK).safetensors",
+              "name": "Hugh (Male UK)",
+              "path": "voices/Hugh (Male UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/YyKcxPG7iIgS3jsK.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Edwin (UK)",
-              "path": "voices/Edwin (UK).safetensors",
+              "name": "Edwin (Male UK)",
+              "path": "voices/Edwin (Male UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/zUCxzrOrugTSis03.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Spencer (UK)",
-              "path": "voices/Spencer (UK).safetensors",
+              "name": "Spencer (Male UK)",
+              "path": "voices/Spencer (Male UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/JOW0vchyswkQUMDS.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Toby (UK)",
-              "path": "voices/Toby (UK).safetensors",
+              "name": "Toby (Male UK)",
+              "path": "voices/Toby (Male UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/dME3IWyZBvmh1n1q.safetensors",
               "size_bytes": 256136
             },
             {
-              "name": "Teddy (UK)",
-              "path": "voices/Teddy (UK).safetensors",
+              "name": "Teddy (Male UK)",
+              "path": "voices/Teddy (Male UK).safetensors",
               "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/Zn7g6NxLqXlJb7Qi.safetensors",
               "size_bytes": 256136
             },
@@ -488,6 +488,707 @@
           "voices_dir": "voices",
           "ram_required_mb": 140,
           "hardware_target": "CPU_NEON"
+        }
+      }
+    },
+    {
+      "id": "phonon-13.3m-en",
+      "name": "Phonon 13.3M (Drifting)",
+      "modality": "TTS",
+      "tier": "NANO",
+      "size_text": "65 MB",
+      "description": "Compact 13.3M drifting flow-matching English TTS with 12-layer compact Mimi decoder and custom voice support. CC BY-NC 4.0 (non-commercial).",
+      "download_url": "https://huggingface.co/bindx-dev/phonon-13.3m-en/resolve/main/flow_lm.onnx",
+      "hf_repo": "bindx-dev/phonon-13.3m-en",
+      "package": {
+        "files": [
+          {
+            "path": "flow_lm.onnx",
+            "url": "https://huggingface.co/bindx-dev/phonon-13.3m-en/resolve/main/flow_lm.onnx",
+            "size_bytes": 53534716
+          },
+          {
+            "path": "mimi_decoder.onnx",
+            "url": "https://huggingface.co/bindx-dev/phonon-13.3m-en/resolve/main/mimi_decoder.onnx",
+            "size_bytes": 11234902
+          },
+          {
+            "path": "tokenizer.json",
+            "url": "https://huggingface.co/bindx-dev/phonon-13.3m-en/resolve/main/tokenizer.json",
+            "size_bytes": 275519
+          },
+          {
+            "path": "config.json",
+            "url": "https://huggingface.co/bindx-dev/phonon-13.3m-en/resolve/main/config.json",
+            "size_bytes": 4342
+          },
+          {
+            "path": "voices/default-voice.safetensors",
+            "url": "https://huggingface.co/bindx-dev/phonon-13.3m-en/resolve/main/voices/default-voice.safetensors",
+            "size_bytes": 256136
+          }
+        ],
+        "optional": {
+          "description": "Extra English voices for this model. The download already includes a default voice, so you can skip these. Each file is one voice. Check the ones you want, or select all.",
+          "files": [
+            {
+              "name": "Zoey (Female US)",
+              "path": "voices/Zoey (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NbpkqMVS3CJeq2j8.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Juniper (Female US)",
+              "path": "voices/Juniper (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NIWIOv5vTi5eRMj8.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Everly (Female US)",
+              "path": "voices/Everly (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/vjFyp2BcCyTlUmYb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Harper (Female US)",
+              "path": "voices/Harper (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/4SZHfMpw-p46Ywgs.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Hadley (Female US)",
+              "path": "voices/Hadley (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/bXwrkHhURL1VFJdG.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Delia (Female US)",
+              "path": "voices/Delia (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/nGzMHMPAWGaJFHOo.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Easton (Male US)",
+              "path": "voices/Easton (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/LMDIYE0Oa377Qh6Z.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Micah (Male US)",
+              "path": "voices/Micah (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/40QrMVgAxFiUnP9f.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Trevor (Male US)",
+              "path": "voices/Trevor (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/0zLApsZfVLLNaEGl.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Russell (Male US)",
+              "path": "voices/Russell (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/_6Aslh2DxfmnRLmP.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Preston (Male US)",
+              "path": "voices/Preston (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/qIxlZ7Ei8KvWlyQH.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Miles (Male US)",
+              "path": "voices/Miles (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/d9XCyhjo4JhkHF1d.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Maeve (Female UK)",
+              "path": "voices/Maeve (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/6PWnV0Nq4wu7RVBT.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Freya (Female UK)",
+              "path": "voices/Freya (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/GgfEkEJtxZR7gnpy.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Pippa (Female UK)",
+              "path": "voices/Pippa (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/uem82D50GRv2Dwma.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Elodie-Rose (Female UK)",
+              "path": "voices/Elodie-Rose (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/y9bQqIDnyxwqK01t.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Imogen (Female UK)",
+              "path": "voices/Imogen (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gDT1nz7Ie36ZhL-C.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Lottie (Female UK)",
+              "path": "voices/Lottie (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/m9MxpY6IUGXtWp76.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Bryony (Female UK)",
+              "path": "voices/Bryony (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gfP44RlHwr2kEwk7.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Alfie (Male UK)",
+              "path": "voices/Alfie (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/X6NceqF285Gr04gb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Hugh (Male UK)",
+              "path": "voices/Hugh (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/YyKcxPG7iIgS3jsK.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Edwin (Male UK)",
+              "path": "voices/Edwin (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/zUCxzrOrugTSis03.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Spencer (Male UK)",
+              "path": "voices/Spencer (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/JOW0vchyswkQUMDS.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Toby (Male UK)",
+              "path": "voices/Toby (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/dME3IWyZBvmh1n1q.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Teddy (Male UK)",
+              "path": "voices/Teddy (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/Zn7g6NxLqXlJb7Qi.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Captain Silas Blackwater",
+              "path": "voices/Captain Silas Blackwater.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/xPDpsV3F592srkjA.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Morwenna of the Deep",
+              "path": "voices/Morwenna of the Deep.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/nOykTmcH9ydsGGIc.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Old Mortlake",
+              "path": "voices/Old Mortlake.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/lX3LavMNdlIbgEHH.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Azgorath",
+              "path": "voices/Azgorath.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/dGyGDKo2osj7h3s7.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Fennick the Young Elf",
+              "path": "voices/Fennick the Young Elf.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/cXoIXJ2llS8S0WOW.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "The Thing Under the Stairs",
+              "path": "voices/The Thing Under the Stairs.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/GXaSqMEmOg12OIYb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Vyrmathrax the Ancient",
+              "path": "voices/Vyrmathrax the Ancient.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/xO8xQo3BrB8FuI6J.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Grub the Ogre",
+              "path": "voices/Grub the Ogre.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/cYtsRSxV5q9IMehn.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Master Aldric",
+              "path": "voices/Master Aldric.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gSgG5Tor0GPEnqzC.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "The Snow Queen",
+              "path": "voices/The Snow Queen.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NIWoEurJHMJjyUTe.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Sir Bramwell",
+              "path": "voices/Sir Bramwell.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/y2eiKxtQo2B67deU.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Fairy Godmother",
+              "path": "voices/Fairy Godmother.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/QXNr0SvkukLB4wPq.safetensors",
+              "size_bytes": 256136
+            }
+          ]
+        },
+        "manifest": {
+          "manifest_version": 1,
+          "id": "phonon-13.3m-en",
+          "display_name": "Phonon 13.3M (Drifting)",
+          "modality": "TTS",
+          "tier": "NANO",
+          "engine": "PHONON_ONNX",
+          "sample_rate": 24000,
+          "eos_threshold": 4.0,
+          "entry_points": {
+            "flow_lm": "flow_lm.onnx",
+            "mimi_decoder": "mimi_decoder.onnx",
+            "tokenizer": "tokenizer.json",
+            "default_voice": "voices/default-voice.safetensors"
+          },
+          "ram_required_mb": 80,
+          "hardware_target": "CPU_NEON",
+          "voices_dir": "voices"
+        }
+      },
+      "benchmarks": {
+        "SM8750": {
+          "rtf": 0.29,
+          "latency_ms": 582.0,
+          "device": "Galaxy S25 (SM8750 ONNX)",
+          "source": "On-Device Benchmark (SM-S938U / SM8750, 2026-12-15)"
+        }
+      }
+    },
+    {
+      "id": "phonon-6.8m-en",
+      "name": "Phonon 6.8M (Drifting)",
+      "modality": "TTS",
+      "tier": "NANO",
+      "size_text": "39 MB",
+      "description": "Ultra-compact 6.8M drifting flow-matching English TTS with custom voice support. CC BY-NC 4.0 (non-commercial).",
+      "download_url": "https://huggingface.co/bindx-dev/phonon-6.8m-en/resolve/main/flow_lm.onnx",
+      "hf_repo": "bindx-dev/phonon-6.8m-en",
+      "package": {
+        "files": [
+          {
+            "path": "flow_lm.onnx",
+            "url": "https://huggingface.co/bindx-dev/phonon-6.8m-en/resolve/main/flow_lm.onnx",
+            "size_bytes": 27428836
+          },
+          {
+            "path": "mimi_decoder.onnx",
+            "url": "https://huggingface.co/bindx-dev/phonon-6.8m-en/resolve/main/mimi_decoder.onnx",
+            "size_bytes": 11234902
+          },
+          {
+            "path": "tokenizer.json",
+            "url": "https://huggingface.co/bindx-dev/phonon-6.8m-en/resolve/main/tokenizer.json",
+            "size_bytes": 275519
+          },
+          {
+            "path": "config.json",
+            "url": "https://huggingface.co/bindx-dev/phonon-6.8m-en/resolve/main/config.json",
+            "size_bytes": 4314
+          },
+          {
+            "path": "voices/default-voice.safetensors",
+            "url": "https://huggingface.co/bindx-dev/phonon-6.8m-en/resolve/main/voices/default-voice.safetensors",
+            "size_bytes": 256136
+          }
+        ],
+        "optional": {
+          "description": "Extra English voices for this model. The download already includes a default voice, so you can skip these. Each file is one voice. Check the ones you want, or select all.",
+          "files": [
+            {
+              "name": "Zoey (Female US)",
+              "path": "voices/Zoey (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NbpkqMVS3CJeq2j8.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Juniper (Female US)",
+              "path": "voices/Juniper (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NIWIOv5vTi5eRMj8.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Everly (Female US)",
+              "path": "voices/Everly (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/vjFyp2BcCyTlUmYb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Harper (Female US)",
+              "path": "voices/Harper (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/4SZHfMpw-p46Ywgs.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Hadley (Female US)",
+              "path": "voices/Hadley (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/bXwrkHhURL1VFJdG.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Delia (Female US)",
+              "path": "voices/Delia (Female US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/nGzMHMPAWGaJFHOo.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Easton (Male US)",
+              "path": "voices/Easton (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/LMDIYE0Oa377Qh6Z.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Micah (Male US)",
+              "path": "voices/Micah (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/40QrMVgAxFiUnP9f.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Trevor (Male US)",
+              "path": "voices/Trevor (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/0zLApsZfVLLNaEGl.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Russell (Male US)",
+              "path": "voices/Russell (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/_6Aslh2DxfmnRLmP.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Preston (Male US)",
+              "path": "voices/Preston (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/qIxlZ7Ei8KvWlyQH.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Miles (Male US)",
+              "path": "voices/Miles (Male US).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/d9XCyhjo4JhkHF1d.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Maeve (Female UK)",
+              "path": "voices/Maeve (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/6PWnV0Nq4wu7RVBT.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Freya (Female UK)",
+              "path": "voices/Freya (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/GgfEkEJtxZR7gnpy.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Pippa (Female UK)",
+              "path": "voices/Pippa (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/uem82D50GRv2Dwma.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Elodie-Rose (Female UK)",
+              "path": "voices/Elodie-Rose (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/y9bQqIDnyxwqK01t.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Imogen (Female UK)",
+              "path": "voices/Imogen (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gDT1nz7Ie36ZhL-C.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Lottie (Female UK)",
+              "path": "voices/Lottie (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/m9MxpY6IUGXtWp76.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Bryony (Female UK)",
+              "path": "voices/Bryony (Female UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gfP44RlHwr2kEwk7.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Alfie (Male UK)",
+              "path": "voices/Alfie (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/X6NceqF285Gr04gb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Hugh (Male UK)",
+              "path": "voices/Hugh (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/YyKcxPG7iIgS3jsK.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Edwin (Male UK)",
+              "path": "voices/Edwin (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/zUCxzrOrugTSis03.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Spencer (Male UK)",
+              "path": "voices/Spencer (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/JOW0vchyswkQUMDS.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Toby (Male UK)",
+              "path": "voices/Toby (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/dME3IWyZBvmh1n1q.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Teddy (Male UK)",
+              "path": "voices/Teddy (Male UK).safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/Zn7g6NxLqXlJb7Qi.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Captain Silas Blackwater",
+              "path": "voices/Captain Silas Blackwater.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/xPDpsV3F592srkjA.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Morwenna of the Deep",
+              "path": "voices/Morwenna of the Deep.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/nOykTmcH9ydsGGIc.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Old Mortlake",
+              "path": "voices/Old Mortlake.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/lX3LavMNdlIbgEHH.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Azgorath",
+              "path": "voices/Azgorath.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/dGyGDKo2osj7h3s7.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Fennick the Young Elf",
+              "path": "voices/Fennick the Young Elf.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/cXoIXJ2llS8S0WOW.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "The Thing Under the Stairs",
+              "path": "voices/The Thing Under the Stairs.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/GXaSqMEmOg12OIYb.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Vyrmathrax the Ancient",
+              "path": "voices/Vyrmathrax the Ancient.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/xO8xQo3BrB8FuI6J.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Grub the Ogre",
+              "path": "voices/Grub the Ogre.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/cYtsRSxV5q9IMehn.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Master Aldric",
+              "path": "voices/Master Aldric.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/gSgG5Tor0GPEnqzC.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "The Snow Queen",
+              "path": "voices/The Snow Queen.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/NIWoEurJHMJjyUTe.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Sir Bramwell",
+              "path": "voices/Sir Bramwell.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/y2eiKxtQo2B67deU.safetensors",
+              "size_bytes": 256136
+            },
+            {
+              "name": "Fairy Godmother",
+              "path": "voices/Fairy Godmother.safetensors",
+              "url": "https://huggingface.co/gradium/phonon-voices/resolve/main/voices/QXNr0SvkukLB4wPq.safetensors",
+              "size_bytes": 256136
+            }
+          ]
+        },
+        "manifest": {
+          "manifest_version": 1,
+          "id": "phonon-6.8m-en",
+          "display_name": "Phonon 6.8M (Drifting)",
+          "modality": "TTS",
+          "tier": "NANO",
+          "engine": "PHONON_ONNX",
+          "sample_rate": 24000,
+          "eos_threshold": 4.0,
+          "entry_points": {
+            "flow_lm": "flow_lm.onnx",
+            "mimi_decoder": "mimi_decoder.onnx",
+            "tokenizer": "tokenizer.json",
+            "default_voice": "voices/default-voice.safetensors"
+          },
+          "ram_required_mb": 60,
+          "hardware_target": "CPU_NEON",
+          "voices_dir": "voices"
+        }
+      },
+      "benchmarks": {
+        "SM8750": {
+          "rtf": 0.25,
+          "latency_ms": 563.0,
+          "device": "Galaxy S25 (SM8750 ONNX)",
+          "source": "On-Device Benchmark (SM-S938U / SM8750, 2026-12-15)"
+        }
+      }
+    },
+    {
+      "id": "phonon-4.5m-en-9voices",
+      "name": "Phonon 4.5M (9 Voices)",
+      "modality": "TTS",
+      "tier": "NANO",
+      "size_text": "29 MB",
+      "description": "Tiny 4.5M flow-matching English TTS with 9 built-in voices embedded in weights. CC BY-NC 4.0 (non-commercial).",
+      "download_url": "https://huggingface.co/bindx-dev/phonon-4.5m-en-9voices/resolve/main/flow_lm.onnx",
+      "hf_repo": "bindx-dev/phonon-4.5m-en-9voices",
+      "package": {
+        "files": [
+          {
+            "path": "flow_lm.onnx",
+            "url": "https://huggingface.co/bindx-dev/phonon-4.5m-en-9voices/resolve/main/flow_lm.onnx",
+            "size_bytes": 17350326
+          },
+          {
+            "path": "mimi_decoder.onnx",
+            "url": "https://huggingface.co/bindx-dev/phonon-4.5m-en-9voices/resolve/main/mimi_decoder.onnx",
+            "size_bytes": 11234902
+          },
+          {
+            "path": "tokenizer.json",
+            "url": "https://huggingface.co/bindx-dev/phonon-4.5m-en-9voices/resolve/main/tokenizer.json",
+            "size_bytes": 277967
+          },
+          {
+            "path": "config.json",
+            "url": "https://huggingface.co/bindx-dev/phonon-4.5m-en-9voices/resolve/main/config.json",
+            "size_bytes": 2723
+          }
+        ],
+        "manifest": {
+          "manifest_version": 1,
+          "id": "phonon-4.5m-en-9voices",
+          "display_name": "Phonon 4.5M (9 Voices)",
+          "modality": "TTS",
+          "tier": "NANO",
+          "engine": "PHONON_ONNX",
+          "sample_rate": 24000,
+          "eos_threshold": 4.0,
+          "entry_points": {
+            "flow_lm": "flow_lm.onnx",
+            "mimi_decoder": "mimi_decoder.onnx",
+            "tokenizer": "tokenizer.json"
+          },
+          "ram_required_mb": 50,
+          "hardware_target": "CPU_NEON",
+          "embedded_voices": [
+            {
+              "id": "4SZHfMpw-p46Ywgs.ba7a5a45@300",
+              "name": "Harper (Female US)",
+              "index": 0,
+              "default": false
+            },
+            {
+              "id": "4rdlkbxRv4m3UQTW.ba7a5a45@300",
+              "name": "Tilly (Female UK)",
+              "index": 1,
+              "default": true
+            },
+            {
+              "id": "6MFfc37kq0sBjBjy.ba7a5a45@300",
+              "name": "Sterling (Male US)",
+              "index": 2,
+              "default": false
+            },
+            {
+              "id": "Bla6SbVMczYnOhfK.ba7a5a45@300",
+              "name": "Marlowe (Female US)",
+              "index": 3,
+              "default": false
+            },
+            {
+              "id": "CF0NgaMwHMMrHZn0.ba7a5a45@300",
+              "name": "Reuben (Male UK)",
+              "index": 4,
+              "default": false
+            },
+            {
+              "id": "D6COLz20Hw7uh3UK.ba7a5a45@300",
+              "name": "Brooklyn (Female US)",
+              "index": 5,
+              "default": false
+            },
+            {
+              "id": "GgfEkEJtxZR7gnpy.ba7a5a45@300",
+              "name": "Freya (Female UK)",
+              "index": 6,
+              "default": false
+            },
+            {
+              "id": "_6Aslh2DxfmnRLmP.ba7a5a45@300",
+              "name": "Russell (Male US)",
+              "index": 7,
+              "default": false
+            },
+            {
+              "id": "dME3IWyZBvmh1n1q.ba7a5a45@300",
+              "name": "Toby (Male UK)",
+              "index": 8,
+              "default": false
+            }
+          ]
+        }
+      },
+      "benchmarks": {
+        "SM8750": {
+          "rtf": 0.2,
+          "latency_ms": 438.0,
+          "device": "Galaxy S25 (SM8750 ONNX)",
+          "source": "On-Device Benchmark (SM-S938U / SM8750, 2026-12-15)"
         }
       }
     },

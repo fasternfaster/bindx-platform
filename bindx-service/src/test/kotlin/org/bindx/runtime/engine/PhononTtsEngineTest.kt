@@ -269,4 +269,49 @@ class PhononTtsEngineTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun embeddedVoices_parsesAndResolvesIndices() {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockOnnxEngine = mockk<OnnxEngine>(relaxed = true)
+        val engine = PhononTtsEngine(mockContext, mockOnnxEngine)
+
+        val manifestJson = org.json.JSONObject(
+            """
+            {
+                "embedded_voices": [
+                    { "id": "4SZHfMpw-p46Ywgs.ba7a5a45@300", "name": "Harper", "index": 0, "default": false },
+                    { "id": "4rdlkbxRv4m3UQTW.ba7a5a45@300", "name": "Andrew", "index": 1, "default": true }
+                ]
+            }
+            """.trimIndent()
+        )
+        val voices = engine.parseEmbeddedVoices(manifestJson)
+        assertEquals(2, voices.size)
+        assertEquals("Harper", voices[0].name)
+        assertTrue(voices[1].isDefault)
+
+        val config = PhononTtsEngine.ManifestConfig(
+            id = "phonon-4.5m-en-9voices",
+            displayName = "Phonon 4.5M",
+            sampleRate = 24000,
+            flowLmRelPath = "flow_lm.onnx",
+            mimiDecoderRelPath = "mimi_decoder.onnx",
+            tokenizerRelPath = "tokenizer.json",
+            defaultVoiceRelPath = null,
+            voicesDirRelPath = null,
+            modelDir = File("."),
+            eosThreshold = 4.0f,
+            embeddedVoices = voices,
+        )
+
+        assertEquals(0L, engine.resolveEmbeddedVoiceIndex(config, "harper"))
+        assertEquals(1L, engine.resolveEmbeddedVoiceIndex(config, "Andrew (US)"))
+        assertEquals(1L, engine.resolveEmbeddedVoiceIndex(config, "4rdlkbxRv4m3UQTW.ba7a5a45@300"))
+        assertEquals(1L, engine.resolveEmbeddedVoiceIndex(config, null))
+        assertEquals(1L, engine.resolveEmbeddedVoiceIndex(config, "unknown"))
+
+        val groupedNames = org.bindx.runtime.storage.ManifestPackGrouper.embeddedVoiceNamesFromManifest(manifestJson)
+        assertEquals(listOf("Andrew", "Harper"), groupedNames)
+    }
 }

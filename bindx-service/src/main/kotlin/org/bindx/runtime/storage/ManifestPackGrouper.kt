@@ -77,6 +77,13 @@ internal object ManifestPackGrouper {
         fileUriString: String?,
         context: android.content.Context? = null,
     ): List<String> {
+        val embedded = packDirectory(fileUriString)
+            ?.let { embeddedVoiceNamesFromManifest(readManifestJson(it)) }
+            .orEmpty()
+        if (embedded.isNotEmpty()) {
+            discoveredVoicesByModelId[modelId] = embedded
+            return embedded
+        }
         val fresh = voiceDirectory(fileUriString)?.let { voiceNamesIn(it) }.orEmpty()
         if (fresh.isNotEmpty()) {
             discoveredVoicesByModelId[modelId] = fresh
@@ -94,10 +101,24 @@ internal object ManifestPackGrouper {
         return discoveredVoicesByModelId[modelId].orEmpty()
     }
 
+    internal fun embeddedVoiceNamesFromManifest(json: JSONObject?): List<String> {
+        val arr = json?.optJSONArray("embedded_voices") ?: return emptyList()
+        val defaults = mutableListOf<String>()
+        val others = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val name = obj.optString("name").ifBlank { obj.optString("id") }.trim()
+            if (name.isEmpty()) continue
+            if (obj.optBoolean("default", false)) defaults.add(name) else others.add(name)
+        }
+        return defaults + others
+    }
+
     internal fun voiceNamesFromAccessor(accessor: SafPackAccessor): List<String> {
-        val voicesSubdir = runCatching {
-            accessor.readText(MANIFEST_FILE)?.let { JSONObject(it).optString("voices_dir").takeIf { d -> d.isNotBlank() } }
-        }.getOrNull() ?: "voices"
+        val manifest = readManifestJson(accessor)
+        val embedded = embeddedVoiceNamesFromManifest(manifest)
+        if (embedded.isNotEmpty()) return embedded
+        val voicesSubdir = manifest?.optString("voices_dir")?.takeIf { it.isNotBlank() } ?: "voices"
         val found = accessor.listFiles(voicesSubdir)
             .filter { entry ->
                 (entry.name.endsWith(".safetensors", ignoreCase = true) || entry.name.endsWith(".bin", ignoreCase = true)) &&
@@ -281,7 +302,7 @@ internal object ManifestPackGrouper {
         return org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(found)
     }
 
-    private fun voiceDirectory(fileUriString: String?): File? {
+    private fun packDirectory(fileUriString: String?): File? {
         if (fileUriString.isNullOrBlank()) return null
 
         try {
@@ -308,16 +329,19 @@ internal object ManifestPackGrouper {
                     }
                 }
             }
-            if (dir != null && dir.exists()) {
-                val manifestJson = readManifestJson(dir)
-                val voicesSubdir = manifestJson?.optString("voices_dir")?.takeIf { it.isNotBlank() } ?: "voices"
-                val voicesDir = File(dir, voicesSubdir)
-                if (voicesDir.isDirectory) return voicesDir
-            }
+            if (dir != null && dir.exists()) return dir
         } catch (e: Exception) {
-            android.util.Log.w("ManifestPackGrouper", "Failed resolving voices: ${e.message}")
+            android.util.Log.w("ManifestPackGrouper", "Failed resolving pack directory: ${e.message}")
         }
         return null
+    }
+
+    private fun voiceDirectory(fileUriString: String?): File? {
+        val dir = packDirectory(fileUriString) ?: return null
+        val manifestJson = readManifestJson(dir)
+        val voicesSubdir = manifestJson?.optString("voices_dir")?.takeIf { it.isNotBlank() } ?: "voices"
+        val voicesDir = File(dir, voicesSubdir)
+        return if (voicesDir.isDirectory) voicesDir else null
     }
 
     fun group(scannedFiles: List<ScannedFile>): Map<String, ManifestPackInfo> {
@@ -473,26 +497,31 @@ internal object ManifestPackGrouper {
                 mmprojFileName = mmprojFileName,
                 draftFileName = draftFileName,
             )
-            val packVoices = mutableListOf<String>()
-            val targetVoicesSubdir = (voicesDir ?: "voices").replace('\\', '/').trim('/')
-            for (file in inside) {
-                if ((file.name.endsWith(".safetensors", ignoreCase = true) || file.name.endsWith(".bin", ignoreCase = true)) && !file.name.startsWith(".")) {
-                    val fileDir = file.dirKey.replace('\\', '/').trimEnd('/')
-                    val decodedDir = try {
-                        java.net.URLDecoder.decode(fileDir, "UTF-8").replace('\\', '/').trimEnd('/')
-                    } catch (_: Exception) {
-                        fileDir
-                    }
-                    if (fileDir.endsWith("/$targetVoicesSubdir") || decodedDir.endsWith("/$targetVoicesSubdir") ||
-                        file.uriString.contains("/$targetVoicesSubdir/", ignoreCase = true) ||
-                        file.uriString.contains("%2F$targetVoicesSubdir%2F", ignoreCase = true)
-                    ) {
-                        packVoices.add(file.name.substringBeforeLast('.'))
+            val embeddedVoices = embeddedVoiceNamesFromManifest(json)
+            if (embeddedVoices.isNotEmpty()) {
+                discoveredVoicesByModelId[rawId] = embeddedVoices
+            } else {
+                val packVoices = mutableListOf<String>()
+                val targetVoicesSubdir = (voicesDir ?: "voices").replace('\\', '/').trim('/')
+                for (file in inside) {
+                    if ((file.name.endsWith(".safetensors", ignoreCase = true) || file.name.endsWith(".bin", ignoreCase = true)) && !file.name.startsWith(".")) {
+                        val fileDir = file.dirKey.replace('\\', '/').trimEnd('/')
+                        val decodedDir = try {
+                            java.net.URLDecoder.decode(fileDir, "UTF-8").replace('\\', '/').trimEnd('/')
+                        } catch (_: Exception) {
+                            fileDir
+                        }
+                        if (fileDir.endsWith("/$targetVoicesSubdir") || decodedDir.endsWith("/$targetVoicesSubdir") ||
+                            file.uriString.contains("/$targetVoicesSubdir/", ignoreCase = true) ||
+                            file.uriString.contains("%2F$targetVoicesSubdir%2F", ignoreCase = true)
+                        ) {
+                            packVoices.add(file.name.substringBeforeLast('.'))
+                        }
                     }
                 }
-            }
-            if (packVoices.isNotEmpty() || modality.equals(Modality.TTS, ignoreCase = true)) {
-                discoveredVoicesByModelId[rawId] = org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(packVoices)
+                if (packVoices.isNotEmpty() || modality.equals(Modality.TTS, ignoreCase = true)) {
+                    discoveredVoicesByModelId[rawId] = org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(packVoices)
+                }
             }
 
             out[root] = info

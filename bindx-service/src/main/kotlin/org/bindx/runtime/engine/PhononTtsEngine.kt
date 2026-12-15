@@ -82,6 +82,13 @@ class PhononTtsEngine(
         }
     }
 
+    data class EmbeddedVoice(
+        val id: String,
+        val name: String,
+        val index: Int,
+        val isDefault: Boolean = false,
+    )
+
     data class ManifestConfig(
         val id: String,
         val displayName: String,
@@ -93,6 +100,8 @@ class PhononTtsEngine(
         val voicesDirRelPath: String?,
         val modelDir: File,
         val modelDirUri: Uri? = null,
+        val eosThreshold: Float = 2.5f,
+        val embeddedVoices: List<EmbeddedVoice> = emptyList(),
     )
 
     private data class TensorState(val shape: LongArray, val data: FloatArray)
@@ -141,6 +150,8 @@ class PhononTtsEngine(
         val voicesDirPath = json.optString("voices_dir").takeIf { it.isNotBlank() }
         val sampleRate = json.optInt("sample_rate", DEFAULT_SAMPLE_RATE)
         val displayName = json.optString("display_name", modelId)
+        val eosThreshold = json.optDouble("eos_threshold", 2.5).toFloat()
+        val embeddedVoices = parseEmbeddedVoices(json)
 
         val config = ManifestConfig(
             id = modelId,
@@ -153,6 +164,8 @@ class PhononTtsEngine(
             voicesDirRelPath = voicesDirPath,
             modelDir = resolveDirectory(modelDirUri) ?: File(""),
             modelDirUri = modelDirUri,
+            eosThreshold = eosThreshold,
+            embeddedVoices = embeddedVoices,
         )
         manifestCache[modelId] = config
         return config
@@ -204,6 +217,14 @@ class PhononTtsEngine(
      * Lists available voice prompts for a Phonon model.
      */
     fun listAvailableVoices(modelDirUri: Uri?, modelId: String): List<String> {
+        try {
+            val config = getOrLoadManifest(modelDirUri, modelId)
+            if (config.embeddedVoices.isNotEmpty()) {
+                val defaults = config.embeddedVoices.filter { it.isDefault }.map { it.name }
+                val others = config.embeddedVoices.filterNot { it.isDefault }.map { it.name }
+                return defaults + others
+            }
+        } catch (_: Exception) {}
         val resolved = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(modelId, modelDirUri?.toString(), context)
         if (resolved.isNotEmpty()) return resolved
         return try {
@@ -303,7 +324,11 @@ class PhononTtsEngine(
         val tokenIds = tokenizer.encode(cleanText)
         if (tokenIds.isEmpty()) return ByteArray(0)
 
-        val voicePrompt = getOrLoadVoicePrompt(config, voiceName)
+        val voicePrompt = if (config.embeddedVoices.isNotEmpty() && config.defaultVoiceRelPath == null) {
+            FloatArray(0)
+        } else {
+            getOrLoadVoicePrompt(config, voiceName)
+        }
 
         val accessor = packAccessor(config)
         val flowSessionKey = "${config.id}_flow_lm"
@@ -325,7 +350,7 @@ class PhononTtsEngine(
                         mimiSession = mimiSession,
                         tokenIds = tokenIds,
                         voicePrompt = voicePrompt,
-                        modelId = config.id,
+                        config = config,
                         voiceName = voiceName,
                         steps = steps,
                         isCancelled = isCancelled,
@@ -355,6 +380,84 @@ class PhononTtsEngine(
         "duration_delta" to OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1)),
     )
 
+    internal data class FlowSchema(
+        val kvEmptyShapes: Map<String, LongArray>,
+        val hasVoiceLatents: Boolean,
+        val hasVoiceName: Boolean,
+        val voiceDim: Int,
+    )
+
+    internal data class MimiSchema(
+        val kvEmptyShapes: Map<String, LongArray>,
+        val convShapes: Map<String, LongArray>,
+    )
+
+    private fun inspectFlowSchema(flowSession: OrtSession): FlowSchema {
+        val info = flowSession.inputInfo
+        val kvShapes = extractEmptyKvShapes(info)
+        val hasVoiceLatents = info.containsKey("voice_latents")
+        val hasVoiceName = info.containsKey("voice_name")
+        val voiceShape = (info["voice_latents"]?.info as? ai.onnxruntime.TensorInfo)?.shape
+        val voiceDim = voiceShape?.getOrNull(1)?.takeIf { it > 0 }?.toInt() ?: 512
+        return FlowSchema(kvShapes, hasVoiceLatents, hasVoiceName, voiceDim)
+    }
+
+    private fun inspectMimiSchema(mimiSession: OrtSession): MimiSchema {
+        val info = mimiSession.inputInfo
+        val kvShapes = extractEmptyKvShapes(info)
+        val convShapes = linkedMapOf<String, LongArray>()
+        for ((name, nodeInfo) in info) {
+            if (name.startsWith("past_conv.")) {
+                val raw = (nodeInfo.info as? ai.onnxruntime.TensorInfo)?.shape ?: continue
+                convShapes[name] = LongArray(raw.size) { idx -> raw[idx].coerceAtLeast(1L) }
+            }
+        }
+        return MimiSchema(kvShapes, convShapes)
+    }
+
+    private fun extractEmptyKvShapes(info: Map<String, ai.onnxruntime.NodeInfo>): Map<String, LongArray> {
+        val kvShapes = linkedMapOf<String, LongArray>()
+        for ((name, nodeInfo) in info) {
+            if (name.startsWith("past_key_values.")) {
+                val raw = (nodeInfo.info as? ai.onnxruntime.TensorInfo)?.shape ?: continue
+                val numHeads = raw.getOrNull(1)?.takeIf { it > 0 } ?: 8L
+                val headDim = raw.getOrNull(3)?.takeIf { it > 0 } ?: 64L
+                kvShapes[name] = longArrayOf(1L, numHeads, 0L, headDim)
+            }
+        }
+        return kvShapes
+    }
+
+    internal fun parseEmbeddedVoices(json: JSONObject): List<EmbeddedVoice> {
+        val arr = json.optJSONArray("embedded_voices") ?: return emptyList()
+        val out = mutableListOf<EmbeddedVoice>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val name = obj.optString("name", id)
+            val index = obj.optInt("index", i)
+            val isDefault = obj.optBoolean("default", false)
+            out.add(EmbeddedVoice(id = id, name = name, index = index, isDefault = isDefault))
+        }
+        return out
+    }
+
+    internal fun resolveEmbeddedVoiceIndex(config: ManifestConfig, voiceName: String?): Long {
+        val voices = config.embeddedVoices
+        if (voices.isEmpty()) return 0L
+        val req = voiceName?.trim()?.takeIf { it.isNotBlank() }
+        if (req != null) {
+            val stripped = req.substringBefore(" (").trim()
+            val matched = voices.firstOrNull {
+                it.name.equals(req, ignoreCase = true) ||
+                    it.name.equals(stripped, ignoreCase = true) ||
+                    it.id.equals(req, ignoreCase = true)
+            }
+            if (matched != null) return matched.index.toLong()
+        }
+        return (voices.firstOrNull { it.isDefault } ?: voices.first()).index.toLong()
+    }
+
     /**
      * Executes the exact ONNX streaming flow loop over flow_lm.onnx and mimi_decoder.onnx (TTS-06.1).
      */
@@ -364,68 +467,76 @@ class PhononTtsEngine(
         mimiSession: OrtSession,
         tokenIds: LongArray,
         voicePrompt: FloatArray,
-        modelId: String,
+        config: ManifestConfig,
         voiceName: String?,
         steps: Int,
         isCancelled: (() -> Boolean)? = null,
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
+        val modelId = config.id
+        val flowSchema = inspectFlowSchema(flowSession)
+        val mimiSchema = inspectMimiSchema(mimiSession)
         val normalizedVoice = voiceName?.trim()?.takeIf { it.isNotBlank() } ?: "Default (US)"
         val voiceKey = "$modelId:${normalizedVoice.lowercase(java.util.Locale.US)}"
-        val voiceDim = 512
-        val voiceFrames = if (voicePrompt.isNotEmpty()) voicePrompt.size / voiceDim else 125
-        val actualVoicePrompt = if (voicePrompt.size == voiceFrames * voiceDim) {
-            voicePrompt
-        } else {
-            FloatArray(voiceDim * voiceFrames)
-        }
+        val voiceDim = flowSchema.voiceDim
+        val voiceIndex = if (flowSchema.hasVoiceName) resolveEmbeddedVoiceIndex(config, voiceName) else 0L
 
-        // Step 1: Voice prompting (warm cache across turns if same voice prompt)
-        val voiceState = warmVoiceState?.takeIf { warmVoiceKey == voiceKey } ?: run {
-            val emptyText = OnnxTensor.createTensor(env, LongBuffer.allocate(0), longArrayOf(1, 0))
-            val voiceLatents = OnnxTensor.createTensor(
-                env,
-                FloatBuffer.wrap(actualVoicePrompt),
-                longArrayOf(1, voiceDim.toLong(), voiceFrames.toLong()),
-            )
-            val kvTensors = (0 until 6).flatMap { i ->
-                listOf(
-                    "past_key_values.$i.key" to OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 8, 0, 64)),
-                    "past_key_values.$i.value" to OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 8, 0, 64)),
-                )
-            }.toMap()
-
-            val voiceInputs = mutableMapOf<String, OnnxTensor>(
-                "text_ids" to emptyText,
-                "voice_latents" to voiceLatents,
-            )
-            voiceInputs.putAll(flowPromptScalars(env))
-            voiceInputs.putAll(kvTensors)
-
-            val extracted = try {
-                flowSession.run(voiceInputs).use { res ->
-                    extractState(res, "present.", "past_key_values.")
-                }
-            } finally {
-                voiceInputs.values.forEach { it.close() }
+        // Step 1: Voice prompting (warm cache across turns for voice_latents models; skipped for voice_name LUT models)
+        val voiceState: Map<String, TensorState> = if (flowSchema.hasVoiceLatents) {
+            val voiceFrames = if (voicePrompt.isNotEmpty()) voicePrompt.size / voiceDim else 125
+            val actualVoicePrompt = if (voicePrompt.size == voiceFrames * voiceDim) {
+                voicePrompt
+            } else {
+                FloatArray(voiceDim * voiceFrames)
             }
-            warmVoiceKey = voiceKey
-            warmVoiceState = extracted
-            extracted
+            warmVoiceState?.takeIf { warmVoiceKey == voiceKey } ?: run {
+                val emptyText = OnnxTensor.createTensor(env, LongBuffer.allocate(0), longArrayOf(1, 0))
+                val voiceLatents = OnnxTensor.createTensor(
+                    env,
+                    FloatBuffer.wrap(actualVoicePrompt),
+                    longArrayOf(1, voiceDim.toLong(), voiceFrames.toLong()),
+                )
+                val kvTensors = flowSchema.kvEmptyShapes.mapValues { (_, shape) ->
+                    OnnxTensor.createTensor(env, FloatBuffer.allocate(0), shape)
+                }
+
+                val voiceInputs = mutableMapOf<String, OnnxTensor>(
+                    "text_ids" to emptyText,
+                    "voice_latents" to voiceLatents,
+                )
+                voiceInputs.putAll(flowPromptScalars(env))
+                voiceInputs.putAll(kvTensors)
+
+                val extracted = try {
+                    flowSession.run(voiceInputs).use { res ->
+                        extractState(res, "present.", "past_key_values.")
+                    }
+                } finally {
+                    voiceInputs.values.forEach { it.close() }
+                }
+                warmVoiceKey = voiceKey
+                warmVoiceState = extracted
+                extracted
+            }
+        } else {
+            flowSchema.kvEmptyShapes.mapValues { (_, shape) -> TensorState(shape, FloatArray(0)) }
         }
 
         // Step 2: Conditioning text tokens
         val textIdsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(tokenIds), longArrayOf(1, tokenIds.size.toLong()))
-        val emptyVoice = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
-
         val textCacheTensors = voiceState.mapValues { (_, v) ->
             OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
         }
 
         val textInputs = mutableMapOf<String, OnnxTensor>(
             "text_ids" to textIdsTensor,
-            "voice_latents" to emptyVoice,
         )
+        if (flowSchema.hasVoiceLatents) {
+            textInputs["voice_latents"] = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
+        }
+        if (flowSchema.hasVoiceName) {
+            textInputs["voice_name"] = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(voiceIndex)), longArrayOf(1))
+        }
         textInputs.putAll(flowPromptScalars(env))
         textInputs.putAll(textCacheTensors)
 
@@ -437,25 +548,13 @@ class PhononTtsEngine(
             textInputs.values.forEach { it.close() }
         }
 
-        // Step 3: Initialize Mimi Decoder State
+        // Step 3: Initialize Mimi Decoder State dynamically from mimiSession inputInfo
         var mimiOffset = 0L
         val mimiState = mutableMapOf<String, TensorState>()
-        for (i in 0 until 2) {
-            mimiState["past_key_values.$i.key"] = TensorState(longArrayOf(1, 8, 0, 64), FloatArray(0))
-            mimiState["past_key_values.$i.value"] = TensorState(longArrayOf(1, 8, 0, 64), FloatArray(0))
+        for ((name, shape) in mimiSchema.kvEmptyShapes) {
+            mimiState[name] = TensorState(shape, FloatArray(0))
         }
-        val convDims = mapOf(
-            "past_conv.upsample" to longArrayOf(1, 512, 16),
-            "past_conv.init_conv" to longArrayOf(1, 512, 6),
-            "past_conv.up0" to longArrayOf(1, 256, 6),
-            "past_conv.up0.res0.conv1" to longArrayOf(1, 256, 2),
-            "past_conv.up1" to longArrayOf(1, 128, 5),
-            "past_conv.up1.res0.conv1" to longArrayOf(1, 128, 2),
-            "past_conv.up2" to longArrayOf(1, 64, 4),
-            "past_conv.up2.res0.conv1" to longArrayOf(1, 64, 2),
-            "past_conv.final_conv" to longArrayOf(1, 64, 2),
-        )
-        for ((name, shape) in convDims) {
+        for ((name, shape) in mimiSchema.convShapes) {
             val totalFloats = shape.reduce { a, b -> a * b }.toInt()
             mimiState[name] = TensorState(shape, FloatArray(totalFloats))
         }
@@ -470,7 +569,16 @@ class PhononTtsEngine(
         val pcmBaos = ByteArrayOutputStream()
 
         val emptyTextStep = OnnxTensor.createTensor(env, LongBuffer.allocate(0), longArrayOf(1, 0))
-        val emptyVoiceStep = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
+        val emptyVoiceStep = if (flowSchema.hasVoiceLatents) {
+            OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
+        } else {
+            null
+        }
+        val voiceNameStep = if (flowSchema.hasVoiceName) {
+            OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(voiceIndex)), longArrayOf(1))
+        } else {
+            null
+        }
         val numSpeakersStep = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1))
         val durationDeltaStep = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1))
 
@@ -491,12 +599,13 @@ class PhononTtsEngine(
 
                 val flowStepInputs = mutableMapOf<String, OnnxTensor>(
                     "text_ids" to emptyTextStep,
-                    "voice_latents" to emptyVoiceStep,
                     "latent" to latentTensor,
                     "noise" to noiseTensor,
                     "num_speakers" to numSpeakersStep,
                     "duration_delta" to durationDeltaStep,
                 )
+                emptyVoiceStep?.let { flowStepInputs["voice_latents"] = it }
+                voiceNameStep?.let { flowStepInputs["voice_name"] = it }
                 flowStepInputs.putAll(flowStepCache)
 
                 val eosLogit: Float
@@ -550,7 +659,7 @@ class PhononTtsEngine(
                 // EOS detection (Gradium reference: eos_threshold = 4.0f from generation_config.json).
                 // During speech, EOS logits stay below -4.0. At sentence completion, logits spike to +7.0 ~ +10.0.
                 // Stopping promptly upon EOS eliminates residual acoustic hallucinations (unconditioned latents fed into Mimi).
-                val eosThreshold = 2.5f
+                val eosThreshold = config.eosThreshold
                 if (countdown != null) {
                     countdown = countdown!! - 1
                     if (countdown!! <= 0) {
@@ -564,7 +673,8 @@ class PhononTtsEngine(
             }
         } finally {
             emptyTextStep.close()
-            emptyVoiceStep.close()
+            emptyVoiceStep?.close()
+            voiceNameStep?.close()
             numSpeakersStep.close()
             durationDeltaStep.close()
         }
