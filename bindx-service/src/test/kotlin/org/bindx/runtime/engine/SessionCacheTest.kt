@@ -219,4 +219,32 @@ class SessionCacheTest {
         assertTrue(slots.decide(next, photos) is SlotDecision.WarmSuffix)
         assertTrue(slots.decide(next, key(1, 2)) is SlotDecision.FullPrefill)
     }
+
+    @Test
+    fun parseTemplateTurnsSplitsMultiTurnAndMergesSameRole() {
+        val prompt =
+            "System: Be brief.\n\n" +
+                "[Context Memory Anchor: prior summary]\n\n" +
+                "User: Hi\n" +
+                "Assistant: Hello!\n\n" +
+                "Assistant: Anything else?\n\n" +
+                "User: Yes"
+        val turns = SessionCache.parseTemplateTurns(prompt)
+        assertEquals(
+            listOf(
+                SessionTurn(SessionRole.SYSTEM, "Be brief."),
+                SessionTurn(SessionRole.USER, "[Context Memory Anchor: prior summary]\n\nHi"),
+                SessionTurn(SessionRole.ASSISTANT, "Hello!\n\nAnything else?"),
+                SessionTurn(SessionRole.USER, "Yes"),
+            ),
+            turns,
+        )
+    }
+
+    @Test
+    fun parseTemplateTurnsGuardsTurnOneWithoutUserMarker() {
+        val prompt = "Please parse this log:\nAssistant: hello"
+        val turns = SessionCache.parseTemplateTurns(prompt)
+        assertEquals(listOf(SessionTurn(SessionRole.USER, prompt)), turns)
+    }
 }

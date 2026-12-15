@@ -53,6 +53,85 @@ internal object LiteRtTranscript {
         )
     }
 
+    private val flatTurnMarker = Regex("""(?m)^(User|Assistant): """)
+
+    /**
+     * Split a flat Spoke/Playground transcript (`System: ...\n\nUser: ...\nAssistant: ...\n\nUser: ...`)
+     * into structured [history] + [outgoing] turns so LiteRT-LM cold prefills and mid-chat model
+     * switches see alternating `user` / `model` roles rather than a pasted transcript inside one user turn.
+     */
+    fun planFlatPrompt(prompt: String, extraSystem: String?): Plan {
+        val systemParts = ArrayList<String>()
+        var rest = prompt
+        if (rest.startsWith("System: ")) {
+            val lfSep = rest.indexOf("\n\n")
+            val crlfSep = rest.indexOf("\r\n\r\n")
+            val (sep, sepLen) = when {
+                crlfSep >= 0 && (lfSep < 0 || crlfSep < lfSep) -> crlfSep to 4
+                lfSep >= 0 -> lfSep to 2
+                else -> -1 to 0
+            }
+            if (sep >= 0) {
+                val sys = rest.substring("System: ".length, sep).trim()
+                if (sys.isNotEmpty()) systemParts.add(sys)
+                rest = rest.substring(sep + sepLen)
+            }
+        }
+        val extra = extraSystem?.trim().orEmpty()
+        if (extra.isNotEmpty() && systemParts.none { it == extra }) systemParts.add(0, extra)
+
+        val trimmedRest = rest.trim()
+        val turns = ArrayList<Turn>()
+        if (trimmedRest.isNotEmpty()) {
+            val matches = flatTurnMarker.findAll(rest).toList()
+            val firstUserIdx = matches.indexOfFirst { it.groupValues[1] == "User" }
+            if (firstUserIdx < 0) {
+                turns.add(Turn.User(trimmedRest))
+            } else {
+                fun appendUser(raw: String) {
+                    val text = raw.trim()
+                    if (text.isEmpty()) return
+                    val last = turns.lastOrNull()
+                    if (last is Turn.User) {
+                        turns[turns.lastIndex] = Turn.User("${last.text}\n\n$text")
+                    } else {
+                        turns.add(Turn.User(text))
+                    }
+                }
+                fun appendModel(raw: String) {
+                    val text = raw.trim()
+                    if (text.isEmpty()) return
+                    val last = turns.lastOrNull()
+                    if (last is Turn.Model && last.calls.isEmpty()) {
+                        turns[turns.lastIndex] = Turn.Model("${last.text}\n\n$text", emptyList())
+                    } else {
+                        turns.add(Turn.Model(text, emptyList()))
+                    }
+                }
+                val firstUserPos = matches[firstUserIdx].range.first
+                if (firstUserPos > 0) {
+                    appendUser(rest.substring(0, firstUserPos))
+                }
+                for (i in firstUserIdx until matches.size) {
+                    val isUser = matches[i].groupValues[1] == "User"
+                    val start = matches[i].range.last + 1
+                    val end = if (i + 1 < matches.size) matches[i + 1].range.first else rest.length
+                    val slice = rest.substring(start, end)
+                    if (isUser) appendUser(slice) else appendModel(slice)
+                }
+                if (turns.isEmpty()) {
+                    turns.add(Turn.User(trimmedRest))
+                }
+            }
+        }
+        return Plan(
+            system = systemParts.joinToString("\n\n").ifBlank { null },
+            toolSpecs = emptyList(),
+            history = if (turns.size <= 1) emptyList() else turns.dropLast(1),
+            outgoing = turns.lastOrNull() ?: Turn.User(""),
+        )
+    }
+
     /** `{id, name, arguments}` array, the shape Spoke's tool loop already reads. */
     fun callsJson(calls: List<Call>): String {
         if (calls.isEmpty()) return ""

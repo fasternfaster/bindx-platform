@@ -34,6 +34,7 @@ import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.SessionCache
+import org.bindx.runtime.engine.SessionRole
 import org.bindx.runtime.engine.SessionSlotMemory
 import org.bindx.runtime.engine.TensorFoldEngine
 import org.bindx.runtime.engine.TokenListener
@@ -894,11 +895,30 @@ internal class WorkerTextTurn(
         chatMessagesJson: String?,
     ): String {
         if (!chatMessagesJson.isNullOrBlank()) return chatMessagesJson
+        val turns = SessionCache.parseTemplateTurns(prompt)
         val arr = JSONArray()
-        if (!system.isNullOrBlank()) {
-            arr.put(JSONObject().put("role", "system").put("content", system))
+        val parsedSystem = turns.firstOrNull { it.role == SessionRole.SYSTEM }?.text
+        val extraSystem = system?.trim()?.takeIf { it.isNotEmpty() }
+        val combinedSystem = when {
+            extraSystem != null && parsedSystem != null && extraSystem != parsedSystem -> "$extraSystem\n\n$parsedSystem"
+            else -> extraSystem ?: parsedSystem
         }
-        arr.put(JSONObject().put("role", "user").put("content", prompt))
+        if (!combinedSystem.isNullOrBlank()) {
+            arr.put(JSONObject().put("role", "system").put("content", combinedSystem))
+        }
+        var emittedNonSystem = false
+        for (turn in turns) {
+            val role = when (turn.role) {
+                SessionRole.USER -> "user"
+                SessionRole.ASSISTANT -> "assistant"
+                SessionRole.SYSTEM, SessionRole.MEDIA -> continue
+            }
+            arr.put(JSONObject().put("role", role).put("content", turn.text))
+            emittedNonSystem = true
+        }
+        if (!emittedNonSystem && prompt.trim().isNotEmpty()) {
+            arr.put(JSONObject().put("role", "user").put("content", prompt.trim()))
+        }
         return arr.toString()
     }
 

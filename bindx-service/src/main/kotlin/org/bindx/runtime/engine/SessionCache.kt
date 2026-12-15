@@ -75,6 +75,63 @@ object SessionCache {
         return turns
     }
 
+    /**
+     * Split a flat Spoke/Playground transcript into structured template turns for cold prefills
+     * and TensorFold/LiteRT fallback. Unlike [parseSpokePrompt], this merges consecutive same-role
+     * turns and requires at least one `User: ` marker before splitting on `Assistant: `, so Turn-1
+     * prompts that happen to contain `Assistant: ` stay a single user turn.
+     */
+    fun parseTemplateTurns(prompt: String): List<SessionTurn> {
+        val turns = mutableListOf<SessionTurn>()
+        var rest = prompt
+        if (rest.startsWith("System: ")) {
+            val lfSep = rest.indexOf("\n\n")
+            val crlfSep = rest.indexOf("\r\n\r\n")
+            val (sep, sepLen) = when {
+                crlfSep >= 0 && (lfSep < 0 || crlfSep < lfSep) -> crlfSep to 4
+                lfSep >= 0 -> lfSep to 2
+                else -> -1 to 0
+            }
+            if (sep >= 0) {
+                val sys = rest.substring("System: ".length, sep).trim()
+                if (sys.isNotEmpty()) turns += SessionTurn(SessionRole.SYSTEM, sys)
+                rest = rest.substring(sep + sepLen)
+            }
+        }
+        val trimmedRest = rest.trim()
+        if (trimmedRest.isEmpty()) return turns
+        val matches = marker.findAll(rest).toList()
+        val firstUserIdx = matches.indexOfFirst { it.groupValues[1] == "User" }
+        if (firstUserIdx < 0) {
+            turns += SessionTurn(SessionRole.USER, trimmedRest)
+            return turns
+        }
+        fun appendMerged(role: SessionRole, raw: String) {
+            val text = raw.trim()
+            if (text.isEmpty()) return
+            val last = turns.lastOrNull()
+            if (last != null && last.role == role) {
+                turns[turns.lastIndex] = SessionTurn(role, "${last.text}\n\n$text")
+            } else {
+                turns += SessionTurn(role, text)
+            }
+        }
+        val firstUserPos = matches[firstUserIdx].range.first
+        if (firstUserPos > 0) {
+            appendMerged(SessionRole.USER, rest.substring(0, firstUserPos))
+        }
+        for (i in firstUserIdx until matches.size) {
+            val role = if (matches[i].groupValues[1] == "User") SessionRole.USER else SessionRole.ASSISTANT
+            val start = matches[i].range.last + 1
+            val end = if (i + 1 < matches.size) matches[i + 1].range.first else rest.length
+            appendMerged(role, rest.substring(start, end))
+        }
+        if (turns.none { it.role != SessionRole.SYSTEM }) {
+            turns += SessionTurn(SessionRole.USER, trimmedRest)
+        }
+        return turns
+    }
+
     private fun mediaTurns(mediaKey: String): List<SessionTurn> = if (mediaKey.isEmpty()) emptyList() else listOf(SessionTurn(SessionRole.MEDIA, mediaKey))
 
     /**

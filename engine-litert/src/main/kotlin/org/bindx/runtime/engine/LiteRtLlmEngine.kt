@@ -617,8 +617,28 @@ class LiteRtLlmEngine(
         if (audioWav.isNotEmpty()) {
             // Speech-in reads the clips through their own conversation, like images, and keeps no warm session.
             dropSessions()
-            val conversation = openStatelessConversation(engine, config, system, maxTokens = maxTokens)
-            return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback, audioWav, maxTokens = maxTokens)
+            val flatPlan = LiteRtTranscript.planFlatPrompt(prompt, system)
+            val historyMessages = flatPlan.history.map { toLitertMessage(it) }
+            val outgoingText = (flatPlan.outgoing as? LiteRtTranscript.Turn.User)?.text ?: prompt
+            val conversation = openStatelessConversation(
+                engine,
+                config,
+                flatPlan.system,
+                maxTokens = maxTokens,
+                initialMessages = historyMessages,
+            )
+            return runTurn(
+                engine,
+                config,
+                flatPlan.system,
+                conversation,
+                outgoingText,
+                imagesJpeg,
+                callback,
+                audioWav,
+                maxTokens = maxTokens,
+                initialMessages = historyMessages,
+            )
         }
         if (imagesJpeg.isEmpty() && silent) {
             val throwaway = createConversationWithConfig(engine, config, system)
@@ -639,10 +659,29 @@ class LiteRtLlmEngine(
             }
         }
         parkCurrent(allowPark)
-        val conversation = openStatelessConversation(engine, config, system, maxTokens = maxTokens)
+        val flatPlan = LiteRtTranscript.planFlatPrompt(prompt, system)
+        val historyMessages = flatPlan.history.map { toLitertMessage(it) }
+        val outgoingText = (flatPlan.outgoing as? LiteRtTranscript.Turn.User)?.text ?: prompt
+        val conversation = openStatelessConversation(
+            engine,
+            config,
+            flatPlan.system,
+            maxTokens = maxTokens,
+            initialMessages = historyMessages,
+        )
         activeSessionKey = sessionKey
         Log.i(TAG, "TEST_RT_04_6_PREFILL")
-        return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback, maxTokens = maxTokens)
+        return runTurn(
+            engine,
+            config,
+            flatPlan.system,
+            conversation,
+            outgoingText,
+            imagesJpeg,
+            callback,
+            maxTokens = maxTokens,
+            initialMessages = historyMessages,
+        )
     }
 
     private fun runTurn(
@@ -655,6 +694,7 @@ class LiteRtLlmEngine(
         callback: TokenListener,
         audioWav: List<ByteArray> = emptyList(),
         maxTokens: Int = 0,
+        initialMessages: List<Message> = emptyList(),
     ): Boolean = try {
         collectFromConversation(conversation, prompt, imagesJpeg, callback, audioWav, maxTokens = maxTokens)
     } catch (e: Exception) {
@@ -667,7 +707,14 @@ class LiteRtLlmEngine(
         if (isSamplerOrOpenClError) {
             Log.w(TAG, "GPU sampler encountered OpenCL error (${e.message}). Falling back to greedy decoding (topK=1)...")
             try {
-                val greedyConv = createConversationWithConfig(engine, config, system, topKOverride = 1, maxTokens = maxTokens)
+                val greedyConv = createConversationWithConfig(
+                    engine,
+                    config,
+                    system,
+                    topKOverride = 1,
+                    maxTokens = maxTokens,
+                    initialMessages = initialMessages,
+                )
                 try {
                     activeConversation?.close()
                 } catch (closeEx: Exception) {
@@ -1082,8 +1129,15 @@ class LiteRtLlmEngine(
         config: EngineConfig,
         system: String?,
         maxTokens: Int = 0,
+        initialMessages: List<Message> = emptyList(),
     ): Conversation {
-        val fresh = createConversationWithConfig(engine, config, system, maxTokens = maxTokens)
+        val fresh = createConversationWithConfig(
+            engine,
+            config,
+            system,
+            maxTokens = maxTokens,
+            initialMessages = initialMessages,
+        )
         val previous = activeConversation
         activeConversation = fresh
         if (previous != null && previous !== fresh) {
@@ -1151,10 +1205,16 @@ class LiteRtLlmEngine(
                 engine.createConversation(conversationConfig(withThinking = false, withSampler = true))
             } catch (fallback: Throwable) {
                 if (structured) {
-                    throw InferenceException("LiteRT refused a tool conversation: ${fallback.message}", fallback)
+                    if (tools.isEmpty() && initialMessages.isNotEmpty()) {
+                        Log.w(TAG, "createConversation with SamplerConfig failed (${fallback.message}). Retrying without sampler.")
+                        engine.createConversation(conversationConfig(withThinking = false, withSampler = false))
+                    } else {
+                        throw InferenceException("LiteRT refused a tool conversation: ${fallback.message}", fallback)
+                    }
+                } else {
+                    Log.w(TAG, "createConversation with SamplerConfig failed (${fallback.message}). Using default conversation.", fallback)
+                    engine.createConversation()
                 }
-                Log.w(TAG, "createConversation with SamplerConfig failed (${fallback.message}). Using default conversation.", fallback)
-                engine.createConversation()
             }
         }
     }

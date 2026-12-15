@@ -294,43 +294,29 @@ static void inject_tts_system_line(std::string& source, const std::string& line)
 }
 
 static void fill_chat_messages(const std::string& source, std::vector<common_chat_msg>& msgs) {
-    if (source.rfind("System: ", 0) == 0) {
-        size_t sep = source.find("\n\n");
-        if (sep != std::string::npos) {
-            common_chat_msg sys;
-            sys.role = "system";
-            sys.content = source.substr(8, sep - 8);
-            common_chat_msg user;
-            user.role = "user";
-            user.content = source.substr(sep + 2);
-            msgs.push_back(std::move(sys));
-            msgs.push_back(std::move(user));
-            return;
-        }
+    const std::vector<bindx::ChatTurn> turns = bindx::parse_spoke_chat_turns(source);
+    for (const auto& turn : turns) {
+        common_chat_msg msg;
+        msg.role = turn.role;
+        msg.content = turn.content;
+        msgs.push_back(std::move(msg));
     }
-    common_chat_msg user;
-    user.role = "user";
-    user.content = source;
-    msgs.push_back(std::move(user));
 }
 
-static bool legacy_apply_template(const std::string& source, std::string& out) {
+static bool legacy_apply_template(const std::string& source, const std::string& media_lead, std::string& out) {
     const char* chat_tmpl = resolve_chat_template(g_active.model, g_active.vocab);
     if (chat_tmpl == nullptr) return false;
+    std::vector<bindx::ChatTurn> turns = bindx::parse_spoke_chat_turns(source);
+    if (!media_lead.empty() && !turns.empty()) {
+        auto& last = turns.back();
+        last.content = last.content.empty() ? media_lead : (media_lead + last.content);
+    }
     std::vector<llama_chat_message> msgs;
-    std::string sys_content;
-    std::string user_content;
-    if (source.rfind("System: ", 0) == 0) {
-        size_t sep = source.find("\n\n");
-        if (sep != std::string::npos) {
-            sys_content = source.substr(8, sep - 8);
-            user_content = source.substr(sep + 2);
-            msgs.push_back({"system", sys_content.c_str()});
-            msgs.push_back({"user", user_content.c_str()});
-        } else {
-            msgs.push_back({"user", source.c_str()});
-        }
-    } else {
+    msgs.reserve(turns.size());
+    for (const auto& turn : turns) {
+        msgs.push_back({turn.role.c_str(), turn.content.c_str()});
+    }
+    if (msgs.empty()) {
         msgs.push_back({"user", source.c_str()});
     }
     std::vector<char> tmpl_buf(source.length() * 4 + 256);
@@ -405,10 +391,6 @@ static FormattedPrompt format_with_template(
             if (structured) {
                 inputs.messages = common_chat_msgs_parse_oaicompat(common_json::parse(messages_json));
                 prepend_system_line(inputs.messages, system_line);
-                if (!media_lead.empty() && !inputs.messages.empty()) {
-                    auto& last = inputs.messages.back();
-                    last.content = last.content.empty() ? media_lead : (media_lead + last.content);
-                }
                 if (want_tools) {
                     inputs.tools = common_chat_tools_parse_oaicompat(common_json::parse(tools_json));
                     inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
@@ -416,6 +398,10 @@ static FormattedPrompt format_with_template(
                 }
             } else {
                 fill_chat_messages(source, inputs.messages);
+            }
+            if (!media_lead.empty() && !inputs.messages.empty()) {
+                auto& last = inputs.messages.back();
+                last.content = last.content.empty() ? media_lead : (media_lead + last.content);
             }
             inputs.use_jinja = true;
             inputs.add_generation_prompt = true;
@@ -450,7 +436,7 @@ static FormattedPrompt format_with_template(
             out.text.clear();
         }
     }
-    if (!legacy_apply_template(source, out.text)) {
+    if (!legacy_apply_template(source, media_lead, out.text)) {
         out.text.clear();
     }
     return out;

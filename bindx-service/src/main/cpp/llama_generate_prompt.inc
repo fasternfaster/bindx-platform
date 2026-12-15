@@ -46,6 +46,9 @@
     const bool has_images = jframes != nullptr && env->GetArrayLength(jframes) > 0;
     const bool is_video = has_images && jframes_are_video == JNI_TRUE;
     const bool has_audio = jaudio_clips != nullptr && env->GetArrayLength(jaudio_clips) > 0;
+    // A tool continuation or audio turn re-prefills the whole prompt. A warm suffix wraps another user turn (with optional new images).
+    const bool warm = jwarm_suffix == JNI_TRUE && !tools_requested && !has_audio;
+    const bool should_apply = !warm && (japply_chat_template == JNI_TRUE);
     if (has_images || has_audio) {
         if (!ensure_media_locked(has_audio)) return JNI_FALSE;
         std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
@@ -74,16 +77,23 @@
             lead += marker;
             if (label) lead += "\n";
         }
-        media_lead = lead;
         if (count_marker(source, marker) == 0) {
-            // A leading "System: ...\n\n" block (EnginePrompt.join) must stay first, or fill_chat_messages
-            // no longer sees it and the system prompt is read as user text after the media.
-            size_t insert_at = 0;
-            if (source.rfind("System: ", 0) == 0) {
-                const size_t sep = source.find("\n\n");
-                if (sep != std::string::npos) insert_at = sep + 2;
+            if (should_apply) {
+                // Attach media markers to the last (current) turn in format_with_template / legacy_apply_template
+                // rather than prepending before historical User:/Assistant: turns.
+                media_lead = lead;
+            } else {
+                // A leading "System: ...\n\n" block (EnginePrompt.join) must stay first, or fill_chat_messages
+                // no longer sees it and the system prompt is read as user text after the media.
+                size_t insert_at = 0;
+                if (source.rfind("System: ", 0) == 0) {
+                    const size_t sep = source.find("\n\n");
+                    if (sep != std::string::npos) insert_at = sep + 2;
+                }
+                source.insert(insert_at, lead);
             }
-            source.insert(insert_at, lead);
+        } else {
+            media_lead.clear();
         }
         if (has_audio) {
             __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_GEMMA_SPEECH_IN_LLAMA clips=%zu images=%zu",
@@ -93,8 +103,6 @@
 
     if (source.empty()) return JNI_TRUE;
 
-    // A tool continuation or audio turn re-prefills the whole prompt. A warm suffix wraps another user turn (with optional new images).
-    const bool warm = jwarm_suffix == JNI_TRUE && !tools_requested && !has_audio;
     // Set only for a plain-text turn whose draft-mtp speculator is resident. Media stays on llama_decode.
     bool mtp_active = false;
     llama_token mtp_id_last = LLAMA_TOKEN_NULL;
@@ -128,7 +136,6 @@
     std::string formatted_prompt;
     std::unique_ptr<common_chat_session> thought_session;
     bool template_closed_thinking = false;
-    bool should_apply = !warm && (japply_chat_template == JNI_TRUE);
     if (warm) {
         if (!incoming_known) {
             __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_MISS thought span unknown");

@@ -57,4 +57,37 @@ class LiteRtTranscriptTest {
         assertEquals("2+2", JSONObject(call.getString("arguments")).getString("expression"))
         assertEquals("", LiteRtTranscript.callsJson(emptyList()))
     }
+
+    @Test
+    fun planFlatPromptSplitsMultiTurnHistoryAndMergesSameRole() {
+        val prompt =
+            "System: Be brief.\n\n" +
+                "[Context Memory Anchor: summary]\n\n" +
+                "User: Hi\n" +
+                "Assistant: Hello!\n\n" +
+                "Assistant: How can I help?\n\n" +
+                "User: Follow up"
+        val plan = LiteRtTranscript.planFlatPrompt(prompt, extraSystem = "Be brief.")
+        assertEquals("Be brief.", plan.system)
+        assertTrue(plan.toolSpecs.isEmpty())
+        assertEquals(2, plan.history.size)
+        assertEquals(
+            LiteRtTranscript.Turn.User("[Context Memory Anchor: summary]\n\nHi"),
+            plan.history[0],
+        )
+        assertEquals(
+            LiteRtTranscript.Turn.Model("Hello!\n\nHow can I help?", emptyList()),
+            plan.history[1],
+        )
+        assertEquals(LiteRtTranscript.Turn.User("Follow up"), plan.outgoing)
+    }
+
+    @Test
+    fun planFlatPromptGuardsTurnOneWithoutUserMarker() {
+        val prompt = "Please parse this log:\nAssistant: hello"
+        val plan = LiteRtTranscript.planFlatPrompt(prompt, extraSystem = "Sys")
+        assertEquals("Sys", plan.system)
+        assertTrue(plan.history.isEmpty())
+        assertEquals(LiteRtTranscript.Turn.User(prompt), plan.outgoing)
+    }
 }

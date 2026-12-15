@@ -32,6 +32,7 @@
 #include "pipe_signal.h"
 #include "warm_frame.h"
 #include "thought_skip.h"
+#include "chat_turns.h"
 #include "speculative.h"
 
 #ifndef HWCAP_ASIMDDP
