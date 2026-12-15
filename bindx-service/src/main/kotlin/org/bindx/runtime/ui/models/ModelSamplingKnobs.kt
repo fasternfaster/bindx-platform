@@ -51,6 +51,7 @@ internal fun ModelCoreGenerationKnobs(
     maxTokensCeiling: Int = ModelTuningPrefs.MAX_TOKENS_MAX,
     usesThinkingLevel: Boolean = false,
     supportsXHigh: Boolean = false,
+    supportedTiers: List<ThinkingTier> = emptyList(),
 ) {
     val maxEntry = rememberExactEntry()
     val rawThoughtBudget = ThinkingBudget.effective(thinkingTier, contextTokens, 0, thinkingCustom)
@@ -140,6 +141,7 @@ internal fun ModelCoreGenerationKnobs(
             modifier = thinkingModifier,
             usesThinkingLevel = usesThinkingLevel,
             supportsXHigh = supportsXHigh,
+            supportedTiers = supportedTiers,
         )
     }
 }
@@ -371,17 +373,19 @@ private fun ThinkingTierRow(
     modifier: Modifier = Modifier,
     usesThinkingLevel: Boolean = false,
     supportsXHigh: Boolean = false,
+    supportedTiers: List<ThinkingTier> = emptyList(),
 ) {
     val entry = rememberExactEntry()
     val customDraft = if (customTokens < 0) "-1" else customTokens.coerceAtLeast(0).toString()
-    val valueText = if (usesThinkingLevel) {
+    val usesDiscreteLevels = usesThinkingLevel || supportedTiers.isNotEmpty()
+    val valueText = if (usesDiscreteLevels) {
         when (tier) {
             ThinkingTier.OFF -> "Off"
             ThinkingTier.LOW -> "Low"
             ThinkingTier.MEDIUM -> "Med"
             ThinkingTier.HIGH -> "High"
-            ThinkingTier.XHIGH -> if (supportsXHigh) "XHigh" else "High"
-            ThinkingTier.CUSTOM -> if (customTokens < 0) (if (supportsXHigh) "XHigh" else "High") else "%,d".format(customTokens)
+            ThinkingTier.XHIGH -> if (supportsXHigh || ThinkingTier.XHIGH in supportedTiers) "XHigh" else "High"
+            ThinkingTier.CUSTOM -> if (customTokens < 0) (if (supportsXHigh || ThinkingTier.XHIGH in supportedTiers) "XHigh" else "High") else "%,d".format(customTokens)
         }
     } else {
         when {
@@ -395,15 +399,24 @@ private fun ThinkingTierRow(
         val parsed = raw?.let { ThinkingBudget.parseThinkingCustom(it, contextTokens) } ?: return
         onCustomTokensChange(parsed)
     }
-    val chipChoices = if (usesThinkingLevel && supportsXHigh) {
-        listOf(
+    val chipChoices = when {
+        supportedTiers.isNotEmpty() -> supportedTiers.map { t ->
+            t to when (t) {
+                ThinkingTier.OFF -> "Off"
+                ThinkingTier.LOW -> "Low"
+                ThinkingTier.MEDIUM -> "Med"
+                ThinkingTier.HIGH -> "High"
+                ThinkingTier.XHIGH -> "XHigh"
+                ThinkingTier.CUSTOM -> "Custom"
+            }
+        }
+        usesThinkingLevel && supportsXHigh -> listOf(
             ThinkingTier.LOW to "Low",
             ThinkingTier.MEDIUM to "Med",
             ThinkingTier.HIGH to "High",
             ThinkingTier.XHIGH to "XHigh",
         )
-    } else {
-        listOf(
+        else -> listOf(
             ThinkingTier.OFF to "Off",
             ThinkingTier.LOW to "Low",
             ThinkingTier.MEDIUM to "Med",
@@ -414,17 +427,22 @@ private fun ThinkingTierRow(
         TuningKnobLabel(
             title = "Thinking",
             valueText = valueText,
-            help = if (usesThinkingLevel) {
-                if (supportsXHigh) {
-                    "Discrete reasoning depth sent to the model (Low, Med, High, XHigh)."
-                } else {
-                    "Discrete reasoning depth sent to the model (Off, Low, Med, High)."
+            help = when {
+                supportedTiers.isNotEmpty() -> {
+                    val labels = chipChoices.joinToString(", ") { it.second }
+                    "Supported reasoning effort levels reported by the model endpoint ($labels)."
                 }
-            } else {
-                "A share of the context window, with a hard cap. Type -1 for unlimited. Unlimited uses the whole context and is not capped like High."
+                usesThinkingLevel -> {
+                    if (supportsXHigh) {
+                        "Discrete reasoning depth sent to the model (Low, Med, High, XHigh)."
+                    } else {
+                        "Discrete reasoning depth sent to the model (Off, Low, Med, High)."
+                    }
+                }
+                else -> "A share of the context window, with a hard cap. Type -1 for unlimited. Unlimited uses the whole context and is not capped like High."
             },
-            technicalAlias = if (usesThinkingLevel) "thinkingLevel" else "max_thought_tokens",
-            onValueClick = if (usesThinkingLevel) {
+            technicalAlias = if (usesThinkingLevel) "thinkingLevel" else if (supportedTiers.isNotEmpty()) "reasoning_effort" else "max_thought_tokens",
+            onValueClick = if (usesDiscreteLevels) {
                 null
             } else {
                 {

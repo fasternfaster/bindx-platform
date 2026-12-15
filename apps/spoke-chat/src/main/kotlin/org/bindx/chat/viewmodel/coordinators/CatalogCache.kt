@@ -93,6 +93,9 @@ object CatalogCache {
                     put("hubThinkingLockedOff", m.hubThinkingLockedOff)
                     put("loadedContextWindow", m.loadedContextWindow)
                     put("growContext", m.growContext)
+                    if (m.supportedReasoningEfforts.isNotEmpty()) {
+                        put("supportedReasoningEfforts", JSONArray(m.supportedReasoningEfforts))
+                    }
                 },
             )
         }
@@ -158,6 +161,9 @@ object CatalogCache {
                     hubThinkingLockedOff = obj.optBoolean("hubThinkingLockedOff", false),
                     loadedContextWindow = 0,
                     growContext = obj.optBoolean("growContext", false),
+                    supportedReasoningEfforts = obj.optJSONArray("supportedReasoningEfforts")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+                    } ?: emptyList(),
                 ),
             )
         }

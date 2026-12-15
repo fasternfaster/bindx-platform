@@ -44,4 +44,6 @@ data class ModelOption(
     val loadedContextWindow: Int = 0,
     /** Whether Grow-To-Ceiling context scaling is active for this model. */
     val growContext: Boolean = false,
+    /** Server-declared supported reasoning effort levels (e.g. `low`, `high`, `xhigh`), empty when unconstrained. */
+    val supportedReasoningEfforts: List<String> = emptyList(),
 )

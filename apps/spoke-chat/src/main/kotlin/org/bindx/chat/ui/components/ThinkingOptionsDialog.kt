@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.ui.statuschrome.ParkingModality
 
-private data class ThinkingTierOption(
+internal data class ThinkingTierOption(
     val id: String?, // null = Hub Default
     val label: String,
     val description: String,
@@ -45,8 +45,23 @@ private data class ThinkingTierOption(
 private fun geminiMajorVersion(modelId: String): Int =
     Regex("""gemini-(\d+)""").find(modelId.lowercase())?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
-private fun thinkingOptionsForModel(supportsXHigh: Boolean): List<ThinkingTierOption> = buildList {
+internal fun thinkingOptionsForModel(
+    supportsXHigh: Boolean,
+    supportedReasoningEfforts: List<String> = emptyList(),
+): List<ThinkingTierOption> = buildList {
     add(ThinkingTierOption(null, "Default (Hub)", "Inherits the setting configured in Hub model tuning"))
+    if (supportedReasoningEfforts.isNotEmpty()) {
+        for (tier in supportedReasoningEfforts) {
+            when (tier) {
+                "off" -> add(ThinkingTierOption("off", "Off", "Direct responses without internal reasoning tokens"))
+                "low" -> add(ThinkingTierOption("low", "Low", "Concise reasoning for straightforward tasks"))
+                "med" -> add(ThinkingTierOption("med", "Medium", "Balanced reasoning for general problem solving"))
+                "high" -> add(ThinkingTierOption("high", "High", "Deep, extensive reasoning for complex problems"))
+                "xhigh" -> add(ThinkingTierOption("xhigh", "XHigh", "Maximum reasoning depth"))
+            }
+        }
+        return@buildList
+    }
     if (!supportsXHigh) {
         add(ThinkingTierOption("off", "Off", "Direct responses without internal reasoning tokens"))
     }
@@ -63,21 +78,31 @@ fun ThinkingOptionsDialog(
     context: Context,
     modelId: String,
     modelDisplayName: String,
+    supportedReasoningEfforts: List<String> = emptyList(),
     onDismiss: () -> Unit,
 ) {
     val geminiMajor = remember(modelId) { geminiMajorVersion(modelId) }
     val usesThinkingLevel = geminiMajor >= 3
     val supportsXHigh = geminiMajor >= 4
-    val options = remember(supportsXHigh) { thinkingOptionsForModel(supportsXHigh) }
+    val options = remember(supportsXHigh, supportedReasoningEfforts) {
+        thinkingOptionsForModel(supportsXHigh, supportedReasoningEfforts)
+    }
 
     val prefs = remember(context) {
         context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
     }
     val prefKey = "thought_tier_$modelId"
-    val savedTier = remember(modelId) {
-        prefs.getString(prefKey, null)
+    val savedTier = remember(modelId, supportedReasoningEfforts) {
+        val raw = prefs.getString(prefKey, null)
+        if (supportedReasoningEfforts.isNotEmpty() && raw != null && raw !in supportedReasoningEfforts) {
+            val fallback = supportedReasoningEfforts.first()
+            prefs.edit().putString(prefKey, fallback).apply()
+            fallback
+        } else {
+            raw
+        }
     }
-    var selectedTier by remember(modelId) {
+    var selectedTier by remember(modelId, savedTier) {
         mutableStateOf(savedTier)
     }
 

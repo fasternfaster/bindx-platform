@@ -1119,10 +1119,12 @@ fun ChatScreen(
 
                 val textTarget = textOptionsModel
                 if (textTarget != null) {
+                    val liveTarget = viewModel.availableModels.find { it.id == textTarget.id } ?: textTarget
                     org.bindx.chat.ui.components.ThinkingOptionsDialog(
                         context = context,
-                        modelId = textTarget.id,
-                        modelDisplayName = textTarget.name,
+                        modelId = liveTarget.id,
+                        modelDisplayName = liveTarget.name,
+                        supportedReasoningEfforts = liveTarget.supportedReasoningEfforts,
                         onDismiss = { textOptionsModel = null },
                     )
                 }

@@ -1131,4 +1131,121 @@ class CloudStreamerProtocolTest {
         assertTrue(g25Med.getBoolean("includeThoughts"))
         org.junit.Assert.assertFalse(g25Med.has("thinkingLevel"))
     }
+
+    @Test
+    fun openAiChatAndResponsesMapXhighReasoningEffort() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val streamer = CloudStreamer(OkHttpClient(), vault)
+
+        val chatPayload = streamer.buildPayload(
+            protocol = ApiProtocol.OPENAI_CHAT,
+            modelId = "gpt-oss-120b",
+            prompt = "Solve",
+            systemPrompt = null,
+            maxTokens = 4096,
+            temperature = 0.7,
+            topP = 0.9,
+            topK = null,
+            thoughtTier = "xhigh",
+            maxThoughtTokens = null,
+        )
+        assertEquals("xhigh", chatPayload.getString("reasoning_effort"))
+
+        val responsesPayload = streamer.buildPayload(
+            protocol = ApiProtocol.OPENAI_RESPONSES,
+            modelId = "gpt-oss-120b",
+            prompt = "Solve",
+            systemPrompt = null,
+            maxTokens = 4096,
+            temperature = 0.7,
+            topP = 0.9,
+            topK = null,
+            thoughtTier = "xhigh",
+            maxThoughtTokens = null,
+        )
+        assertEquals("xhigh", responsesPayload.getJSONObject("reasoning").getString("effort"))
+    }
+
+    @Test
+    fun streamInferenceRetriesWithFirstSupportedLevelOnReasoningEffort400() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        val capturedEfforts = mutableListOf<String>()
+        var attempt = 0
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val buf = okio.Buffer()
+                req.body?.writeTo(buf)
+                val bodyJson = org.json.JSONObject(buf.readUtf8())
+                capturedEfforts += bodyJson.optString("reasoning_effort")
+                attempt++
+                if (attempt == 1) {
+                    okhttp3.Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(400)
+                        .message("Bad Request")
+                        .body(
+                            """{"error":{"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: low, high, xhigh"}}"""
+                                .toResponseBody("application/json".toMediaType()),
+                        )
+                        .build()
+                } else {
+                    val sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                    okhttp3.Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(sse.toResponseBody("text/event-stream".toMediaType()))
+                        .build()
+                }
+            }
+            .build()
+
+        val streamer = CloudStreamer(client, vault)
+        val pipe = TokenPipeHelper.createPipe()
+        val done = java.util.concurrent.CountDownLatch(1)
+        var reportedSupported: List<String>? = null
+        var errorMsg: String? = null
+
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                done.countDown()
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                errorMsg = errorMessage
+                done.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
+        }
+
+        streamer.streamInference(
+            prompt = "Hello",
+            callback = callback,
+            writePipe = pipe[1],
+            protocol = ApiProtocol.OPENAI_CHAT,
+            baseUrl = "http://127.0.0.1:8080",
+            modelId = "gpt-oss",
+            thoughtTier = "med",
+            maxThoughtTokens = 4096,
+            onUnsupportedReasoningEffort = { reportedSupported = it },
+        )
+
+        assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        pipe[0].close()
+        assertEquals(null, errorMsg)
+        assertEquals(listOf("low", "high", "xhigh"), reportedSupported)
+        assertEquals(listOf("medium", "low"), capturedEfforts)
+    }
 }

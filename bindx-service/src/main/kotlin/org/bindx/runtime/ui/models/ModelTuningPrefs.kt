@@ -470,6 +470,23 @@ object ModelTuningPrefs {
         return ThinkingChoice(ThinkingTier.MEDIUM, 0)
     }
 
+    /**
+     * When a Web API model declares a constrained list of supported reasoning efforts (e.g. `low`, `high`, `xhigh`)
+     * and the currently saved or default Hub tier is not in that list, updates the saved tier to the first
+     * supported effort (e.g. `low`). Returns true if the stored preference was updated.
+     */
+    fun reconcileSupportedReasoningEfforts(
+        prefs: SharedPreferences,
+        modelId: String,
+        supportedEfforts: List<String>,
+    ): Boolean {
+        if (supportedEfforts.isEmpty()) return false
+        val current = loadThinkingChoice(prefs, modelId).tier.stored()
+        if (current in supportedEfforts) return false
+        prefs.edit().putString(thoughtTierKey(modelId), supportedEfforts.first()).apply()
+        return true
+    }
+
     private fun choiceFromRequest(request: Int): ThinkingChoice = when {
         request == MAX_THOUGHT_TOKENS_OFF -> ThinkingChoice(ThinkingTier.OFF, 0)
         request == MAX_THOUGHT_TOKENS_UNLIMITED -> ThinkingChoice(ThinkingTier.CUSTOM, MAX_THOUGHT_TOKENS_UNLIMITED)

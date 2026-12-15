@@ -18,7 +18,9 @@ import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
+import org.bindx.runtime.common.ReasoningEffortSupport
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.json.JSONArray
 
 sealed class CloudFetchResult {
@@ -43,8 +45,22 @@ open class CloudGatewayBridge(
         private const val BIND_TIMEOUT_MS = 3_000L
 
         private val cloudMaxOutputTokens = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        private val cloudSupportedReasoningEfforts = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
         fun maxOutputTokensFor(modelId: String): Int = cloudMaxOutputTokens[modelId] ?: 0
+
+        fun supportedReasoningEffortsFor(modelId: String): List<String> =
+            cloudSupportedReasoningEfforts[modelId].orEmpty()
+
+        fun recordSupportedReasoningEfforts(modelId: String, levels: List<String>) {
+            val normalized = levels.mapNotNull { ReasoningEffortSupport.normalizeTier(it) }.distinct()
+            if (normalized.isEmpty()) return
+            cloudSupportedReasoningEfforts[modelId] = normalized
+            val providerId = org.bindx.runtime.common.WebApiModelIds.providerModelId(modelId)
+            if (providerId != modelId) {
+                cloudSupportedReasoningEfforts[providerId] = normalized
+            }
+        }
     }
 
     @Volatile var onGatewayDied: (() -> Unit)? = null
@@ -78,6 +94,7 @@ open class CloudGatewayBridge(
             runCatching { context.unbindService(conn) }
         }
         cloudMaxOutputTokens.clear()
+        cloudSupportedReasoningEfforts.clear()
     }
 
     suspend fun getService(): IBindXService? = bindMutex.withLock {
@@ -271,6 +288,16 @@ open class CloudGatewayBridge(
                 if (maxOutputTokens > 0) {
                     cloudMaxOutputTokens[fileUri] = maxOutputTokens
                     cloudMaxOutputTokens[id] = maxOutputTokens
+                }
+                val supportedEfforts = ReasoningEffortSupport.parseCsv(obj.optString("supportedReasoningEfforts", ""))
+                if (supportedEfforts.isNotEmpty()) {
+                    cloudSupportedReasoningEfforts[fileUri] = supportedEfforts
+                    cloudSupportedReasoningEfforts[id] = supportedEfforts
+                    ModelTuningPrefs.reconcileSupportedReasoningEfforts(
+                        context.getSharedPreferences(ModelTuningPrefs.PREFS_NAME, Context.MODE_PRIVATE),
+                        fileUri,
+                        supportedEfforts,
+                    )
                 }
 
                 val chatTemplate = obj.optString("chatTemplate", "")

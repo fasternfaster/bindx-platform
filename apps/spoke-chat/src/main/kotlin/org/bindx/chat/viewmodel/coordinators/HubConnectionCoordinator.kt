@@ -268,6 +268,7 @@ class HubConnectionCoordinator(
                         hubThinkingLockedOff = m.hubThinkingLockedOff,
                         loadedContextWindow = m.loadedContextWindow,
                         growContext = m.growContext,
+                        supportedReasoningEfforts = m.supportedReasoningEfforts,
                     ),
                 )
             }

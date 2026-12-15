@@ -339,6 +339,10 @@ class BindXService : Service() {
                         if (canCallTools != null) put("canCallTools", canCallTools)
                         val canThink = org.bindx.runtime.storage.localModelCanThink(this@BindXService, m)
                         if (canThink != null) put("canThink", canThink)
+                        val supportedEfforts = org.bindx.runtime.cloud.CloudGatewayBridge.supportedReasoningEffortsFor(m.modelId)
+                        if (supportedEfforts.isNotEmpty()) {
+                            put("supportedReasoningEfforts", JSONArray(supportedEfforts))
+                        }
                         val hubThinkingEnabled = canThink != false &&
                             org.bindx.runtime.ui.models.ModelTuningPrefs.loadThinkingChoice(tuningPrefs, m.modelId).tier !=
                             org.bindx.runtime.ui.models.ThinkingTier.OFF

@@ -319,7 +319,15 @@ internal class InferenceStream(
             null
         } else {
             chosenModel?.id?.let { id ->
-                spokeChatPrefs.getString("thought_tier_$id", null)
+                val rawTier = spokeChatPrefs.getString("thought_tier_$id", null)
+                val supported = chosenModel.supportedReasoningEfforts
+                if (supported.isNotEmpty() && rawTier != null && rawTier !in supported) {
+                    val fallback = supported.first()
+                    spokeChatPrefs.edit().putString("thought_tier_$id", fallback).apply()
+                    fallback
+                } else {
+                    rawTier
+                }
             }
         }
         turnThinkingExpected = chosenModel != null &&
@@ -995,6 +1003,14 @@ internal class InferenceStream(
                 gotError = true
                 lastErrorCode = event.code
                 lastErrorMessage = event.message
+                if (event.code == 400 && chosenModel != null) {
+                    val supported = org.bindx.runtime.common.ReasoningEffortSupport
+                        .parseSupportedLevelsFromError(event.message)
+                    if (!supported.isNullOrEmpty()) {
+                        val spokeChatPrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+                        spokeChatPrefs.edit().putString("thought_tier_${chosenModel.id}", supported.first()).apply()
+                    }
+                }
                 if (event.code == BindXError.ERROR_CANCELLED) {
                     // User stop. Keep the partial answer and the thinking text.
                     aiNode.isError = false

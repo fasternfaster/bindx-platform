@@ -510,6 +510,14 @@ internal class TextInferencePath(
                                 }
 
                                 is TokenFrame.Error -> {
+                                    if (frame.errorCode == 400) {
+                                        val supported = org.bindx.runtime.common.ReasoningEffortSupport
+                                            .parseSupportedLevelsFromError(frame.errorMessage)
+                                        if (!supported.isNullOrEmpty()) {
+                                            org.bindx.runtime.cloud.CloudGatewayBridge.recordSupportedReasoningEfforts(modelId, supported)
+                                            ModelTuningPrefs.reconcileSupportedReasoningEfforts(prefs, modelId, supported)
+                                        }
+                                    }
                                     callback.onError(frame.errorCode, frame.errorMessage)
                                     return@withContext
                                 }
@@ -600,6 +608,11 @@ internal class TextInferencePath(
             )
 
             // Hub Room audit logging parity (SEC-04.9, SEC-04.10)
+            if (org.bindx.runtime.cloud.CloudGatewayBridge.supportedReasoningEffortsFor(modelId).isEmpty()) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    runCatching { bridge.fetchCloudModels() }
+                }
+            }
             if (request.writesInspectorRow()) {
                 try {
                     val finalPrompt = org.bindx.runtime.privacy.AuditRetention.promptWithAttachments(request.prompt, attachmentUris)

@@ -356,13 +356,27 @@ fun ModelTuningSheet(
     } else {
         defaultTemperature
     }
+    val supportedEfforts = remember(model.modelId, isCloud) {
+        if (isCloud) org.bindx.runtime.cloud.CloudGatewayBridge.supportedReasoningEffortsFor(model.modelId) else emptyList()
+    }
+    val supportedTiers = remember(supportedEfforts) {
+        supportedEfforts.mapNotNull { ThinkingTier.fromStored(it) }
+    }
+    if (supportedEfforts.isNotEmpty()) {
+        ModelTuningPrefs.reconcileSupportedReasoningEfforts(prefs, model.modelId, supportedEfforts)
+    }
     val savedThinking = ModelTuningPrefs.loadThinkingChoice(prefs, model.modelId)
+    val initialThinkingTier = if (supportedTiers.isNotEmpty() && savedThinking.tier !in supportedTiers) {
+        supportedTiers.first()
+    } else {
+        savedThinking.tier
+    }
 
     var maxTokens by remember { mutableFloatStateOf(savedMaxTokens.toFloat()) }
     var topK by remember { mutableFloatStateOf(savedTopK.toFloat()) }
     var topP by remember { mutableFloatStateOf(savedTopP) }
     var temperature by remember { mutableFloatStateOf(savedTemp) }
-    var thinkingTier by remember { mutableStateOf(savedThinking.tier) }
+    var thinkingTier by remember { mutableStateOf(initialThinkingTier) }
     var thinkingCustom by remember { mutableIntStateOf(savedThinking.customTokens) }
     var maxTokensImportant by remember {
         mutableStateOf(prefs.getBoolean(ModelTuningPrefs.maxTokensImportantKey(model.modelId), false))
@@ -831,6 +845,7 @@ fun ModelTuningSheet(
                                         maxTokensCeiling = maxTokensCeiling,
                                         usesThinkingLevel = usesThinkingLevel,
                                         supportsXHigh = supportsXHigh,
+                                        supportedTiers = supportedTiers,
                                         thinkingImportant = maxThoughtTokensImportant,
                                         onThinkingImportantChange = { maxThoughtTokensImportant = it },
                                     )

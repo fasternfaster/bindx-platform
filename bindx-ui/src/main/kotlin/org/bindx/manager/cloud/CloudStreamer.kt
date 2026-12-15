@@ -19,6 +19,7 @@ import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
+import org.bindx.runtime.common.ReasoningEffortSupport
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -122,6 +123,7 @@ class CloudStreamer(
         onCallFinished: () -> Unit = {},
         onTimeoutOrFailure: (() -> Unit)? = null,
         transcribe: Boolean = false,
+        onUnsupportedReasoningEffort: ((List<String>) -> Unit)? = null,
     ) {
         val writer = TokenPipeHelper.openWriter(writePipe)
         val startTime = System.currentTimeMillis()
@@ -183,53 +185,59 @@ class CloudStreamer(
 
         val isTts = modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)
         val fullUrl = buildInferenceUrl(baseUrl, protocol, modelId, apiKey, modality)
-        val payload = buildPayload(
-            protocol = protocol,
-            modelId = modelId,
-            prompt = prompt,
-            systemPrompt = systemPrompt,
-            maxTokens = maxTokens,
-            temperature = temperature,
-            topP = topP,
-            topK = topK,
-            images = images,
-            audios = audios,
-            modality = modality,
-            thoughtTier = thoughtTier,
-            maxThoughtTokens = maxThoughtTokens,
-            messagesJson = messagesJson,
-            toolsJson = toolsJson,
-            returnPromptProgress = returnPromptProgress,
-        )
+        var activeThoughtTier = thoughtTier
+        var activeMaxThoughtTokens = maxThoughtTokens
+        var retriedEffort = false
 
-        val reqBuilder = Request.Builder()
-            .url(fullUrl)
-            .addHeader("Content-Type", "application/json")
-            .addHeader("Accept", if (isTts) "audio/wav, audio/*, text/event-stream, application/json" else "text/event-stream")
+        fun buildHttpRequest(): Request {
+            val payload = buildPayload(
+                protocol = protocol,
+                modelId = modelId,
+                prompt = prompt,
+                systemPrompt = systemPrompt,
+                maxTokens = maxTokens,
+                temperature = temperature,
+                topP = topP,
+                topK = topK,
+                images = images,
+                audios = audios,
+                modality = modality,
+                thoughtTier = activeThoughtTier,
+                maxThoughtTokens = activeMaxThoughtTokens,
+                messagesJson = messagesJson,
+                toolsJson = toolsJson,
+                returnPromptProgress = returnPromptProgress,
+            )
 
-        if (!apiKey.isNullOrBlank()) {
-            when (protocol) {
-                ApiProtocol.ANTHROPIC_MESSAGES -> {
-                    reqBuilder.addHeader("x-api-key", apiKey)
-                    reqBuilder.addHeader("anthropic-version", "2023-06-01")
-                }
+            val reqBuilder = Request.Builder()
+                .url(fullUrl)
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Accept", if (isTts) "audio/wav, audio/*, text/event-stream, application/json" else "text/event-stream")
 
-                ApiProtocol.GEMINI -> {
-                    reqBuilder.addHeader("x-goog-api-key", apiKey)
-                }
+            if (!apiKey.isNullOrBlank()) {
+                when (protocol) {
+                    ApiProtocol.ANTHROPIC_MESSAGES -> {
+                        reqBuilder.addHeader("x-api-key", apiKey)
+                        reqBuilder.addHeader("anthropic-version", "2023-06-01")
+                    }
 
-                ApiProtocol.OPENAI_CHAT, ApiProtocol.OPENAI_RESPONSES -> {
-                    reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+                    ApiProtocol.GEMINI -> {
+                        reqBuilder.addHeader("x-goog-api-key", apiKey)
+                    }
+
+                    ApiProtocol.OPENAI_CHAT, ApiProtocol.OPENAI_RESPONSES -> {
+                        reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+                    }
                 }
             }
+
+            return reqBuilder
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
         }
 
-        val request = reqBuilder
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
         fun enqueueAttempt(attempt: Int) {
-            val call = client.newCall(request)
+            val call = client.newCall(buildHttpRequest())
             onCallCreated(call)
 
             call.enqueue(
@@ -290,17 +298,42 @@ class CloudStreamer(
                             TokenPipeHelper.closePipe(writePipe)
                             return
                         }
-                        onCallFinished()
                         if (!response.isSuccessful) {
-                            if (response.code in listOf(502, 504)) {
-                                onTimeoutOrFailure?.invoke()
-                            }
                             val errorBody = try {
                                 response.body?.string()
                             } catch (_: Exception) {
                                 null
                             }
                             val errorMsg = parseHttpError(response.code, response.message, errorBody)
+                            if (response.code == 400 && !retriedEffort) {
+                                val supported = ReasoningEffortSupport.parseSupportedLevelsFromError(errorMsg)
+                                if (!supported.isNullOrEmpty()) {
+                                    retriedEffort = true
+                                    onUnsupportedReasoningEffort?.invoke(supported)
+                                    val fallback = supported.first()
+                                    activeThoughtTier = fallback
+                                    activeMaxThoughtTokens = when {
+                                        fallback == "off" -> 0
+                                        activeMaxThoughtTokens == 0 -> null
+                                        else -> activeMaxThoughtTokens
+                                    }
+                                    response.close()
+                                    if (!call.isCanceled()) {
+                                        enqueueAttempt(attempt)
+                                        return
+                                    }
+                                    onCallFinished()
+                                    try {
+                                        writer.close()
+                                    } catch (_: Exception) {}
+                                    TokenPipeHelper.closePipe(writePipe)
+                                    return
+                                }
+                            }
+                            onCallFinished()
+                            if (response.code in listOf(502, 504)) {
+                                onTimeoutOrFailure?.invoke()
+                            }
                             try {
                                 writer.writeError(response.code, errorMsg)
                                 writer.close()
@@ -310,6 +343,7 @@ class CloudStreamer(
                             callback.onError(response.code, errorMsg)
                             return
                         }
+                        onCallFinished()
 
                         val contentType = response.header("Content-Type", "")?.lowercase() ?: ""
                         if (contentType.contains("audio") || contentType.contains("octet-stream")) {
@@ -1062,6 +1096,7 @@ class CloudStreamer(
                     normalizedTier == "low" -> "low"
                     normalizedTier == "med" || normalizedTier == "medium" -> "medium"
                     normalizedTier == "high" -> "high"
+                    normalizedTier == "xhigh" -> "xhigh"
                     else -> null
                 }
                 if (effort != null) put("reasoning_effort", effort)
@@ -1122,6 +1157,8 @@ class CloudStreamer(
                     normalizedTier == "med" || normalizedTier == "medium" -> "medium"
 
                     normalizedTier == "high" -> "high"
+
+                    normalizedTier == "xhigh" -> "xhigh"
 
                     maxThoughtTokens != null && maxThoughtTokens < 0 -> "high"
 

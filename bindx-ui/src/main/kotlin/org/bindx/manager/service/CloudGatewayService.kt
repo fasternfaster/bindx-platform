@@ -38,6 +38,7 @@ import org.bindx.manager.cloud.WebApiAudioStream
 import org.bindx.manager.cloud.WebApiEndpoint
 import org.bindx.manager.cloud.WebApiModelFetcher
 import org.bindx.manager.cloud.WebApiRepository
+import org.bindx.runtime.common.ReasoningEffortSupport
 import org.bindx.manager.cloud.wantsPromptProgress
 import org.bindx.manager.cloud.WebApiTools
 import org.json.JSONArray
@@ -308,6 +309,9 @@ class CloudGatewayService : Service() {
                         put("supportsReasoning", m.supportsReasoning == true)
                         if (m.supportsReasoning != null) put("canThink", m.supportsReasoning)
                         m.extraMetadata["chat_template"]?.takeIf { it.isNotBlank() }?.let { put("chatTemplate", it) }
+                        m.extraMetadata[ReasoningEffortSupport.EXTRA_METADATA_KEY]
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { put("supportedReasoningEfforts", it) }
                         put("modalitySource", m.modalitySource.name)
                         put("modalitiesCsv", normalizedModalities.joinToString(","))
                         put("audioStream", WebApiAudioStream.marked(m.extraMetadata))
@@ -423,6 +427,17 @@ class CloudGatewayService : Service() {
                     callback
                 }
 
+                val cachedSupported = ReasoningEffortSupport.parseCsv(
+                    registeredModel?.extraMetadata?.get(ReasoningEffortSupport.EXTRA_METADATA_KEY),
+                )
+                val effectiveTier = ReasoningEffortSupport.coerceTier(request.textParams?.thoughtTier, cachedSupported)
+                val rawMaxThought = request.maxThoughtTokens ?: request.textParams?.maxThoughtTokens
+                val effectiveMaxThought = when {
+                    cachedSupported.isNotEmpty() && effectiveTier == "off" -> 0
+                    cachedSupported.isNotEmpty() && rawMaxThought == 0 -> null
+                    else -> rawMaxThought
+                }
+
                 streamer.streamInference(
                     prompt = request.prompt,
                     systemPrompt = request.systemPrompt,
@@ -440,8 +455,8 @@ class CloudGatewayService : Service() {
                     topK = request.textParams?.topK,
                     images = images,
                     audios = audios,
-                    thoughtTier = request.textParams?.thoughtTier,
-                    maxThoughtTokens = request.maxThoughtTokens ?: request.textParams?.maxThoughtTokens,
+                    thoughtTier = effectiveTier,
+                    maxThoughtTokens = effectiveMaxThought,
                     messagesJson = WebApiTools.messagesBody(
                         request.chatMessagesJson,
                         request.prompt,
@@ -455,6 +470,18 @@ class CloudGatewayService : Service() {
                     onCallCreated = { call -> activeCalls[request.requestId] = call },
                     onCallFinished = { activeCalls.remove(request.requestId) },
                     transcribe = request.silent && audios.isNotEmpty(),
+                    onUnsupportedReasoningEffort = { levels ->
+                        if (repo != null && endpoint != null && registeredModel != null) {
+                            repo.updateModelExtraMetadata(
+                                endpoint.id,
+                                registeredModel.modelId,
+                                mapOf(
+                                    ReasoningEffortSupport.EXTRA_METADATA_KEY to
+                                        ReasoningEffortSupport.encodeCsv(levels),
+                                ),
+                            )
+                        }
+                    },
                     onTimeoutOrFailure = {
                         if (endpoint != null) {
                             livenessChecker.setCachedLiveness(
