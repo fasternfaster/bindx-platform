@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -125,6 +126,50 @@ fun formatTableForClipboard(
     }.trimEnd()
 }
 
+/**
+ * Computes reactive column widths (in dp) for a Markdown table given the card's current
+ * [availableWidthDp]. Columns never shrink below [minColumnDp] (keeping horizontal scroll
+ * intact on narrow screens or wide tables) and expand monotonically to fill [availableWidthDp]
+ * when rotated to a wider viewport so wrapped words reflow naturally.
+ */
+internal fun computeTableColumnWidthsDp(
+    header: List<String>,
+    rows: List<List<String>>,
+    availableWidthDp: Float,
+    minColumnDp: Float = 104f,
+    maxNaturalColumnDp: Float = 280f,
+): List<Float> {
+    if (header.isEmpty()) return emptyList()
+    val cols = header.size
+    val natural = FloatArray(cols) { c ->
+        val headerLen = header[c].trim().length + 3 // +3 reserves space for sort indicator (" ▲")
+        var maxChars = headerLen
+        for (row in rows) {
+            val len = row.getOrElse(c) { "" }.trim().length
+            if (len > maxChars) maxChars = len
+        }
+        (maxChars * 7.5f + 24f).coerceIn(minColumnDp, maxNaturalColumnDp)
+    }
+    val minTotal = cols * minColumnDp
+    val effectiveWidth = maxOf(availableWidthDp, 0f)
+    if (effectiveWidth <= minTotal) {
+        return List(cols) { minColumnDp }
+    }
+    val totalNatural = natural.sum()
+    if (effectiveWidth >= totalNatural) {
+        return natural.map { w -> effectiveWidth * (w / totalNatural) }
+    }
+    val surplus = effectiveWidth - minTotal
+    val naturalSurplus = totalNatural - minTotal
+    if (naturalSurplus <= 0f) {
+        val equal = effectiveWidth / cols
+        return List(cols) { equal }
+    }
+    return natural.map { w ->
+        minColumnDp + surplus * ((w - minColumnDp) / naturalSurplus)
+    }
+}
+
 @Composable
 fun MarkdownTableCard(
     header: List<String>,
@@ -177,75 +222,82 @@ fun MarkdownTableCard(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-        ) {
-            Row(
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val columnWidths = remember(header, rows, maxWidth) {
+                computeTableColumnWidthsDp(header, rows, maxWidth.value)
+            }
+            Column(
                 modifier = Modifier
-                    .background(Color(0xFF1F1F1F))
-                    .height(IntrinsicSize.Min),
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
             ) {
-                for (c in 0 until columns) {
-                    val cell = header.getOrElse(c) { "" }
-                    val sortIndicator = when {
-                        sortState.columnIndex != c -> ""
-                        sortState.direction == TableSortDirection.ASC -> " ▲"
-                        sortState.direction == TableSortDirection.DESC -> " ▼"
-                        else -> ""
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .width(130.dp)
-                            .fillMaxHeight()
-                            .border(0.5.dp, border)
-                            .clickable(role = Role.Button) {
-                                sortState = nextTableSortState(sortState, c)
-                            }
-                            .semantics {
-                                contentDescription = "Sort by ${cell.ifBlank { "column ${c + 1}" }}"
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = tagText(MathSymbolFormatter.parseInlineMarkdownWithMath(cell, Color(0xFF80D8FF))),
-                            color = Color(0xFF80D8FF),
-                            fontSize = (fontSize.value - 1f).sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (sortIndicator.isNotEmpty()) {
-                            Spacer(modifier = Modifier.width(2.dp))
+                Row(
+                    modifier = Modifier
+                        .background(Color(0xFF1F1F1F))
+                        .height(IntrinsicSize.Min),
+                ) {
+                    for (c in 0 until columns) {
+                        val cell = header.getOrElse(c) { "" }
+                        val colWidth = columnWidths.getOrElse(c) { 130f }.dp
+                        val sortIndicator = when {
+                            sortState.columnIndex != c -> ""
+                            sortState.direction == TableSortDirection.ASC -> " ▲"
+                            sortState.direction == TableSortDirection.DESC -> " ▼"
+                            else -> ""
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .width(colWidth)
+                                .fillMaxHeight()
+                                .border(0.5.dp, border)
+                                .clickable(role = Role.Button) {
+                                    sortState = nextTableSortState(sortState, c)
+                                }
+                                .semantics {
+                                    contentDescription = "Sort by ${cell.ifBlank { "column ${c + 1}" }}"
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
                             Text(
-                                text = sortIndicator,
+                                text = tagText(MathSymbolFormatter.parseInlineMarkdownWithMath(cell, Color(0xFF80D8FF))),
                                 color = Color(0xFF80D8FF),
-                                fontSize = 10.sp,
+                                fontSize = (fontSize.value - 1f).sp,
                                 fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            if (sortIndicator.isNotEmpty()) {
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = sortIndicator,
+                                    color = Color(0xFF80D8FF),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            for (cells in sortedRows) {
-                Row(
-                    modifier = Modifier.height(IntrinsicSize.Min),
-                ) {
-                    for (c in 0 until columns) {
-                        val cell = cells.getOrElse(c) { "" }
-                        Text(
-                            text = tagText(MathSymbolFormatter.parseInlineMarkdownWithMath(cell, baseTextColor)),
-                            color = baseTextColor,
-                            fontSize = (fontSize.value - 1f).sp,
-                            fontWeight = FontWeight.Normal,
-                            modifier = Modifier
-                                .width(130.dp)
-                                .fillMaxHeight()
-                                .border(0.5.dp, border)
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                        )
+                for (cells in sortedRows) {
+                    Row(
+                        modifier = Modifier.height(IntrinsicSize.Min),
+                    ) {
+                        for (c in 0 until columns) {
+                            val cell = cells.getOrElse(c) { "" }
+                            val colWidth = columnWidths.getOrElse(c) { 130f }.dp
+                            Text(
+                                text = tagText(MathSymbolFormatter.parseInlineMarkdownWithMath(cell, baseTextColor)),
+                                color = baseTextColor,
+                                fontSize = (fontSize.value - 1f).sp,
+                                fontWeight = FontWeight.Normal,
+                                modifier = Modifier
+                                    .width(colWidth)
+                                    .fillMaxHeight()
+                                    .border(0.5.dp, border)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }

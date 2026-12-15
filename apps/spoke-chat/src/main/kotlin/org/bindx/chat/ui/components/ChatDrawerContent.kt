@@ -1,5 +1,6 @@
 package org.bindx.chat.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -20,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,15 @@ data class PinnedBranchEntry(
     val nodeId: String,
     val label: String,
 )
+
+internal fun computeDrawerWidthDp(screenWidthDp: Int, isLandscape: Boolean): Int {
+    val target = if (isLandscape) {
+        (screenWidthDp * 0.42f).toInt().coerceIn(280, 320)
+    } else {
+        (screenWidthDp * 0.82f).toInt().coerceIn(280, 340)
+    }
+    return target.coerceAtMost(screenWidthDp.coerceAtLeast(1))
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -127,11 +138,13 @@ fun ChatDrawerContent(
         )
     }
 
+    val config = LocalConfiguration.current
+    val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val drawerWidth = computeDrawerWidthDp(config.screenWidthDp, isLandscape).dp
+
     ModalDrawerSheet(
         drawerContainerColor = Color(0xFF191919),
-        modifier = modifier
-            .fillMaxWidth(0.82f)
-            .widthIn(min = 280.dp, max = 360.dp),
+        modifier = modifier.width(drawerWidth),
     ) {
         Column(
             modifier = Modifier
