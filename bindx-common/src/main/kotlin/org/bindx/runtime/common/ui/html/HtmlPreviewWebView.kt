@@ -2,6 +2,7 @@ package org.bindx.runtime.common.ui.html
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -102,17 +103,25 @@ fun HtmlPreviewWebView(
     rawHtml: String,
     modifier: Modifier = Modifier,
     controller: HtmlPreviewController? = null,
+    allowExternalWeb: Boolean = false,
+    onBlockedExternalHost: ((String) -> Unit)? = null,
+    onPreviewError: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val latestHtml by rememberUpdatedState(rawHtml)
     val latestController by rememberUpdatedState(controller)
-    var hostLoaded by remember { mutableStateOf(false) }
+    val latestAllowExternalWeb by rememberUpdatedState(allowExternalWeb)
+    val latestOnBlockedExternalHost by rememberUpdatedState(onBlockedExternalHost)
+    val latestOnPreviewError by rememberUpdatedState(onPreviewError)
+    var loadedHostUrl by remember { mutableStateOf<String?>(null) }
+    val targetHostUrl = HtmlPreviewSandbox.hostUrl(allowExternalWeb)
 
     fun renderDocument(
         view: WebView,
         html: String,
+        allowWeb: Boolean,
     ) {
-        val doc = HtmlPreviewSandbox.buildPreviewDocument(html)
+        val doc = HtmlPreviewSandbox.buildPreviewDocument(html, allowExternalWeb = allowWeb)
         view.evaluateJavascript(
             "window.renderHtml(${HtmlPreviewSandbox.quoteJsString(doc)})",
             null,
@@ -122,14 +131,25 @@ fun HtmlPreviewWebView(
     val webView = remember(context) {
         createSandboxedHtmlWebView(
             context = context,
-            onHostLoaded = { hostLoaded = true },
+            initialHostUrl = targetHostUrl,
+            isExternalWebAllowed = { latestAllowExternalWeb },
+            onBlockedExternalHost = { host -> latestOnBlockedExternalHost?.invoke(host) },
+            onPreviewError = { message -> latestOnPreviewError?.invoke(message) },
+            onHostLoaded = { url -> loadedHostUrl = url },
             onHistoryChanged = { latestController?.syncHistory() },
         )
     }
 
-    LaunchedEffect(rawHtml, hostLoaded) {
-        if (!hostLoaded) return@LaunchedEffect
-        renderDocument(webView, latestHtml)
+    LaunchedEffect(targetHostUrl) {
+        if (loadedHostUrl != null && loadedHostUrl != targetHostUrl) {
+            loadedHostUrl = null
+            webView.loadUrl(targetHostUrl)
+        }
+    }
+
+    LaunchedEffect(rawHtml, allowExternalWeb, loadedHostUrl) {
+        if (loadedHostUrl != targetHostUrl) return@LaunchedEffect
+        renderDocument(webView, latestHtml, latestAllowExternalWeb)
         webView.post { latestController?.syncHistory() }
     }
 
@@ -137,10 +157,11 @@ fun HtmlPreviewWebView(
         controller?.attach(
             view = webView,
             onReload = {
-                if (hostLoaded) {
-                    renderDocument(webView, latestHtml)
+                val expectedHost = HtmlPreviewSandbox.hostUrl(latestAllowExternalWeb)
+                if (loadedHostUrl == expectedHost) {
+                    renderDocument(webView, latestHtml, latestAllowExternalWeb)
                 } else {
-                    webView.loadUrl(HtmlPreviewSandbox.HOST_URL)
+                    webView.loadUrl(expectedHost)
                 }
             },
         )
@@ -169,7 +190,11 @@ fun HtmlPreviewWebView(
 @SuppressLint("SetJavaScriptEnabled")
 private fun createSandboxedHtmlWebView(
     context: Context,
-    onHostLoaded: () -> Unit,
+    initialHostUrl: String,
+    isExternalWebAllowed: () -> Boolean,
+    onBlockedExternalHost: (String) -> Unit,
+    onPreviewError: (String) -> Unit,
+    onHostLoaded: (String) -> Unit,
     onHistoryChanged: () -> Unit,
 ): WebView = WebView(context).apply {
     setBackgroundColor(Color(0xFF121417).toArgb())
@@ -211,6 +236,17 @@ private fun createSandboxedHtmlWebView(
         override fun onPermissionRequest(request: PermissionRequest?) {
             request?.deny()
         }
+
+        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+            val msg = consoleMessage?.message().orEmpty()
+            if (msg.startsWith(HtmlPreviewSandbox.ERROR_PREFIX)) {
+                val cleaned = msg.removePrefix(HtmlPreviewSandbox.ERROR_PREFIX).trim()
+                if (cleaned.isNotEmpty()) {
+                    post { onPreviewError(cleaned) }
+                }
+            }
+            return super.onConsoleMessage(consoleMessage)
+        }
     }
 
     webViewClient = object : WebViewClient() {
@@ -228,30 +264,55 @@ private fun createSandboxedHtmlWebView(
         override fun shouldInterceptRequest(
             view: WebView?,
             request: WebResourceRequest?,
-        ): WebResourceResponse {
+        ): WebResourceResponse? {
             val uri = request?.url
             val resolved = HtmlPreviewSandbox.resolveLocalResource(
                 scheme = uri?.scheme,
                 host = uri?.host,
                 path = uri?.path,
-            ) ?: return blockedHtmlResponse()
-
-            return WebResourceResponse(
-                resolved.mimeType,
-                "UTF-8",
-                200,
-                "OK",
-                emptyMap(),
-                ByteArrayInputStream(resolved.inlineHtml.toByteArray(Charsets.UTF_8)),
             )
+            if (resolved != null) {
+                return WebResourceResponse(
+                    resolved.mimeType,
+                    "UTF-8",
+                    200,
+                    "OK",
+                    emptyMap(),
+                    ByteArrayInputStream(resolved.inlineHtml.toByteArray(Charsets.UTF_8)),
+                )
+            }
+
+            val allowWeb = isExternalWebAllowed()
+            val isMainFrame = request?.isForMainFrame == true
+            if (allowWeb && HtmlPreviewSandbox.isAllowedExternalSubresource(
+                    scheme = uri?.scheme,
+                    host = uri?.host,
+                    isMainFrame = isMainFrame,
+                )
+            ) {
+                return null
+            }
+
+            if (!allowWeb && !isMainFrame) {
+                val scheme = uri?.scheme
+                val host = uri?.host?.trim()?.lowercase().orEmpty()
+                if ((scheme.equals("https", ignoreCase = true) || scheme.equals("http", ignoreCase = true)) &&
+                    host.isNotEmpty() &&
+                    host != HtmlPreviewSandbox.PREVIEW_HOST
+                ) {
+                    view?.post { onBlockedExternalHost(host) }
+                }
+            }
+
+            return blockedHtmlResponse()
         }
 
         override fun onPageFinished(
             view: WebView?,
             url: String?,
         ) {
-            if (url == HtmlPreviewSandbox.HOST_URL) {
-                onHostLoaded()
+            if (url == HtmlPreviewSandbox.HOST_URL || url == HtmlPreviewSandbox.HOST_WEB_URL) {
+                onHostLoaded(url)
             }
             view?.post { onHistoryChanged() }
         }
@@ -265,7 +326,7 @@ private fun createSandboxedHtmlWebView(
         }
     }
 
-    loadUrl(HtmlPreviewSandbox.HOST_URL)
+    loadUrl(initialHostUrl)
 }
 
 private fun blockedHtmlResponse(): WebResourceResponse = WebResourceResponse(

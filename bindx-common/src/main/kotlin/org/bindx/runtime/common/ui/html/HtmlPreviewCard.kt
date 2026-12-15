@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +66,11 @@ fun HtmlPreviewCard(
 ) {
     val context = LocalContext.current
     var showPreview by remember(source) { mutableStateOf(false) }
+    var allowExternalWeb by remember(source) { mutableStateOf(false) }
+    val staticExternalHosts = remember(source) { HtmlPreviewSandbox.detectExternalWebHosts(source) }
+    val runtimeBlockedHosts = remember(source) { mutableStateListOf<String>() }
+    val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
+    val externalHosts = (staticExternalHosts + runtimeBlockedHosts).distinct()
     val previewController = remember(source) { HtmlPreviewController() }
     val topRequester = remember { BringIntoViewRequester() }
     val resolvedLang = language.ifBlank { "html" }
@@ -127,7 +133,10 @@ fun HtmlPreviewCard(
                                 )
                             }
                             IconButton(
-                                onClick = { previewController.reload() },
+                                onClick = {
+                                    previewErrors.clear()
+                                    previewController.reload()
+                                },
                                 modifier = Modifier.size(26.dp),
                             ) {
                                 Icon(
@@ -208,6 +217,30 @@ fun HtmlPreviewCard(
                         rawHtml = source,
                         modifier = Modifier.fillMaxSize(),
                         controller = previewController,
+                        allowExternalWeb = allowExternalWeb,
+                        onBlockedExternalHost = { host ->
+                            if (host !in runtimeBlockedHosts) {
+                                runtimeBlockedHosts.add(host)
+                            }
+                        },
+                        onPreviewError = { err ->
+                            if (err !in previewErrors) {
+                                previewErrors.add(err)
+                                if (previewErrors.size > 20) {
+                                    previewErrors.removeAt(0)
+                                }
+                            }
+                        },
+                    )
+                    HtmlPreviewErrorOverlay(
+                        errors = previewErrors,
+                        onDismiss = { previewErrors.clear() },
+                    )
+                    HtmlPreviewExternalOverlay(
+                        externalHosts = externalHosts,
+                        allowExternalWeb = allowExternalWeb,
+                        onAllowExternalWebChange = { allowExternalWeb = it },
+                        onOpenInBrowser = { HtmlPreviewBrowserLauncher.openInBrowser(context, source) },
                     )
                 }
             } else {

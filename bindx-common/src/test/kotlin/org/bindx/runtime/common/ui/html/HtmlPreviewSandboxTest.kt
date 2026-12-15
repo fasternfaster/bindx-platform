@@ -125,4 +125,73 @@ class HtmlPreviewSandboxTest {
         assertTrue(quoted.contains("\\u2029"))
         assertTrue(quoted.contains("\\u0007"))
     }
+
+    @Test
+    fun detectExternalWebHostsExtractsCdnsAndIgnoresSvgNamespaces() {
+        val html = """
+            <!doctype html>
+            <html>
+            <head>
+              <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+              <link rel="stylesheet" href="//fonts.googleapis.com/css2?family=Inter">
+              <script type="module">
+                import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+              </script>
+            </head>
+            <body>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>
+            </body>
+            </html>
+        """.trimIndent()
+
+        assertEquals(
+            listOf("cdn.jsdelivr.net", "fonts.googleapis.com", "unpkg.com"),
+            HtmlPreviewSandbox.detectExternalWebHosts(html),
+        )
+        assertEquals(
+            emptyList<String>(),
+            HtmlPreviewSandbox.detectExternalWebHosts(
+                """<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>""",
+            ),
+        )
+    }
+
+    @Test
+    fun buildPreviewDocumentUsesWebCspOnlyWhenOptedIn() {
+        val html = "<canvas id='c'></canvas>"
+        val offline = HtmlPreviewSandbox.buildPreviewDocument(html, allowExternalWeb = false)
+        val online = HtmlPreviewSandbox.buildPreviewDocument(html, allowExternalWeb = true)
+
+        assertTrue(offline.contains(HtmlPreviewSandbox.PREVIEW_CSP))
+        assertFalse(offline.contains(HtmlPreviewSandbox.PREVIEW_CSP_WEB))
+        assertTrue(online.contains(HtmlPreviewSandbox.PREVIEW_CSP_WEB))
+        assertTrue(offline.contains(HtmlPreviewSandbox.ERROR_PREFIX))
+        assertTrue(online.contains(HtmlPreviewSandbox.ERROR_PREFIX))
+    }
+
+    @Test
+    fun isAllowedExternalSubresourceRequiresHttpsSubresource() {
+        assertTrue(HtmlPreviewSandbox.isAllowedExternalSubresource("https", "unpkg.com", isMainFrame = false))
+        assertFalse(HtmlPreviewSandbox.isAllowedExternalSubresource("https", "unpkg.com", isMainFrame = true))
+        assertFalse(HtmlPreviewSandbox.isAllowedExternalSubresource("http", "unpkg.com", isMainFrame = false))
+        assertFalse(HtmlPreviewSandbox.isAllowedExternalSubresource("file", "unpkg.com", isMainFrame = false))
+        assertFalse(
+            HtmlPreviewSandbox.isAllowedExternalSubresource(
+                "https",
+                HtmlPreviewSandbox.PREVIEW_HOST,
+                isMainFrame = false,
+            ),
+        )
+        assertFalse(HtmlPreviewSandbox.isAllowedExternalSubresource("https", null, isMainFrame = false))
+    }
+
+    @Test
+    fun formatHostSummaryTruncatesAfterThreeHosts() {
+        assertEquals("", formatHostSummary(emptyList()))
+        assertEquals("unpkg.com", formatHostSummary(listOf("unpkg.com")))
+        assertEquals(
+            "a.com, b.com, c.com +2 more",
+            formatHostSummary(listOf("a.com", "b.com", "c.com", "d.com", "e.com")),
+        )
+    }
 }
