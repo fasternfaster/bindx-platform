@@ -161,6 +161,14 @@ fun CommonMarkdownRenderer(
                 is MarkdownBlock.CodeBlock -> {
                     Box(modifier = targetModifier) {
                         if (renderCodeBlock?.invoke(block) != true) {
+                            val blockSourceKey = remember { Any() }
+                            SideEffect {
+                                fullscreenCodeHost?.updateIfOpen(
+                                    sourceKey = blockSourceKey,
+                                    language = block.language,
+                                    code = block.code,
+                                )
+                            }
                             val formattedCode = remember(block.code, block.language) {
                                 highlightCode?.invoke(block.code, block.language)
                                     ?: SyntaxHighlighter.highlight(block.code, block.language)
@@ -177,7 +185,7 @@ fun CommonMarkdownRenderer(
                                 codeColor = Color(0xFFECEFF1),
                                 rawCode = block.code,
                                 onOpenFullscreen = fullscreenCodeHost?.let { host ->
-                                    { host.open(block.language, block.code) }
+                                    { host.open(block.language, block.code, sourceKey = blockSourceKey) }
                                 },
                             )
                         }

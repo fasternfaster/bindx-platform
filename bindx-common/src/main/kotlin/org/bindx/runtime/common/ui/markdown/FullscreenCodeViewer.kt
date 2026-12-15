@@ -53,6 +53,7 @@ import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 data class FullscreenCodeRequest(
     val language: String,
     val code: String,
+    val sourceKey: Any? = null,
 )
 
 class FullscreenCodeHostState {
@@ -62,8 +63,20 @@ class FullscreenCodeHostState {
     fun open(
         language: String,
         code: String,
+        sourceKey: Any? = null,
     ) {
-        request = FullscreenCodeRequest(language = language, code = code)
+        request = FullscreenCodeRequest(language = language, code = code, sourceKey = sourceKey)
+    }
+
+    fun updateIfOpen(
+        sourceKey: Any,
+        language: String,
+        code: String,
+    ) {
+        val current = request ?: return
+        if (current.sourceKey == sourceKey && (current.code != code || current.language != language)) {
+            request = current.copy(language = language, code = code)
+        }
     }
 
     fun dismiss() {
