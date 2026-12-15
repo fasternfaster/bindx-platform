@@ -640,6 +640,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                         debugImageUri = outcome.debugImageUri,
                                         thoughtSignature = call.thoughtSignature,
                                         batchId = batchId,
+                                        toolDurationMs = if (idx == 0) batchDurationMs else 0L,
                                     )
                                 }
                                 stream.aiNode.toolRounds = stream.aiNode.toolRounds + newRounds
@@ -1011,6 +1012,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 memoryUndo = outcome.memoryUndo,
                                 debugImageUri = outcome.debugImageUri,
                                 thoughtSignature = decision.call.thoughtSignature,
+                                toolDurationMs = durationMs,
                             )
                             withContext(Dispatchers.IO) {
                                 recordToolAudit(

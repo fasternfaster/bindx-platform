@@ -728,6 +728,21 @@ fun ChatMessageItem(
                     }
                 }
 
+                val webSearchSources = remember(node.toolRounds) {
+                    parseWebSearchSources(node.toolRounds)
+                }
+                val webSearchQueries = remember(node.toolRounds) {
+                    parseWebSearchQueries(node.toolRounds)
+                }
+                if (webSearchSources.isNotEmpty()) {
+                    key("web_search_${node.id}") {
+                        WebSearchBubble(
+                            sources = webSearchSources,
+                            queries = webSearchQueries,
+                        )
+                    }
+                }
+
                 // Main Answer Content
                 if (node.text.isNotBlank()) {
                     val bubbleShape = RoundedCornerShape(
@@ -876,31 +891,6 @@ fun ChatMessageItem(
                         }
                     }
 
-                    // Optional Performance Metrics Pill for text responses (images display metrics directly on card)
-                    val isImageNode = node.text.contains("data:image/") || node.generatedImageUri != null
-                    if (showMetrics && !node.isGenerating && node.latencyMs > 0L && !isImageNode) {
-                        DisableSelection {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 4.dp, start = 2.dp),
-                            ) {
-                                val metricsText = TurnPhases.finishedLabel(
-                                    node.loadDurationMs,
-                                    node.latencyMs,
-                                    node.tokensPerSec,
-                                    node.finishReason,
-                                    lead = if (node.apiTimings) "TTFT" else "Load",
-                                )
-                                Text(
-                                    text = metricsText,
-                                    fontSize = 11.sp,
-                                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
-                                    fontWeight = FontWeight.Normal,
-                                    style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
-                                )
-                            }
-                        }
-                    }
                 }
                 val promotedImages = remember(
                     node.toolRounds,
@@ -954,6 +944,31 @@ fun ChatMessageItem(
                             style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                             modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                         )
+                    }
+                }
+                // Optional Performance Metrics Pill for text responses (images display metrics directly on card)
+                val isImageNode = node.text.contains("data:image/") || node.generatedImageUri != null
+                if (node.text.isNotBlank() && showMetrics && !node.isGenerating && node.latencyMs > 0L && !isImageNode) {
+                    DisableSelection {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+                        ) {
+                            val metricsText = TurnPhases.finishedLabel(
+                                node.loadDurationMs,
+                                node.latencyMs,
+                                node.tokensPerSec,
+                                node.finishReason,
+                                lead = if (node.apiTimings) "TTFT" else "Load",
+                            )
+                            Text(
+                                text = metricsText,
+                                fontSize = 11.sp,
+                                color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                                fontWeight = FontWeight.Normal,
+                                style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
+                            )
+                        }
                     }
                 }
                 val workedLabel = if (!collapseWork && !node.isGenerating && node.workDurationMs > 0L) {

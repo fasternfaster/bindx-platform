@@ -36,7 +36,11 @@ data class ToolRound(
     val thoughtSignature: String = "",
     /** Shared identifier for parallel tool calls emitted in the same assistant turn. */
     val batchId: String = "",
+    /** Wall-clock execution time of the tool itself in milliseconds. */
+    val toolDurationMs: Long = 0L,
 ) {
+    fun totalDurationMs(): Long = loadMs + prefillMs + genMs + toolDurationMs
+
     fun effectiveImageUris(): List<String> =
         imageUris.ifEmpty { listOfNotNull(imageUri.takeIf { it.isNotBlank() }) }
 
@@ -64,6 +68,7 @@ data class ToolRound(
         .apply {
             if (thoughtSignature.isNotBlank()) put("thoughtSignature", thoughtSignature)
             if (batchId.isNotBlank()) put("batchId", batchId)
+            if (toolDurationMs > 0L) put("toolDurationMs", toolDurationMs)
         }
 
     companion object {
@@ -90,6 +95,7 @@ data class ToolRound(
             debugImageUri = obj.optString("debugImageUri"),
             thoughtSignature = obj.optString("thoughtSignature"),
             batchId = obj.optString("batchId"),
+            toolDurationMs = obj.optLong("toolDurationMs", 0L),
         )
     }
 }

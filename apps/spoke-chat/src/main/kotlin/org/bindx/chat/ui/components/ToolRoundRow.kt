@@ -245,10 +245,16 @@ internal fun ToolRoundBlock(
                 style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                 modifier = Modifier.weight(1f),
             )
-            if (mark != null) {
+            val totalMs = round.totalDurationMs()
+            val trailingLabel = if (!denied && !round.error && mark == "Done" && totalMs > 0L) {
+                TurnPhases.seconds(totalMs)
+            } else {
+                mark
+            }
+            if (trailingLabel != null) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = mark,
+                    text = trailingLabel,
                     color = when {
                         denied -> Color(0xFFFFB74D)
                         round.error -> Color(0xFFFF8A80)
@@ -361,19 +367,32 @@ internal fun ToolRoundBlock(
                 )
             }
         }
-        if (showMetrics && (round.genMs > 0L || round.loadMs > 0L)) {
-            Text(
-                text = TurnPhases.finishedLabel(
+        if (showMetrics && (round.genMs > 0L || round.loadMs > 0L || round.toolDurationMs > 0L)) {
+            val modelPart = if (round.genMs > 0L || round.loadMs > 0L) {
+                TurnPhases.finishedLabel(
                     round.loadMs,
                     round.loadMs + round.genMs,
                     round.tokensPerSec,
                     lead = if (round.apiTimings) "TTFT" else "Load",
-                ),
-                fontSize = 11.sp,
-                color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
-                style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
-                modifier = Modifier.padding(start = 22.dp, top = 2.dp),
-            )
+                )
+            } else {
+                null
+            }
+            val toolPart = if (round.toolDurationMs > 0L) {
+                "Tool: ${TurnPhases.seconds(round.toolDurationMs)}"
+            } else {
+                null
+            }
+            val metricsLine = listOfNotNull(modelPart, toolPart).joinToString(" • ")
+            if (metricsLine.isNotEmpty()) {
+                Text(
+                    text = metricsLine,
+                    fontSize = 11.sp,
+                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                    style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
+                    modifier = Modifier.padding(start = 22.dp, top = 2.dp),
+                )
+            }
         }
     }
 }
