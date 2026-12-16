@@ -185,6 +185,9 @@ class BindXLocalApiBackend(
                     if (id.isBlank()) continue
                     val isCloud = obj.optBoolean("isCloud", false) || WebApiModelIds.isWebApiUri(id)
                     if (isCloud && !allowUpstreamWebApiProxy) continue
+                    val modelModality = obj.optString("modality", mod)
+                    val normalizedModelModality = LocalApiClientStore.normalizeModalityAlias(modelModality)
+                    if (normalizedModelModality !in normalizedGrants) continue
                     val owner = if (isCloud) {
                         obj.optString("providerName").ifBlank { "bindx-web-api" }
                     } else {
@@ -195,7 +198,7 @@ class BindXLocalApiBackend(
                         LocalApiModelEntry(
                             id = id,
                             ownedBy = owner,
-                            modality = obj.optString("modality", mod),
+                            modality = modelModality,
                             isCloud = isCloud,
                         ),
                     )

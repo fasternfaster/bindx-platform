@@ -17,6 +17,7 @@ class OpenAiTextEndpointsTest {
     private class FakeBackend(
         private val models: List<LocalApiModelEntry> = listOf(
             LocalApiModelEntry("gemma-3-4b.gguf", "bindx-local", "TEXT_LLM", isCloud = false),
+            LocalApiModelEntry("sd-1.5-qnn", "bindx-local", "TEXT_TO_IMAGE", isCloud = false),
             LocalApiModelEntry("webapi://openai/gpt-4o", "OpenAI", "TEXT_LLM", isCloud = true),
         ),
         private val tokenStream: List<InferenceEvent> = listOf(
@@ -32,7 +33,13 @@ class OpenAiTextEndpointsTest {
         override suspend fun listModels(
             grantedModalities: Set<String>,
             allowUpstreamWebApiProxy: Boolean,
-        ): List<LocalApiModelEntry> = models.filter { allowUpstreamWebApiProxy || !it.isCloud }
+        ): List<LocalApiModelEntry> {
+            val normalized = grantedModalities.map { LocalApiClientStore.normalizeModalityAlias(it) }.toSet()
+            return models.filter {
+                (allowUpstreamWebApiProxy || !it.isCloud) &&
+                    LocalApiClientStore.normalizeModalityAlias(it.modality) in normalized
+            }
+        }
 
         override fun streamText(request: LocalApiTextRequest): Flow<InferenceEvent> {
             lastRequests.add(request)

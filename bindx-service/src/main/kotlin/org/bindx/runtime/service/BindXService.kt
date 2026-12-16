@@ -215,15 +215,7 @@ class BindXService : Service() {
                     all
                 } else {
                     all.filter { m ->
-                        val isTextRequest = target in listOf(Modality.TEXT_LLM, "TEXT")
-                        val hasTextCapability = m.modality.contains("TEXT", ignoreCase = true) ||
-                            m.modalitiesCsv.split(',', ';', '|').any { tag ->
-                                val clean = tag.trim()
-                                clean.equals(Modality.TEXT_LLM, ignoreCase = true) || clean.equals("TEXT", ignoreCase = true)
-                            }
-                        m.modality.equals(modality, ignoreCase = true) ||
-                            (isTextRequest && hasTextCapability) ||
-                            m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
+                        ModelAssignmentResolver.matchesModality(m, target)
                     }
                 }
             }

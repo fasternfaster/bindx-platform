@@ -73,10 +73,11 @@ class OpenAiRouter(
         auth: BearerAuthResult.Authorized,
         allowProxy: Boolean,
     ): HttpResult {
+        val normalizedGrants = auth.grantedModalities.map { LocalApiClientStore.normalizeModalityAlias(it) }.toSet()
         val models = backend.listModels(
             grantedModalities = auth.grantedModalities,
             allowUpstreamWebApiProxy = allowProxy,
-        )
+        ).filter { LocalApiClientStore.normalizeModalityAlias(it.modality) in normalizedGrants }
         return HttpResult.Buffered.json(200, OpenAiTextCodec.encodeModelsList(models))
     }
 
