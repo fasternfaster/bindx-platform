@@ -57,6 +57,7 @@ class OpenAiRouter(
             "/v1/chat/completions" -> handleChatCompletions(request, authorized, allowProxy)
             "/v1/responses" -> handleResponses(request, authorized, allowProxy)
             "/v1/audio/transcriptions" -> handleAudioTranscriptions(request, authorized, allowProxy)
+            "/v1/audio/speech" -> handleAudioSpeech(request, authorized, allowProxy)
             else -> HttpResult.Buffered.openAiError(
                 501,
                 "Endpoint ${request.path} not yet implemented",
@@ -515,6 +516,75 @@ class OpenAiRouter(
             else -> {
                 val json = JSONObject().put("text", result.text).toString()
                 HttpResult.Buffered.json(200, json)
+            }
+        }
+    }
+
+    private suspend fun handleAudioSpeech(
+        request: HttpRequest,
+        auth: BearerAuthResult.Authorized,
+        allowProxy: Boolean,
+    ): HttpResult {
+        val obj = try {
+            JSONObject(request.body.toString(Charsets.UTF_8))
+        } catch (e: Exception) {
+            return HttpResult.Buffered.openAiError(400, "Invalid audio/speech JSON: ${e.message}")
+        }
+
+        val input = obj.optString("input").trim()
+        if (input.isEmpty()) {
+            return HttpResult.Buffered.openAiError(400, "Missing required field: input")
+        }
+        val model = obj.optString("model").takeIf { it.isNotBlank() }
+        val voice = obj.optString("voice").takeIf { it.isNotBlank() }
+        val responseFormat = obj.optString("response_format", "wav").trim().lowercase()
+        val speed = if (obj.has("speed") && !obj.isNull("speed")) obj.optDouble("speed", 1.0).toFloat() else null
+
+        if (responseFormat !in listOf("wav", "pcm")) {
+            return HttpResult.Buffered.openAiError(
+                400,
+                "Unsupported response_format \"$responseFormat\". Supported formats: wav, pcm.",
+            )
+        }
+
+        if (model != null && WebApiModelIds.isWebApiUri(model) && !allowProxy) {
+            return HttpResult.Buffered.openAiError(
+                403,
+                "External Web API model \"$model\" is blocked because Proxy External Web APIs (Auditing Only) is OFF.",
+                type = "permission_error",
+                code = "upstream_proxy_disabled",
+            )
+        }
+
+        val ttsReq = LocalApiTtsRequest(
+            requestId = "tts-${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            virtualPackageName = auth.client.virtualPackageName,
+            modelId = model,
+            inputText = input,
+            voice = voice,
+            speed = speed,
+            allowWebApi = allowProxy,
+        )
+        val result = backend.synthesizeSpeech(ttsReq)
+        if (result.error != null) {
+            return HttpResult.Buffered.openAiError(500, result.error, type = "server_error")
+        }
+
+        return when (responseFormat) {
+            "pcm" -> HttpResult.Buffered(
+                statusCode = 200,
+                contentType = "audio/pcm",
+                body = result.pcm16Mono,
+                extraHeaders = mapOf("X-Audio-Sample-Rate" to result.sampleRate.toString()),
+            )
+
+            else -> {
+                val wavBytes = OpenAiAudioCodec.encodeWavFromPcm(result.pcm16Mono, result.sampleRate, channels = 1)
+                HttpResult.Buffered(
+                    statusCode = 200,
+                    contentType = "audio/wav",
+                    body = wavBytes,
+                )
             }
         }
     }

@@ -3,6 +3,8 @@ package org.bindx.manager.server
 import android.content.Context
 import android.content.ServiceConnection
 import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -61,6 +63,22 @@ data class LocalApiSttResult(
     val error: String? = null,
 )
 
+data class LocalApiTtsRequest(
+    val requestId: String,
+    val virtualPackageName: String,
+    val modelId: String?,
+    val inputText: String,
+    val voice: String?,
+    val speed: Float?,
+    val allowWebApi: Boolean,
+)
+
+data class LocalApiTtsResult(
+    val pcm16Mono: ByteArray,
+    val sampleRate: Int = 24_000,
+    val error: String? = null,
+)
+
 /**
  * Abstraction over BindX IPC so OpenAI HTTP endpoints can be unit-tested on JVM
  * and wired to BindXClient inside LocalApiServerService.
@@ -75,6 +93,9 @@ interface LocalApiBackend {
 
     suspend fun transcribeAudio(request: LocalApiSttRequest): LocalApiSttResult =
         LocalApiSttResult(text = "", error = "STT backend not configured")
+
+    suspend fun synthesizeSpeech(request: LocalApiTtsRequest): LocalApiTtsResult =
+        LocalApiTtsResult(pcm16Mono = ByteArray(0), error = "TTS backend not configured")
 
     fun cancel(requestId: String)
 }
@@ -241,6 +262,67 @@ class BindXLocalApiBackend(
             }
         }
         return LocalApiSttResult(text = transcript.toString().trim(), error = errMsg)
+    }
+
+    override suspend fun synthesizeSpeech(request: LocalApiTtsRequest): LocalApiTtsResult {
+        val c = ensureConnected()
+            ?: return LocalApiTtsResult(ByteArray(0), error = "BindX runtime service is not connected")
+        val attributedSession = "${request.virtualPackageName}|tts-${UUID.randomUUID()}"
+        val ttsReq = InferenceRequest(
+            requestId = request.requestId,
+            prompt = request.inputText,
+            systemPrompt = request.voice?.takeIf { it.isNotBlank() },
+            modality = Modality.TTS,
+            preferredModelId = request.modelId?.takeIf { it.isNotBlank() },
+            executionMode = ExecutionMode.INTERACTIVE,
+            allowWebApi = request.allowWebApi,
+            sessionId = attributedSession,
+            textParams = TextGenerationParams(maxTokens = 2048),
+        )
+        val pcmOut = ByteArrayOutputStream()
+        val b64Out = StringBuilder()
+        var sampleRate = 24_000
+        var errMsg: String? = null
+        c.streamEvents(ttsReq).collect { event ->
+            when (event) {
+                is InferenceEvent.AudioChunk -> {
+                    sampleRate = event.sampleRate
+                    pcmOut.write(event.pcm)
+                }
+
+                is InferenceEvent.Token -> {
+                    b64Out.append(event.text)
+                }
+
+                is InferenceEvent.Error -> {
+                    errMsg = event.message
+                }
+
+                else -> Unit
+            }
+        }
+        if (errMsg != null) {
+            return LocalApiTtsResult(ByteArray(0), sampleRate, error = errMsg)
+        }
+        if (pcmOut.size() > 0) {
+            return LocalApiTtsResult(pcmOut.toByteArray(), sampleRate)
+        }
+        val b64Text = b64Out.toString().substringAfter("base64,").replace(Regex("\\s+"), "")
+        if (b64Text.isNotEmpty()) {
+            val decoded = runCatching { Base64.getDecoder().decode(b64Text) }.getOrNull()
+            if (decoded != null) {
+                val wavParsed = OpenAiAudioCodec.parseWav(decoded)
+                return if (wavParsed != null) {
+                    LocalApiTtsResult(
+                        pcm16Mono = OpenAiAudioCodec.downmixToMono16(wavParsed.first, wavParsed.third),
+                        sampleRate = wavParsed.second,
+                    )
+                } else {
+                    LocalApiTtsResult(pcm16Mono = decoded, sampleRate = sampleRate)
+                }
+            }
+        }
+        return LocalApiTtsResult(ByteArray(0), sampleRate, error = "TTS engine produced no audio bytes")
     }
 
     override fun cancel(requestId: String) {
