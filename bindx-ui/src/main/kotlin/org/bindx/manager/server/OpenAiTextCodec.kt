@@ -12,8 +12,11 @@ data class ParsedChatCompletionRequest(
     val toolsJson: String?,
     val temperature: Float?,
     val topP: Float?,
+    val topK: Int?,
     val maxTokens: Int?,
     val maxThoughtTokens: Int?,
+    val thoughtTier: String?,
+    val applyChatTemplate: Boolean?,
     val hasImages: Boolean,
     val imageDataUris: List<String>,
 )
@@ -25,8 +28,12 @@ data class ParsedResponsesRequest(
     val instructions: String?,
     val chatMessagesJson: String?,
     val toolsJson: String?,
+    val temperature: Float?,
+    val topP: Float?,
+    val topK: Int?,
     val maxOutputTokens: Int?,
     val maxThoughtTokens: Int?,
+    val thoughtTier: String?,
     val hasImages: Boolean,
     val imageDataUris: List<String>,
 )
@@ -104,13 +111,29 @@ object OpenAiTextCodec {
         } else {
             null
         }
+        val topK = if (obj.has("top_k") && !obj.isNull("top_k")) {
+            obj.optInt("top_k").takeIf { it > 0 }
+        } else {
+            null
+        }
         val maxTokens = when {
-            obj.has("max_completion_tokens") && !obj.isNull("max_completion_tokens") -> obj.optInt("max_completion_tokens")
-            obj.has("max_tokens") && !obj.isNull("max_tokens") -> obj.optInt("max_tokens")
+            obj.has("max_completion_tokens") && !obj.isNull("max_completion_tokens") -> obj.optInt("max_completion_tokens").takeIf { it > 0 }
+            obj.has("max_tokens") && !obj.isNull("max_tokens") -> obj.optInt("max_tokens").takeIf { it > 0 }
             else -> null
         }
         val reasoningEffort = obj.optString("reasoning_effort").takeIf { it.isNotBlank() }
-        val maxThoughtTokens = reasoningEffortToBudget(reasoningEffort)
+        val explicitThinkingBudget = when {
+            obj.has("thinking_budget") && !obj.isNull("thinking_budget") -> obj.optInt("thinking_budget")
+            obj.has("max_thought_tokens") && !obj.isNull("max_thought_tokens") -> obj.optInt("max_thought_tokens")
+            else -> null
+        }
+        val maxThoughtTokens = explicitThinkingBudget ?: reasoningEffortToBudget(reasoningEffort)
+        val thoughtTier = reasoningEffortToTier(reasoningEffort)
+        val applyChatTemplate = if (obj.has("apply_chat_template") && !obj.isNull("apply_chat_template")) {
+            obj.optBoolean("apply_chat_template")
+        } else {
+            null
+        }
 
         val messages = obj.optJSONArray("messages")
             ?: throw IllegalArgumentException("Missing required field: messages")
@@ -154,8 +177,11 @@ object OpenAiTextCodec {
             toolsJson = toolsJson,
             temperature = temperature,
             topP = topP,
+            topK = topK,
             maxTokens = maxTokens,
             maxThoughtTokens = maxThoughtTokens,
+            thoughtTier = thoughtTier,
+            applyChatTemplate = applyChatTemplate,
             hasImages = imageDataUris.isNotEmpty(),
             imageDataUris = imageDataUris,
         )
@@ -166,13 +192,29 @@ object OpenAiTextCodec {
         val model = obj.optString("model").takeIf { it.isNotBlank() }
         val stream = obj.optBoolean("stream", false)
         val instructions = obj.optString("instructions").takeIf { it.isNotBlank() }
+        val temperature = if (obj.has("temperature") && !obj.isNull("temperature")) {
+            obj.optDouble("temperature").toFloat()
+        } else {
+            null
+        }
+        val topP = if (obj.has("top_p") && !obj.isNull("top_p")) {
+            obj.optDouble("top_p").toFloat()
+        } else {
+            null
+        }
+        val topK = if (obj.has("top_k") && !obj.isNull("top_k")) {
+            obj.optInt("top_k").takeIf { it > 0 }
+        } else {
+            null
+        }
         val maxOutputTokens = if (obj.has("max_output_tokens") && !obj.isNull("max_output_tokens")) {
-            obj.optInt("max_output_tokens")
+            obj.optInt("max_output_tokens").takeIf { it > 0 }
         } else {
             null
         }
         val reasoningEffort = obj.optJSONObject("reasoning")?.optString("effort")?.takeIf { it.isNotBlank() }
         val maxThoughtTokens = reasoningEffortToBudget(reasoningEffort)
+        val thoughtTier = reasoningEffortToTier(reasoningEffort)
         val toolsJson = obj.optJSONArray("tools")?.toString()
 
         val imageDataUris = mutableListOf<String>()
@@ -223,8 +265,12 @@ object OpenAiTextCodec {
             instructions = instructions,
             chatMessagesJson = messagesArray.toString(),
             toolsJson = toolsJson,
+            temperature = temperature,
+            topP = topP,
+            topK = topK,
             maxOutputTokens = maxOutputTokens,
             maxThoughtTokens = maxThoughtTokens,
+            thoughtTier = thoughtTier,
             hasImages = imageDataUris.isNotEmpty(),
             imageDataUris = imageDataUris,
         )
@@ -386,8 +432,16 @@ object OpenAiTextCodec {
     private fun reasoningEffortToBudget(effort: String?): Int? = when (effort?.lowercase()) {
         "none", "off" -> 0
         "low" -> 256
-        "medium" -> 1024
+        "medium", "med" -> 1024
         "high" -> 4096
+        else -> null
+    }
+
+    private fun reasoningEffortToTier(effort: String?): String? = when (effort?.lowercase()) {
+        "none", "off" -> "off"
+        "low" -> "low"
+        "medium", "med" -> "med"
+        "high" -> "high"
         else -> null
     }
 

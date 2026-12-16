@@ -167,8 +167,11 @@ class OpenAiRouter(
             toolsJson = parsed.toolsJson,
             temperature = parsed.temperature,
             topP = parsed.topP,
+            topK = parsed.topK,
             maxTokens = parsed.maxTokens,
             maxThoughtTokens = parsed.maxThoughtTokens,
+            thoughtTier = parsed.thoughtTier,
+            applyChatTemplate = parsed.applyChatTemplate,
             allowWebApi = allowProxy,
             visionImages = visionImages,
         )
@@ -417,10 +420,12 @@ class OpenAiRouter(
             systemPrompt = parsed.instructions,
             chatMessagesJson = parsed.chatMessagesJson,
             toolsJson = parsed.toolsJson,
-            temperature = null,
-            topP = null,
+            temperature = parsed.temperature,
+            topP = parsed.topP,
+            topK = parsed.topK,
             maxTokens = parsed.maxOutputTokens,
             maxThoughtTokens = parsed.maxThoughtTokens,
+            thoughtTier = parsed.thoughtTier,
             allowWebApi = allowProxy,
             visionImages = visionImages,
         )
@@ -653,6 +658,18 @@ class OpenAiRouter(
         val model = obj.optString("model").takeIf { it.isNotBlank() }
         val size = obj.optString("size").takeIf { it.isNotBlank() }
         val n = obj.optInt("n", 1).coerceIn(1, 4)
+        val steps = when {
+            obj.has("steps") && !obj.isNull("steps") -> obj.optInt("steps", 0).coerceAtLeast(0)
+            obj.has("num_inference_steps") && !obj.isNull("num_inference_steps") -> obj.optInt("num_inference_steps", 0).coerceAtLeast(0)
+            else -> 0
+        }
+        val cfgScale = when {
+            obj.has("cfg_scale") && !obj.isNull("cfg_scale") -> obj.optDouble("cfg_scale", 0.0).toFloat().coerceAtLeast(0f)
+            obj.has("guidance_scale") && !obj.isNull("guidance_scale") -> obj.optDouble("guidance_scale", 0.0).toFloat().coerceAtLeast(0f)
+            else -> 0f
+        }
+        val seed = if (obj.has("seed") && !obj.isNull("seed")) obj.optLong("seed", 0L) else 0L
+        val negativePrompt = obj.optString("negative_prompt").takeIf { it.isNotBlank() }
         val responseFormat = obj.optString("response_format", "b64_json").trim().lowercase()
         if (responseFormat != "b64_json") {
             return HttpResult.Buffered.openAiError(
@@ -677,6 +694,10 @@ class OpenAiRouter(
             prompt = prompt,
             size = size,
             count = n,
+            steps = steps,
+            cfgScale = cfgScale,
+            seed = seed,
+            negativePrompt = negativePrompt,
             allowWebApi = allowProxy,
         )
         val result = backend.generateImages(imgReq)

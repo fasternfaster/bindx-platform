@@ -46,10 +46,13 @@ data class LocalApiTextRequest(
     val systemPrompt: String?,
     val chatMessagesJson: String?,
     val toolsJson: String?,
-    val temperature: Float?,
-    val topP: Float?,
-    val maxTokens: Int?,
-    val maxThoughtTokens: Int?,
+    val temperature: Float? = null,
+    val topP: Float? = null,
+    val topK: Int? = null,
+    val maxTokens: Int? = null,
+    val maxThoughtTokens: Int? = null,
+    val thoughtTier: String? = null,
+    val applyChatTemplate: Boolean? = null,
     val allowWebApi: Boolean,
     val visionImages: List<DecodedVisionImage> = emptyList(),
 )
@@ -91,6 +94,10 @@ data class LocalApiImageRequest(
     val prompt: String,
     val size: String?,
     val count: Int = 1,
+    val steps: Int = 0,
+    val cfgScale: Float = 0f,
+    val seed: Long = 0L,
+    val negativePrompt: String? = null,
     val allowWebApi: Boolean,
 )
 
@@ -220,9 +227,13 @@ class BindXLocalApiBackend(
             return@flow
         }
         val textParams = TextGenerationParams(
-            temperature = request.temperature ?: 0.7f,
-            topP = request.topP ?: 0.9f,
-            maxTokens = request.maxTokens ?: 1024,
+            temperature = request.temperature,
+            topP = request.topP,
+            topK = request.topK,
+            maxTokens = request.maxTokens,
+            maxThoughtTokens = request.maxThoughtTokens,
+            thoughtTier = request.thoughtTier,
+            applyChatTemplate = request.applyChatTemplate,
         )
         val attributedSession = "${request.virtualPackageName}|openai-${UUID.randomUUID()}"
         var baseRequest = InferenceRequest(
@@ -389,7 +400,13 @@ class BindXLocalApiBackend(
                 executionMode = ExecutionMode.INTERACTIVE,
                 allowWebApi = request.allowWebApi,
                 sessionId = attributedSession,
-                imageParams = ImageGenerationParams(seedRandom = true),
+                imageParams = ImageGenerationParams(
+                    steps = request.steps,
+                    cfgScale = request.cfgScale,
+                    seed = request.seed,
+                    negativePrompt = request.negativePrompt,
+                    seedRandom = request.seed == 0L,
+                ),
             )
             var imageBytes: ByteArray? = null
             var errMsg: String? = null

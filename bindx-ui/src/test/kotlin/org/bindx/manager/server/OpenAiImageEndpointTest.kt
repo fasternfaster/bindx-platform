@@ -63,6 +63,10 @@ class OpenAiImageEndpointTest {
                 {
                   "model": "sd-1.5-qnn",
                   "prompt": "A neon mountain sunrise",
+                  "negative_prompt": "blurry, watermark",
+                  "steps": 24,
+                  "cfg_scale": 7.5,
+                  "seed": 4242,
                   "size": "512x512",
                   "n": 2,
                   "response_format": "b64_json"
@@ -94,6 +98,10 @@ class OpenAiImageEndpointTest {
                 val decoded = Base64.getDecoder().decode(data.getJSONObject(0).getString("b64_json"))
                 assertArrayEquals(fakePngBytes, decoded)
                 assertEquals("A neon mountain sunrise", backend.lastRequest!!.prompt)
+                assertEquals("blurry, watermark", backend.lastRequest!!.negativePrompt)
+                assertEquals(24, backend.lastRequest!!.steps)
+                assertEquals(7.5f, backend.lastRequest!!.cfgScale, 0.001f)
+                assertEquals(4242L, backend.lastRequest!!.seed)
                 assertEquals("512x512", backend.lastRequest!!.size)
             }
         } finally {
