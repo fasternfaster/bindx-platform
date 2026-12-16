@@ -40,6 +40,7 @@ import org.bindx.manager.server.LocalApiServerService
 import org.bindx.manager.server.LocalApiServerStateHolder
 import org.bindx.manager.server.NetworkAddressResolver
 import org.bindx.runtime.common.ui.CompactSwitch
+import org.bindx.runtime.common.ui.InfoIconButton
 
 /**
  * BindX Manager Settings card for controlling the Local & LAN OpenAI-Compatible API Server (SEC-08.1).
@@ -68,7 +69,26 @@ fun LocalApiServerCard(
         "http"
     }
     val displayPort = if (status.running) status.port else config.port
-    val displayBaseUrl = "$displayScheme://$previewHost:$displayPort/v1"
+    val displayBaseUrl = "$displayScheme://$previewHost:$displayPort"
+    val endpointsTooltipText = remember(displayBaseUrl) {
+        buildString {
+            appendLine("Base URL (paste into OpenAI-compatible apps):")
+            appendLine(displayBaseUrl)
+            appendLine()
+            appendLine("Most apps automatically append /v1/... to the base URL.")
+            appendLine()
+            appendLine("Modality Endpoints:")
+            appendLine("• Models: GET $displayBaseUrl/v1/models")
+            appendLine("• Text & Vision (Chat): POST $displayBaseUrl/v1/chat/completions")
+            appendLine("• Text & Vision (Responses): POST $displayBaseUrl/v1/responses")
+            appendLine("• Speech-to-Text (STT): POST $displayBaseUrl/v1/audio/transcriptions")
+            appendLine("• Text-to-Speech (TTS): POST $displayBaseUrl/v1/audio/speech")
+            appendLine("• Image Generation: POST $displayBaseUrl/v1/images/generations")
+            appendLine("• Health Check: GET $displayBaseUrl/health")
+            appendLine()
+            append("All /v1/* endpoints require Authorization: Bearer <API Key> and the matching modality grant in BindX.")
+        }
+    }
 
     fun saveAndApply(updated: LocalApiServerConfig) {
         config = updated
@@ -150,8 +170,14 @@ fun LocalApiServerCard(
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
                     )
+                    InfoIconButton(
+                        title = "OpenAI API Endpoints",
+                        infoText = endpointsTooltipText,
+                        iconTint = Color(0xFF80D8FF),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
                     OutlinedButton(
                         onClick = { copyToClipboard(context, "BindX OpenAI API URL", displayBaseUrl) },
                         border = BorderStroke(1.dp, Color(0xFF333333)),

@@ -37,7 +37,7 @@ data class LocalApiServerStatus(
 ) {
     val scheme: String get() = if (useHttps) "https" else "http"
     val originUrl: String get() = "$scheme://$hostDisplay:$port"
-    val baseUrl: String get() = "$originUrl/v1"
+    val baseUrl: String get() = originUrl
     val healthUrl: String get() = "$originUrl/health"
 }
 
