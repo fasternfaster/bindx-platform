@@ -35,6 +35,7 @@ import org.bindx.chat.R
 import org.bindx.chat.audio.PipelineConcurrencyDecision
 import org.bindx.chat.audio.PipelineExecutionMode
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.ui.theme.LocalSpokeColors
 
 private val TextModalityColor = Color(0xFFF59E0B)
 private val TtsModalityColor = Color(0xFF10B981)
@@ -90,13 +91,14 @@ fun PipelineExecutionBadge(
         return
     }
 
+    val spoke = LocalSpokeColors.current
     var showDialog by remember { mutableStateOf(false) }
     val isSerial = decision.mode == PipelineExecutionMode.SERIAL
-    val borderTint = if (isSerial) decision.firstModality.tint.copy(alpha = 0.45f) else Color(0xFF38BDF8).copy(alpha = 0.45f)
+    val borderTint = if (isSerial) decision.firstModality.tint.copy(alpha = 0.45f) else spoke.accentBlue.copy(alpha = 0.45f)
 
     Surface(
         shape = RoundedCornerShape(4.dp),
-        color = Color(0xFF1E293B),
+        color = spoke.surfaceChip,
         border = BorderStroke(1.dp, borderTint),
         modifier = modifier
             .height(30.dp)
@@ -116,7 +118,7 @@ fun PipelineExecutionBadge(
             if (isSerial) {
                 Text(
                     text = "➔",
-                    color = Color(0xFF94A3B8),
+                    color = spoke.textMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -151,8 +153,9 @@ fun PipelineExecutionExplainerDialog(
     decision: PipelineConcurrencyDecision,
     onDismiss: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     val isSerial = decision.mode == PipelineExecutionMode.SERIAL
-    val accentColor = if (isSerial) decision.firstModality.tint else Color(0xFF38BDF8)
+    val accentColor = if (isSerial) decision.firstModality.tint else spoke.accentBlue
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -165,7 +168,7 @@ fun PipelineExecutionExplainerDialog(
                     text = if (isSerial) "Serial Pipeline Execution" else "Parallel Pipeline Execution",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = spoke.textPrimary,
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -181,7 +184,7 @@ fun PipelineExecutionExplainerDialog(
                     if (isSerial) {
                         Text(
                             text = "  ➔  ",
-                            color = Color(0xFF94A3B8),
+                            color = spoke.textMuted,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -209,7 +212,7 @@ fun PipelineExecutionExplainerDialog(
                 Text(
                     text = decision.reasonDetail,
                     fontSize = 13.sp,
-                    color = Color(0xFFCBD5E1),
+                    color = spoke.textSecondary,
                     lineHeight = 18.sp,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -229,16 +232,16 @@ fun PipelineExecutionExplainerDialog(
                         "In Parallel mode, speech-out synthesizes completed sentences in real-time while subsequent text tokens continue streaming."
                     },
                     fontSize = 12.sp,
-                    color = Color(0xFF94A3B8),
+                    color = spoke.textMuted,
                     lineHeight = 16.sp,
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Got it", color = Color.White)
+                Text("Got it", color = spoke.accentBlue)
             }
         },
-        containerColor = Color(0xFF1E293B),
+        containerColor = spoke.surfaceOverlay,
     )
 }

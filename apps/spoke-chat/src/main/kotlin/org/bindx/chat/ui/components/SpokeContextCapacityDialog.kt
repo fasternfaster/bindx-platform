@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -228,10 +230,11 @@ fun SpokeContextCapacityDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        val spoke = LocalSpokeColors.current
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF1E1E1E),
-            border = BorderStroke(1.dp, Color(0xFF333333)),
+            color = spoke.surfaceOverlay,
+            border = BorderStroke(1.dp, spoke.borderSubtle),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .heightIn(max = dialogMaxHeight),
@@ -255,14 +258,14 @@ fun SpokeContextCapacityDialog(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Speed, contentDescription = null, tint = statusColor, modifier = Modifier.size(24.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Context Capacity", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 18.sp)
+                            Text("Context Capacity", fontWeight = FontWeight.Bold, color = spoke.textPrimary, fontSize = 18.sp)
                         }
                         TextButton(onClick = onDismiss) {
-                            Text("Close", color = Color(0xFF80D8FF), fontWeight = FontWeight.SemiBold)
+                            Text("Close", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
-                    HorizontalDivider(color = Color(0xFF333333))
+                    HorizontalDivider(color = spoke.borderSubtle)
                 }
 
                 Column(
@@ -291,7 +294,7 @@ fun SpokeContextCapacityDialog(
                 )
                 Text(
                     text = "Active Model: $modelName",
-                    color = Color(0xFFCCCCCC),
+                    color = spoke.textSecondary,
                     fontSize = 13.sp,
                 )
                 if (!state.isCloud && state.showAdjustControls) {
@@ -303,7 +306,7 @@ fun SpokeContextCapacityDialog(
                     }
                     Text(
                         text = ceilingLine,
-                        color = Color(0xFF90CAF9),
+                        color = spoke.accentBlue,
                         fontSize = 12.sp,
                     )
                 }
@@ -314,7 +317,7 @@ fun SpokeContextCapacityDialog(
                     fraction < 0.90f -> "Context approaching capacity. Compression is recommended."
                     else -> "Context is nearly full! Compress context to avoid token truncation or slowdown."
                 }
-                Text(text = statusDesc, color = Color(0xFFAAAAAA), fontSize = 12.sp, lineHeight = 16.sp)
+                Text(text = statusDesc, color = spoke.textMuted, fontSize = 12.sp, lineHeight = 16.sp)
 
                 if (onCompressContext != null) {
                     Button(
@@ -322,7 +325,7 @@ fun SpokeContextCapacityDialog(
                             onDismiss()
                             onCompressContext()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5)),
+                        colors = ButtonDefaults.buttonColors(containerColor = spoke.accentBlue),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.Compress, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -337,30 +340,30 @@ fun SpokeContextCapacityDialog(
                             onDismiss()
                             onTuneInBindX()
                         },
-                        border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.55f)),
+                        border = BorderStroke(1.dp, spoke.accentBlue.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(
                             Icons.Default.Tune,
                             contentDescription = null,
-                            tint = Color(0xFF80D8FF),
+                            tint = spoke.accentBlue,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             "Tune in BindX",
-                            color = Color(0xFF80D8FF),
+                            color = spoke.accentBlue,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
 
                 if (state.isCloud && !state.showAdjustControls) {
-                    HorizontalDivider(color = Color(0xFF333333))
+                    HorizontalDivider(color = spoke.borderSubtle)
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF1E1E1E),
-                        border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+                        color = spoke.surfaceCard,
+                        border = BorderStroke(1.dp, spoke.borderSubtle),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -370,23 +373,23 @@ fun SpokeContextCapacityDialog(
                         ) {
                             Text(
                                 "Adjust context",
-                                color = Color(0xFF757575),
+                                color = spoke.textMuted,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                             )
                             Text(
                                 "Server-controlled",
-                                color = Color(0xFF757575),
+                                color = spoke.textMuted,
                                 fontSize = 11.sp,
                             )
                         }
                     }
                 } else if (state.showAdjustControls) {
-                    HorizontalDivider(color = Color(0xFF333333))
+                    HorizontalDivider(color = spoke.borderSubtle)
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF252525),
-                        border = BorderStroke(1.dp, Color(0xFF363636)),
+                        color = spoke.surfaceChip,
+                        border = BorderStroke(1.dp, spoke.borderSubtle),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { adjustExpanded = !adjustExpanded },
@@ -401,7 +404,7 @@ fun SpokeContextCapacityDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     "Adjust context",
-                                    color = Color.White,
+                                    color = spoke.textPrimary,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp,
                                 )
@@ -411,14 +414,14 @@ fun SpokeContextCapacityDialog(
                                     } else {
                                         "Ceiling, RAM impact, and dynamic grow-to-ceiling"
                                     },
-                                    color = Color(0xFF9E9E9E),
+                                    color = spoke.textMuted,
                                     fontSize = 11.sp,
                                 )
                             }
                             Icon(
                                 imageVector = if (adjustExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = if (adjustExpanded) "Collapse" else "Expand",
-                                tint = Color(0xFF80D8FF),
+                                tint = spoke.accentBlue,
                             )
                         }
                     }
@@ -513,16 +516,16 @@ fun SpokeContextCapacityDialog(
                                     entry = exactEntry,
                                     current = editedContext.toString(),
                                     label = "Tokens ($minTyped - $maxTyped)",
-                                    accent = Color(0xFF00E676),
+                                    accent = spoke.accentGreen,
                                     decimal = false,
-                                    textColor = Color.White,
+                                    textColor = spoke.textPrimary,
                                     onCommit = { applyTyped(it) },
                                 )
                                 if (tuning.recommendedContext > 0) {
                                     Text(
                                         "Recommended: ${tuning.recommendedContext} (${tuning.recommendedSource})",
                                         fontSize = 11.sp,
-                                        color = Color(0xFF81C784),
+                                        color = spoke.accentGreen,
                                     )
                                 }
                                 CommonLinearContextSlider(
@@ -544,14 +547,14 @@ fun SpokeContextCapacityDialog(
                                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                             Text(
                                                 "Grow to ceiling",
-                                                color = Color.White,
+                                                color = spoke.textPrimary,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 13.sp,
                                             )
                                             Text(
                                                 "Start compact (512 steps) to fit prompt + $replyBudget reply tokens, " +
                                                     "rising by $riseStep up to $editedContext tokens. Reloads drop warm KV.",
-                                                color = Color(0xFF9E9E9E),
+                                                color = spoke.textMuted,
                                                 fontSize = 11.sp,
                                                 lineHeight = 14.sp,
                                             )
@@ -569,7 +572,7 @@ fun SpokeContextCapacityDialog(
                 }
 
                 if (activeTuning != null) {
-                    HorizontalDivider(color = Color(0xFF333333))
+                    HorizontalDivider(color = spoke.borderSubtle)
                     Button(
                         onClick = {
                             val pendingTyped = exactEntry.finish()
@@ -582,8 +585,8 @@ fun SpokeContextCapacityDialog(
                         },
                         enabled = !isSavingTuning,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF00E676),
-                            contentColor = Color.Black,
+                            containerColor = if (spoke.isDark) Color(0xFF00E676) else spoke.accentGreen,
+                            contentColor = if (spoke.isDark) Color.Black else spoke.textOnAccent,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -617,6 +620,7 @@ private fun ContextBreakdownBar(
     breakdown: ContextTokenBreakdown,
     onShowLegend: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -626,7 +630,7 @@ private fun ContextBreakdownBar(
                 .weight(1f)
                 .height(10.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(Color(0xFF2D3138)),
+                .background(if (spoke.isDark) Color(0xFF2D3138) else spoke.surfaceChip),
         ) {
             val window = breakdown.windowTokens.coerceAtLeast(1).toFloat()
             val totalUsedFrac = (breakdown.totalUsedTokens.toFloat() / window).coerceIn(0f, 1f)
@@ -672,6 +676,7 @@ private fun ContextBreakdownLegendDialog(
     breakdown: ContextTokenBreakdown,
     onDismiss: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     val rows = listOf(
         Triple(CONTEXT_COLOR_TOOLS_SYSTEM, "Tool definitions & system prompt", breakdown.toolsAndSystemTokens),
         Triple(CONTEXT_COLOR_TOOL_CALLS, "Tool calls & responses", breakdown.toolCallsTokens),
@@ -680,9 +685,9 @@ private fun ContextBreakdownLegendDialog(
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2A2A2A),
+        containerColor = spoke.surfaceOverlay,
         title = {
-            Text("Context Breakdown", color = Color.White, fontWeight = FontWeight.Medium)
+            Text("Context Breakdown", color = spoke.textPrimary, fontWeight = FontWeight.Medium)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -700,13 +705,13 @@ private fun ContextBreakdownLegendDialog(
                         )
                         Text(
                             text = label,
-                            color = Color(0xFFDDDDDD),
+                            color = spoke.textPrimary,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "$tokens tok",
-                            color = Color(0xFFB0BEC5),
+                            color = spoke.textSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -714,14 +719,14 @@ private fun ContextBreakdownLegendDialog(
                 }
                 Text(
                     text = "Total used (${breakdown.totalUsedTokens} / ${breakdown.windowTokens} tokens) is anchored to the runtime context token count.",
-                    color = Color(0xFF9E9E9E),
+                    color = spoke.textMuted,
                     fontSize = 12.sp,
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFF64B5F6))
+                Text("Close", color = spoke.accentBlue)
             }
         },
     )

@@ -26,8 +26,10 @@ import org.bindx.chat.data.ComposerQuote
 import org.bindx.chat.data.InlineQuoteCodec
 import org.bindx.chat.routing.SlashCommandCatalog
 import org.bindx.chat.tools.SpokeSkill
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.core.ImageGenerationParams
 import org.bindx.runtime.common.ui.chat.ChatComposer
+import org.bindx.runtime.common.ui.chat.ChatComposerDefaults
 import org.bindx.runtime.common.ui.chat.ComposerMic
 import org.bindx.runtime.common.ui.chat.ComposerState
 import org.bindx.runtime.common.ui.chat.rememberAttachmentThumbnail
@@ -76,6 +78,7 @@ fun ChatInputDock(
     onClearDraftImageParams: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val spoke = LocalSpokeColors.current
     var showAttachMenu by remember { mutableStateOf(false) }
 
     Column(
@@ -89,8 +92,8 @@ fun ChatInputDock(
         AnimatedVisibility(visible = slashSuggestions.isNotEmpty() && !isGenerating) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF1E2126),
-                border = BorderStroke(1.dp, Color(0xFF343A44)),
+                color = spoke.surfaceCardElevated,
+                border = BorderStroke(1.dp, spoke.borderStrong),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 6.dp),
@@ -114,12 +117,12 @@ fun ChatInputDock(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.title,
-                                    color = if (item.isSkill) Color(0xFF81C784) else Color(0xFF80D8FF),
+                                    color = if (item.isSkill) spoke.accentGreen else spoke.accentCyan,
                                     fontSize = 12.sp,
                                 )
                                 Text(
                                     text = item.subtitle,
-                                    color = Color(0xFF90A4AE),
+                                    color = spoke.textMuted,
                                     fontSize = 10.sp,
                                     maxLines = 1,
                                 )
@@ -133,8 +136,8 @@ fun ChatInputDock(
         if (draftImageParams != null) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF22252A),
-                border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f)),
+                color = spoke.surfaceCardElevated,
+                border = BorderStroke(1.dp, spoke.accentAmber.copy(alpha = 0.5f)),
                 modifier = Modifier
                     .padding(bottom = 6.dp)
                     .clickable { onOpenImageTuning() },
@@ -144,7 +147,7 @@ fun ChatInputDock(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(13.dp))
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = spoke.accentAmber, modifier = Modifier.size(13.dp))
                     Text(
                         text = buildString {
                             append("Image params:")
@@ -153,13 +156,13 @@ fun ChatInputDock(
                             if (draftImageParams.seed > 0L) append(" seed ${draftImageParams.seed}")
                             if (!draftImageParams.negativePrompt.isNullOrBlank()) append(" +neg")
                         },
-                        color = Color(0xFFFFE082),
+                        color = spoke.accentAmber,
                         fontSize = 11.sp,
                     )
                     Icon(
                         Icons.Default.Close,
                         contentDescription = "Clear image params",
-                        tint = Color(0xFF9E9E9E),
+                        tint = spoke.iconMuted,
                         modifier = Modifier
                             .size(13.dp)
                             .clickable { onClearDraftImageParams() },
@@ -179,8 +182,8 @@ fun ChatInputDock(
                 items(attachments, key = { it.id }) { item ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF262626),
-                        border = BorderStroke(1.dp, Color(0xFF383838)),
+                        color = spoke.surfaceCard,
+                        border = BorderStroke(1.dp, spoke.borderSubtle),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -254,7 +257,7 @@ fun ChatInputDock(
                                 Icon(
                                     if (item.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
                                     contentDescription = null,
-                                    tint = Color(0xFF64B5F6),
+                                    tint = spoke.accentBlue,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
@@ -263,7 +266,7 @@ fun ChatInputDock(
                                 Text(
                                     text = item.name,
                                     fontSize = 12.sp,
-                                    color = Color.White,
+                                    color = spoke.textPrimary,
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = 140.dp),
@@ -273,7 +276,7 @@ fun ChatInputDock(
                             Icon(
                                 Icons.Default.Close,
                                 contentDescription = "Remove",
-                                tint = Color(0xFF9E9E9E),
+                                tint = spoke.iconMuted,
                                 modifier = Modifier
                                     .size(14.dp)
                                     .clickable { onRemoveAttachment(item.id) },
@@ -301,6 +304,7 @@ fun ChatInputDock(
             ),
             onSend = onSendClick,
             onStop = onStopClick,
+            colors = if (spoke.isDark) ChatComposerDefaults.darkColors() else ChatComposerDefaults.lightColors(),
             visualTransformation = quoteVisualTransformation,
             mic = ComposerMic(
                 onToggle = onMicClick,
@@ -319,7 +323,7 @@ fun ChatInputDock(
                         Icon(
                             Icons.Default.Add,
                             contentDescription = "Attach",
-                            tint = Color(0xFFB0BEC5),
+                            tint = spoke.iconSecondary,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -352,16 +356,18 @@ private fun SpokeAttachMenu(
     onAttachVideoClick: () -> Unit,
     onOpenImageTuning: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
+        containerColor = spoke.surfaceOverlay,
     ) {
         DropdownMenuItem(
             text = {
                 Column {
-                    Text("Take Photo", color = if (hasLocalVision) Color.White else Color(0xFF9E9E9E))
+                    Text("Take Photo", color = if (hasLocalVision) spoke.textPrimary else spoke.textMuted)
                     if (!hasLocalVision) {
-                        Text("No Vision Model installed", fontSize = 10.sp, color = Color(0xFFFFB74D))
+                        Text("No Vision Model installed", fontSize = 10.sp, color = spoke.accentAmber)
                     }
                 }
             },
@@ -370,25 +376,25 @@ private fun SpokeAttachMenu(
                 onTakePhotoClick()
             },
             leadingIcon = {
-                Icon(Icons.Default.CameraAlt, contentDescription = null, tint = if (hasLocalVision) Color(0xFF80D8FF) else Color.Gray)
+                Icon(Icons.Default.CameraAlt, contentDescription = null, tint = if (hasLocalVision) spoke.accentCyan else spoke.iconMuted)
             },
         )
         DropdownMenuItem(
-            text = { Text("Attach Document (.txt, .md, code)") },
+            text = { Text("Attach Document (.txt, .md, code)", color = spoke.textPrimary) },
             onClick = {
                 onDismiss()
                 onAttachFileClick()
             },
             leadingIcon = {
-                Icon(Icons.Default.UploadFile, contentDescription = null, tint = Color(0xFF81C784))
+                Icon(Icons.Default.UploadFile, contentDescription = null, tint = spoke.accentGreen)
             },
         )
         DropdownMenuItem(
             text = {
                 Column {
-                    Text("Upload Photo / Image", color = if (hasLocalVision) Color.White else Color(0xFF9E9E9E))
+                    Text("Upload Photo / Image", color = if (hasLocalVision) spoke.textPrimary else spoke.textMuted)
                     if (!hasLocalVision) {
-                        Text("No Vision Model installed", fontSize = 10.sp, color = Color(0xFFFFB74D))
+                        Text("No Vision Model installed", fontSize = 10.sp, color = spoke.accentAmber)
                     }
                 }
             },
@@ -397,12 +403,12 @@ private fun SpokeAttachMenu(
                 onAttachImageClick()
             },
             leadingIcon = {
-                Icon(Icons.Default.Image, contentDescription = null, tint = if (hasLocalVision) Color(0xFF64B5F6) else Color.Gray)
+                Icon(Icons.Default.Image, contentDescription = null, tint = if (hasLocalVision) spoke.accentBlue else spoke.iconMuted)
             },
         )
         if (hasVideoModel) {
             DropdownMenuItem(
-                text = { Text("Attach Video") },
+                text = { Text("Attach Video", color = spoke.textPrimary) },
                 onClick = {
                     onDismiss()
                     onAttachVideoClick()
@@ -413,13 +419,13 @@ private fun SpokeAttachMenu(
             )
         }
         DropdownMenuItem(
-            text = { Text("Image Generation Settings") },
+            text = { Text("Image Generation Settings", color = spoke.textPrimary) },
             onClick = {
                 onDismiss()
                 onOpenImageTuning()
             },
             leadingIcon = {
-                Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFFFFB74D))
+                Icon(Icons.Default.Tune, contentDescription = null, tint = spoke.accentAmber)
             },
         )
     }

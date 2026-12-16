@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.tools.AskUserPrompt
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /** Shown above the composer until the user picks a choice or sends their own answer. */
@@ -28,19 +29,20 @@ internal fun AskUserCard(
     prompt: AskUserPrompt,
     onChoose: (String) -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics { contentDescription = prompt.question },
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF1E1E1E),
-        border = BorderStroke(0.5.dp, Color(0xFF546E7A)),
+        color = spoke.surfaceCardElevated,
+        border = BorderStroke(0.5.dp, spoke.borderStrong),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
                 text = prompt.question,
-                color = Color.White,
+                color = spoke.textPrimary,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
                 modifier = Modifier
@@ -61,7 +63,7 @@ internal fun AskUserCard(
                     ) {
                         Text(
                             text = label,
-                            color = Color(0xFF64B5F6),
+                            color = spoke.accentBlue,
                             fontSize = 14.sp,
                             textAlign = TextAlign.Start,
                             modifier = Modifier.fillMaxWidth(),

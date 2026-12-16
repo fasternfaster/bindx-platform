@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,15 +148,29 @@ fun CommonModelRamFootprintCard(
     estimate: CommonModelRamEstimate,
     modifier: Modifier = Modifier,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val cardBg = if (isLight) Color.White else Color(0xFF252525)
+    val defaultBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF333333)
+    val highBorder = if (isLight) Color(0xFFC62828) else Color(0xFFFF5252)
+    val mildBorder = if (isLight) Color(0xFFEF6C00).copy(alpha = 0.6f) else Color(0xFFFFA000).copy(alpha = 0.6f)
+    val titleColor = if (isLight) Color(0xFF141820) else Color.White
+    val detailColor = if (isLight) Color(0xFF424E5C) else Color(0xFFAAAAAA)
+    val freeRamColor = if (isLight) Color(0xFF0277BD) else Color(0xFF80D8FF)
+    val totalColor = when {
+        estimate.isHighPressure -> if (isLight) Color(0xFFC62828) else Color(0xFFFF5252)
+        estimate.isMildPressure -> if (isLight) Color(0xFF9A5B00) else Color(0xFFFFB74D)
+        else -> if (isLight) Color(0xFF2E7D32) else Color(0xFF00E676)
+    }
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
             1.dp,
             when {
-                estimate.isHighPressure -> Color(0xFFFF5252)
-                estimate.isMildPressure -> Color(0xFFFFA000).copy(alpha = 0.6f)
-                else -> Color(0xFF333333)
+                estimate.isHighPressure -> highBorder
+                estimate.isMildPressure -> mildBorder
+                else -> defaultBorder
             },
         ),
         modifier = modifier.fillMaxWidth(),
@@ -165,33 +180,29 @@ fun CommonModelRamFootprintCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Estimated RAM Footprint", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
+                Text("Estimated RAM Footprint", fontWeight = FontWeight.Bold, color = titleColor, fontSize = 13.sp)
                 Text(
                     "${estimate.totalEstimatedMb} MB",
                     fontWeight = FontWeight.Bold,
-                    color = when {
-                        estimate.isHighPressure -> Color(0xFFFF5252)
-                        estimate.isMildPressure -> Color(0xFFFFB74D)
-                        else -> Color(0xFF00E676)
-                    },
+                    color = totalColor,
                     fontSize = 13.sp,
                 )
             }
             if (estimate.moeCacheMb > 0) {
-                Text("• Resident Weights: ${estimate.weightMb} MB (MoE expert-streamed)", fontSize = 11.sp, color = Color(0xFFAAAAAA))
-                Text("• MoE Expert Cache: ${estimate.moeCacheMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                Text("• Resident Weights: ${estimate.weightMb} MB (MoE expert-streamed)", fontSize = 11.sp, color = detailColor)
+                Text("• MoE Expert Cache: ${estimate.moeCacheMb} MB", fontSize = 11.sp, color = detailColor)
             } else {
-                Text("• Weights: ${estimate.weightMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                Text("• Weights: ${estimate.weightMb} MB", fontSize = 11.sp, color = detailColor)
             }
             if (estimate.contextTokens > 0) {
                 Text(
                     "• KV Cache: ${estimate.kvCacheMb} MB (at ${estimate.contextTokens} tokens)",
                     fontSize = 11.sp,
-                    color = Color(0xFFAAAAAA),
+                    color = detailColor,
                 )
             }
             if (estimate.cacheOverheadMb > 0) {
-                Text("• Cache Overhead: ${estimate.cacheOverheadMb} MB (Compilation/LUT buffer)", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                Text("• Cache Overhead: ${estimate.cacheOverheadMb} MB (Compilation/LUT buffer)", fontSize = 11.sp, color = detailColor)
             }
             Text(
                 if (estimate.moeCacheMb > 0) {
@@ -200,25 +211,25 @@ fun CommonModelRamFootprintCard(
                     "• Scratch Buffer: ${estimate.scratchMb} MB"
                 },
                 fontSize = 11.sp,
-                color = Color(0xFFAAAAAA),
+                color = detailColor,
             )
             Text(
                 "• Device Free RAM: ${estimate.availRamMb} MB / ${estimate.totalRamMb} MB Total (${(estimate.ofTotal * 100).roundToInt()}% of total)",
                 fontSize = 11.sp,
-                color = Color(0xFF80D8FF),
+                color = freeRamColor,
             )
 
             if (estimate.isHighPressure) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0x33FF5252),
+                    color = if (isLight) Color(0xFFFCE2E2) else Color(0x33FF5252),
                 ) {
                     Text(
                         "⚠️ High memory pressure: estimated footprint is a large share of total device RAM " +
                             "(≥75% of total, or exceeds free + reclaimable headroom on a constrained device). " +
                             "Lower context size to reduce LMK risk.",
-                        color = Color(0xFFFF8A80),
+                        color = if (isLight) Color(0xFFB71C1C) else Color(0xFFFF8A80),
                         fontSize = 11.sp,
                         modifier = Modifier.padding(8.dp),
                     )
@@ -227,12 +238,12 @@ fun CommonModelRamFootprintCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0x33FFA000),
+                    color = if (isLight) Color(0xFFFFF0D4) else Color(0x33FFA000),
                 ) {
                     Text(
                         "ℹ️ Footprint exceeds currently free RAM, but total device memory is ample " +
                             "(Android can reclaim). Usually fine — lower context only if you see kills or jank.",
-                        color = Color(0xFFFFE0B2),
+                        color = if (isLight) Color(0xFF8A4B00) else Color(0xFFFFE0B2),
                         fontSize = 11.sp,
                         modifier = Modifier.padding(8.dp),
                     )
@@ -264,14 +275,27 @@ fun RamEstimatorDialog(
         estimateCommonModelRam(context, weightBytes, currentCtx, cacheOverheadMb, moeCacheMb)
     }
 
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val dialogSurface = if (isLight) Color(0xFFFDFEFE) else Color(0xFF1E1E1E)
+    val dialogBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF333333)
+    val titleColor = if (isLight) Color(0xFF141820) else Color.White
+    val accentGreen = if (isLight) Color(0xFF2E7D32) else Color(0xFF00E676)
+    val accentBlue = if (isLight) Color(0xFF1565C0) else Color(0xFF80D8FF)
+    val modelColor = if (isLight) Color(0xFF1565C0) else Color(0xFF90CAF9)
+    val mutedColor = if (isLight) Color(0xFF5A6675) else Color(0xFFAAAAAA)
+    val chipBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF2C323D)
+    val chipBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF3F4756)
+    val iconTint = if (isLight) Color(0xFF424E5C) else Color.LightGray
+    val inactiveTrack = if (isLight) Color(0xFFD0D7DE) else Color(0xFF424242)
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF1E1E1E),
-            border = BorderStroke(1.dp, Color(0xFF333333)),
+            color = dialogSurface,
+            border = BorderStroke(1.dp, dialogBorder),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .padding(vertical = 16.dp),
@@ -287,22 +311,22 @@ fun RamEstimatorDialog(
                 ) {
                     Text(
                         "RAM Footprint Estimator",
-                        color = Color.White,
+                        color = titleColor,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                     )
                     TextButton(onClick = onDismiss) {
-                        Text("Close", color = Color(0xFF00E676), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Close", color = accentGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Text(
                     modelName,
-                    color = Color(0xFF90CAF9),
+                    color = modelColor,
                     fontSize = 12.sp,
                     maxLines = 1,
                 )
 
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(color = dialogBorder)
 
                 // Context display + Direct Entry Tap
                 Row(
@@ -312,13 +336,13 @@ fun RamEstimatorDialog(
                 ) {
                     Text(
                         "Context Size:",
-                        color = Color(0xFFAAAAAA),
+                        color = mutedColor,
                         fontSize = 12.sp,
                     )
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = Color(0xFF2C323D),
-                        border = BorderStroke(1.dp, Color(0xFF3F4756)),
+                        color = chipBg,
+                        border = BorderStroke(1.dp, chipBorder),
                         modifier = Modifier.clickable {
                             val saved = exactEntry.takeBadgeTap(currentCtx.toString())
                             if (saved != null) {
@@ -328,7 +352,7 @@ fun RamEstimatorDialog(
                     ) {
                         Text(
                             text = "$currentCtx tokens",
-                            color = Color(0xFF80D8FF),
+                            color = accentBlue,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -341,7 +365,7 @@ fun RamEstimatorDialog(
                     entry = exactEntry,
                     current = currentCtx.toString(),
                     label = "Context Tokens (512 - 32768)",
-                    accent = Color(0xFF00E676),
+                    accent = accentGreen,
                     onCommit = { raw ->
                         raw.toIntOrNull()?.let { currentCtx = it.coerceIn(minCtx, maxCtx) }
                     },
@@ -357,7 +381,7 @@ fun RamEstimatorDialog(
                         enabled = currentCtx > minCtx,
                         modifier = Modifier.size(32.dp),
                     ) {
-                        Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = Color.LightGray)
+                        Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = iconTint)
                     }
 
                     Slider(
@@ -370,9 +394,9 @@ fun RamEstimatorDialog(
                         steps = (maxCtx - minCtx) / step - 1,
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF00E676),
-                            activeTrackColor = Color(0xFF00E676),
-                            inactiveTrackColor = Color(0xFF424242),
+                            thumbColor = accentGreen,
+                            activeTrackColor = accentGreen,
+                            inactiveTrackColor = inactiveTrack,
                         ),
                     )
 
@@ -381,7 +405,7 @@ fun RamEstimatorDialog(
                         enabled = currentCtx < maxCtx,
                         modifier = Modifier.size(32.dp),
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Increase", tint = Color.LightGray)
+                        Icon(Icons.Default.Add, contentDescription = "Increase", tint = iconTint)
                     }
                 }
 
@@ -396,7 +420,7 @@ fun RamEstimatorDialog(
                                 else -> "$tick"
                             },
                             fontSize = 10.sp,
-                            color = if (tick == currentCtx) Color(0xFF00E676) else Color.Gray,
+                            color = if (tick == currentCtx) accentGreen else mutedColor,
                         )
                     }
                 }

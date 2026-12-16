@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -119,30 +121,31 @@ internal fun resolveEffectiveToolState(
 
 @Composable
 internal fun EffectiveStateBadge(state: EffectiveToolState) {
+    val spoke = LocalSpokeColors.current
     val (label, bg, border, tint) = when (state) {
         EffectiveToolState.ACTIVE -> listOf(
             "ON",
-            Color(0xFF163322),
-            Color(0xFF2E7D32),
-            Color(0xFF81C784),
+            spoke.accentGreenContainer,
+            spoke.accentGreen,
+            spoke.accentGreen,
         )
         EffectiveToolState.INACTIVE_API_ONLY -> listOf(
             "API only",
-            Color(0xFF2B2416),
-            Color(0xFF6D5422),
-            Color(0xFFFFB74D),
+            spoke.accentAmberContainer,
+            spoke.accentAmber,
+            spoke.accentAmber,
         )
         EffectiveToolState.INACTIVE_OFF -> listOf(
             "OFF",
-            Color(0xFF22262C),
-            Color(0xFF3A4048),
-            Color(0xFF9E9E9E),
+            spoke.surfaceChip,
+            spoke.borderStrong,
+            spoke.textMuted,
         )
         EffectiveToolState.INACTIVE_GATED -> listOf(
             "OFF",
-            Color(0xFF22262C),
-            Color(0xFF4A4030),
-            Color(0xFFB0A080),
+            spoke.surfaceChip,
+            spoke.accentAmber.copy(alpha = 0.55f),
+            spoke.accentAmber,
         )
     }
     Surface(
@@ -342,15 +345,16 @@ internal fun ToolsSettingsSection(
             ToolTokenEstimator.totalEnabledToolsCost(settings, mcpServers, mcpStates, effectiveLocalModel)
         }
     }
+    val spoke = LocalSpokeColors.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (!isSearching) {
             Surface(
-                color = Color(0xFF181B20),
+                color = spoke.surfaceCard,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                border = BorderStroke(1.dp, spoke.borderSubtle),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -367,12 +371,12 @@ internal fun ToolsSettingsSection(
                     ) {
                         if (modelLoaded) {
                             Surface(
-                                color = if (localModel) Color(0xFF163322) else Color(0xFF16384A),
+                                color = if (localModel) spoke.accentGreenContainer else spoke.accentBlueContainer,
                                 shape = RoundedCornerShape(6.dp),
                             ) {
                                 Text(
                                     text = if (localModel) "LOCAL" else "API",
-                                    color = if (localModel) Color(0xFF81C784) else Color(0xFF64B5F6),
+                                    color = if (localModel) spoke.accentGreen else spoke.accentBlue,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -381,7 +385,7 @@ internal fun ToolsSettingsSection(
                             Text(
                                 text = activeModelName?.takeIf { it.isNotBlank() }
                                     ?: if (localModel) "Local model" else "Web API model",
-                                color = Color.White,
+                                color = spoke.textPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -390,7 +394,7 @@ internal fun ToolsSettingsSection(
                         } else {
                             Text(
                                 text = "No model loaded",
-                                color = Color(0xFF9E9E9E),
+                                color = spoke.textMuted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -403,7 +407,7 @@ internal fun ToolsSettingsSection(
                     ) {
                         Text(
                             text = "Effective",
-                            color = if (modelLoaded) Color(0xFFB0BEC5) else Color(0xFF757575),
+                            color = if (modelLoaded) spoke.textSecondary else spoke.textMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -428,7 +432,7 @@ internal fun ToolsSettingsSection(
                 ) {
                     Text(
                         "Tools",
-                        color = Color.White,
+                        color = spoke.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                     )
@@ -438,7 +442,7 @@ internal fun ToolsSettingsSection(
                     )
                     Text(
                         text = ToolTokenEstimator.formatTokens(totalToolsCost.tokens),
-                        color = if (masterEffective && totalToolsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                        color = if (masterEffective && totalToolsCost.tokens > 0) spoke.accentBlue else spoke.textMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
                     )
@@ -1238,20 +1242,20 @@ internal fun ToolsSettingsSection(
     if (title != null) {
         AlertDialog(
             onDismissRequest = { infoTitle = null },
-            containerColor = Color(0xFF2A2A2A),
-            title = { Text(title, color = Color.White, fontWeight = FontWeight.Medium) },
+            containerColor = spoke.surfaceOverlay,
+            title = { Text(title, color = spoke.textPrimary, fontWeight = FontWeight.Medium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(infoBody, color = Color(0xFFDDDDDD), fontSize = 14.sp)
+                    Text(infoBody, color = spoke.textSecondary, fontSize = 14.sp)
                     val reason = infoReason
                     if (reason != null) {
-                        Text(reason, color = Color(0xFFFFB74D), fontSize = 14.sp)
+                        Text(reason, color = spoke.accentAmber, fontSize = 14.sp)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { infoTitle = null }) {
-                    Text("Close", color = Color(0xFF64B5F6))
+                    Text("Close", color = spoke.accentBlue)
                 }
             },
         )
@@ -1434,6 +1438,7 @@ private fun RoundsRow(
     onToggleUnlimited: () -> Unit,
     onRoundsText: (String) -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1441,11 +1446,11 @@ private fun RoundsRow(
         InfoLabel("Max tool rounds", "About max tool rounds", onInfo)
         Spacer(modifier = Modifier.weight(1f))
         Surface(
-            color = if (unlimited) Color(0xFF1E3A5F) else Color(0xFF1F2329),
+            color = if (unlimited) spoke.accentBlueContainer else spoke.surfaceChip,
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(
                 1.dp,
-                if (unlimited) Color(0xFF64B5F6) else Color(0xFF444444),
+                if (unlimited) spoke.accentBlue else spoke.borderStrong,
             ),
             modifier = Modifier
                 .padding(end = 8.dp)
@@ -1453,7 +1458,7 @@ private fun RoundsRow(
         ) {
             Text(
                 text = "Unlimited",
-                color = if (!enabled) Color(0xFF757575) else if (unlimited) Color(0xFF90CAF9) else Color(0xFFB0BEC5),
+                color = if (!enabled) spoke.textMuted else if (unlimited) spoke.accentBlue else spoke.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = if (unlimited) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1464,17 +1469,17 @@ private fun RoundsRow(
             onValueChange = { raw -> onRoundsText(raw.filter { it.isDigit() }.take(2)) },
             enabled = enabled && !unlimited,
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+            textStyle = TextStyle(color = spoke.textPrimary, fontSize = 14.sp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.width(64.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                disabledTextColor = Color(0xFF9E9E9E),
-                focusedBorderColor = Color(0xFF4285F4),
-                unfocusedBorderColor = Color(0xFF444444),
-                disabledBorderColor = Color(0xFF333333),
-                cursorColor = Color.White,
+                focusedTextColor = spoke.textPrimary,
+                unfocusedTextColor = spoke.textPrimary,
+                disabledTextColor = spoke.textMuted,
+                focusedBorderColor = spoke.accentBlue,
+                unfocusedBorderColor = spoke.borderStrong,
+                disabledBorderColor = spoke.borderSubtle,
+                cursorColor = spoke.textPrimary,
             ),
         )
     }
@@ -1500,6 +1505,7 @@ private fun WorkspaceRow(
     onInfo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val spoke = LocalSpokeColors.current
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1520,13 +1526,13 @@ private fun WorkspaceRow(
         }
         Text(
             text = path.ifBlank { "No folder" }.replace("/", "/\u200b"),
-            color = if (mode.isEnabled() && !chosen) Color(0xFFFFB74D) else Color(0xFFB0BEC5),
+            color = if (mode.isEnabled() && !chosen) spoke.accentAmber else spoke.textSecondary,
             fontSize = 13.sp,
         )
         if (mode.isEnabled() && !chosen) {
             Text(
                 text = "No folder selected — choose a folder to use workspace tools.",
-                color = Color(0xFFFFB74D),
+                color = spoke.accentAmber,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -1538,13 +1544,13 @@ private fun WorkspaceRow(
             if (highlightChoose && !chosen) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF332612),
-                    border = BorderStroke(1.5.dp, Color(0xFFFFB74D)),
+                    color = spoke.accentAmberContainer,
+                    border = BorderStroke(1.5.dp, spoke.accentAmber),
                     modifier = Modifier.clickable(onClick = onChoose),
                 ) {
                     Text(
                         text = "Choose folder",
-                        color = Color(0xFFFFB74D),
+                        color = spoke.accentAmber,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1555,12 +1561,12 @@ private fun WorkspaceRow(
                     onClick = onChoose,
                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
                 ) {
-                    Text(if (chosen) "Change folder" else "Choose folder", color = Color(0xFF64B5F6))
+                    Text(if (chosen) "Change folder" else "Choose folder", color = spoke.accentBlue)
                 }
             }
             if (onClear != null) {
                 TextButton(onClick = onClear) {
-                    Text("Clear", color = Color(0xFF9E9E9E))
+                    Text("Clear", color = spoke.textMuted)
                 }
             }
         }
@@ -1837,12 +1843,13 @@ private fun FactsEditorScreen(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        focusedBorderColor = Color(0xFF4285F4),
-        unfocusedBorderColor = Color(0xFF444444),
-        cursorColor = Color.White,
+        focusedTextColor = spoke.textPrimary,
+        unfocusedTextColor = spoke.textPrimary,
+        focusedBorderColor = spoke.accentBlue,
+        unfocusedBorderColor = spoke.borderStrong,
+        cursorColor = spoke.textPrimary,
     )
     val listState = rememberLazyListState()
     Dialog(
@@ -1862,7 +1869,7 @@ private fun FactsEditorScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF121212))
+                .background(spoke.surfaceSheet)
                 .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)),
         ) {
             Row(
@@ -1873,21 +1880,21 @@ private fun FactsEditorScreen(
             ) {
                 Text(
                     "Remembered facts",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = onSave) {
-                    Text("Save", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                    Text("Save", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Back", color = Color(0xFFB0BEC5), fontWeight = FontWeight.SemiBold)
+                    Text("Back", color = spoke.textSecondary, fontWeight = FontWeight.SemiBold)
                 }
             }
             Text(
                 "Each row is a name and a fact. The saved day updates when a row changes. This table is shared by every chat.",
-                color = Color(0xFFDDDDDD),
+                color = spoke.textSecondary,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
@@ -1900,9 +1907,9 @@ private fun FactsEditorScreen(
             ) {
                 Surface(
                     onClick = onAdd,
-                    color = Color(0xFF1B2A38),
+                    color = spoke.accentBlueContainer,
                     shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, Color(0xFF335570)),
+                    border = BorderStroke(1.dp, spoke.accentBlue.copy(alpha = 0.45f)),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1912,12 +1919,12 @@ private fun FactsEditorScreen(
                         Icon(
                             Icons.Filled.Add,
                             contentDescription = null,
-                            tint = Color(0xFF64B5F6),
+                            tint = spoke.accentBlue,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
                             "Add fact",
-                            color = Color(0xFF64B5F6),
+                            color = spoke.accentBlue,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1931,9 +1938,9 @@ private fun FactsEditorScreen(
                     .padding(start = 20.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Name", color = Color(0xFF9E9E9E), fontSize = 12.sp, modifier = Modifier.weight(0.4f))
+                Text("Name", color = spoke.textMuted, fontSize = 12.sp, modifier = Modifier.weight(0.4f))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Fact", color = Color(0xFF9E9E9E), fontSize = 12.sp, modifier = Modifier.weight(0.6f))
+                Text("Fact", color = spoke.textMuted, fontSize = 12.sp, modifier = Modifier.weight(0.6f))
                 Spacer(modifier = Modifier.width(32.dp))
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -1949,9 +1956,9 @@ private fun FactsEditorScreen(
                 if (rows.isEmpty()) {
                     item(key = "empty_facts") {
                         Surface(
-                            color = Color(0xFF1B1E23),
+                            color = spoke.surfaceCard,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                            border = BorderStroke(1.dp, spoke.borderSubtle),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
@@ -1960,7 +1967,7 @@ private fun FactsEditorScreen(
                             ) {
                                 Text(
                                     "No saved facts yet. Tap Add fact to add one manually.",
-                                    color = Color(0xFFB0BEC5),
+                                    color = spoke.textSecondary,
                                     fontSize = 13.sp,
                                 )
                                 TextButton(
@@ -1970,11 +1977,11 @@ private fun FactsEditorScreen(
                                     Icon(
                                         Icons.Filled.Add,
                                         contentDescription = null,
-                                        tint = Color(0xFF64B5F6),
+                                        tint = spoke.accentBlue,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Add fact", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                                    Text("Add fact", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1988,9 +1995,9 @@ private fun FactsEditorScreen(
                             OutlinedTextField(
                                 value = row.name,
                                 onValueChange = { onName(index, it) },
-                                placeholder = { Text("Name", color = Color(0xFF6E7681), fontSize = 13.sp) },
+                                placeholder = { Text("Name", color = spoke.textMuted, fontSize = 13.sp) },
                                 singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                textStyle = TextStyle(color = spoke.textPrimary, fontSize = 14.sp),
                                 modifier = Modifier.weight(0.4f),
                                 colors = fieldColors,
                             )
@@ -1998,9 +2005,9 @@ private fun FactsEditorScreen(
                             OutlinedTextField(
                                 value = row.fact,
                                 onValueChange = { onFact(index, it) },
-                                placeholder = { Text("Fact", color = Color(0xFF6E7681), fontSize = 13.sp) },
+                                placeholder = { Text("Fact", color = spoke.textMuted, fontSize = 13.sp) },
                                 singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                textStyle = TextStyle(color = spoke.textPrimary, fontSize = 14.sp),
                                 modifier = Modifier.weight(0.6f),
                                 colors = fieldColors,
                             )
@@ -2050,13 +2057,14 @@ private fun InfoLabel(
     onInfo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val spoke = LocalSpokeColors.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text,
-            color = Color.White,
+            color = spoke.textPrimary,
             fontWeight = FontWeight.Medium,
             fontSize = 14.sp,
             maxLines = 2,
@@ -2072,11 +2080,12 @@ private fun InfoLabel(
 
 @Composable
 private fun InfoIcon(contentDescription: String, onClick: () -> Unit) {
+    val spoke = LocalSpokeColors.current
     IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
         Icon(
             Icons.Filled.Info,
             contentDescription = contentDescription,
-            tint = Color(0xFF64B5F6),
+            tint = spoke.accentBlue,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -2088,19 +2097,20 @@ internal fun WebAccessExplainerDialog(
     onEnable: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2A2A2A),
-        title = { Text("Web access", color = Color.White, fontWeight = FontWeight.Medium) },
-        text = { Text(SpokeTools.WEB_ACCESS_EXPLAINER, color = Color(0xFFDDDDDD), fontSize = 14.sp) },
+        containerColor = spoke.surfaceOverlay,
+        title = { Text("Web access", color = spoke.textPrimary, fontWeight = FontWeight.Medium) },
+        text = { Text(SpokeTools.WEB_ACCESS_EXPLAINER, color = spoke.textSecondary, fontSize = 14.sp) },
         confirmButton = {
             TextButton(onClick = onEnable) {
-                Text("Enable", color = Color(0xFF64B5F6))
+                Text("Enable", color = spoke.accentBlue)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Not now", color = Color(0xFF9E9E9E))
+                Text("Not now", color = spoke.textMuted)
             }
         },
     )
@@ -2124,10 +2134,11 @@ private fun WebSearchOptionsBlock(
             .padding(start = startPad, top = 4.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val spoke = LocalSpokeColors.current
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = "Search engine",
-                color = if (enabled) Color(0xFFB0BEC5) else Color(0xFF757575),
+                color = if (enabled) spoke.textSecondary else spoke.textMuted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -2142,25 +2153,25 @@ private fun WebSearchOptionsBlock(
                         enabled = enabled,
                         shape = RoundedCornerShape(14.dp),
                         color = when {
-                            !enabled -> Color(0xFF1A1D22)
-                            selected -> Color(0xFF1E3A5F)
-                            else -> Color(0xFF1F2329)
+                            !enabled -> spoke.surfaceCard
+                            selected -> spoke.accentBlueContainer
+                            else -> spoke.surfaceChip
                         },
                         border = BorderStroke(
                             1.dp,
                             when {
-                                !enabled -> Color(0xFF282C34)
-                                selected -> Color(0xFF64B5F6)
-                                else -> Color(0xFF343A44)
+                                !enabled -> spoke.borderSubtle
+                                selected -> spoke.accentBlue
+                                else -> spoke.borderStrong
                             },
                         ),
                     ) {
                         Text(
                             text = engine.label,
                             color = when {
-                                !enabled -> Color(0xFF6E7681)
-                                selected -> Color(0xFF90CAF9)
-                                else -> Color(0xFFCFD8DC)
+                                !enabled -> spoke.textMuted
+                                selected -> spoke.accentBlue
+                                else -> spoke.textPrimary
                             },
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -2177,7 +2188,7 @@ private fun WebSearchOptionsBlock(
         ) {
             Text(
                 text = "Results per search",
-                color = if (enabled) Color(0xFFB0BEC5) else Color(0xFF757575),
+                color = if (enabled) spoke.textSecondary else spoke.textMuted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -2187,12 +2198,12 @@ private fun WebSearchOptionsBlock(
                 onClick = { onResultsChange(count - 1) },
                 enabled = enabled && count > WebTools.MIN_RESULTS,
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF1F2329),
-                border = BorderStroke(1.dp, Color(0xFF343A44)),
+                color = spoke.surfaceChip,
+                border = BorderStroke(1.dp, spoke.borderStrong),
             ) {
                 Text(
                     text = "−",
-                    color = if (enabled && count > WebTools.MIN_RESULTS) Color.White else Color(0xFF616161),
+                    color = if (enabled && count > WebTools.MIN_RESULTS) spoke.textPrimary else spoke.textMuted,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -2200,7 +2211,7 @@ private fun WebSearchOptionsBlock(
             }
             Text(
                 text = count.toString(),
-                color = if (enabled) Color.White else Color(0xFF757575),
+                color = if (enabled) spoke.textPrimary else spoke.textMuted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -2209,12 +2220,12 @@ private fun WebSearchOptionsBlock(
                 onClick = { onResultsChange(count + 1) },
                 enabled = enabled && count < WebTools.MAX_RESULTS_SETTING,
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF1F2329),
-                border = BorderStroke(1.dp, Color(0xFF343A44)),
+                color = spoke.surfaceChip,
+                border = BorderStroke(1.dp, spoke.borderStrong),
             ) {
                 Text(
                     text = "+",
-                    color = if (enabled && count < WebTools.MAX_RESULTS_SETTING) Color.White else Color(0xFF616161),
+                    color = if (enabled && count < WebTools.MAX_RESULTS_SETTING) spoke.textPrimary else spoke.textMuted,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -2227,16 +2238,16 @@ private fun WebSearchOptionsBlock(
             val ctxLabel = if (contextTokens % 1024 == 0) "${contextTokens / 1024}K" else "$contextTokens"
             Text(
                 text = "Capped to $effectiveCount ${if (effectiveCount == 1) "result" else "results"} for current model ($ctxLabel context)",
-                color = Color(0xFFFFB74D),
+                color = spoke.accentAmber,
                 fontSize = 11.sp,
             )
         }
 
         if (settings.webSearchEngine == WebSearchEngine.CUSTOM) {
             Surface(
-                color = Color(0xFF16191E),
+                color = spoke.surfaceCard,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                border = BorderStroke(1.dp, spoke.borderSubtle),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -2248,7 +2259,7 @@ private fun WebSearchOptionsBlock(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = settings.webSearchCustomUrl.ifBlank { "No custom search URL configured" },
-                            color = if (settings.webSearchCustomUrl.isBlank()) Color(0xFFFFB74D) else Color(0xFFE0E0E0),
+                            color = if (settings.webSearchCustomUrl.isBlank()) spoke.accentAmber else spoke.textPrimary,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -2257,7 +2268,7 @@ private fun WebSearchOptionsBlock(
                         if (headerCount > 0) {
                             Text(
                                 text = if (headerCount == 1) "1 custom header" else "$headerCount custom headers",
-                                color = Color(0xFF90A4AE),
+                                color = spoke.textMuted,
                                 fontSize = 11.sp,
                             )
                         }
@@ -2269,7 +2280,7 @@ private fun WebSearchOptionsBlock(
                     ) {
                         Text(
                             text = "Configure",
-                            color = if (enabled) Color(0xFF64B5F6) else Color(0xFF616161),
+                            color = if (enabled) spoke.accentBlue else spoke.textMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -2296,19 +2307,20 @@ private fun CustomSearchEngineDialog(
     var revealValues by remember { mutableStateOf(false) }
     var submitError by remember { mutableStateOf<String?>(null) }
 
+    val spoke = LocalSpokeColors.current
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        focusedBorderColor = Color(0xFF64B5F6),
-        unfocusedBorderColor = Color(0xFF3A404B),
-        cursorColor = Color(0xFF64B5F6),
+        focusedTextColor = spoke.textPrimary,
+        unfocusedTextColor = spoke.textPrimary,
+        focusedBorderColor = spoke.accentBlue,
+        unfocusedBorderColor = spoke.borderStrong,
+        cursorColor = spoke.accentBlue,
     )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E2229),
+        containerColor = spoke.surfaceOverlay,
         title = {
-            Text("Custom search engine", color = Color.White, fontWeight = FontWeight.Medium)
+            Text("Custom search engine", color = spoke.textPrimary, fontWeight = FontWeight.Medium)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2318,15 +2330,15 @@ private fun CustomSearchEngineDialog(
                         url = it
                         submitError = null
                     },
-                    label = { Text("Search URL template", color = Color(0xFF90A4AE)) },
-                    placeholder = { Text("https://searx.example/search?q={query}&format=json", color = Color.Gray) },
+                    label = { Text("Search URL template", color = spoke.textMuted) },
+                    placeholder = { Text("https://searx.example/search?q={query}&format=json", color = spoke.textMuted) },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     text = "Supports {query}, {count}, {offset}, and {page} placeholders. If {query} is omitted, ?q=... is appended.",
-                    color = Color(0xFF90A4AE),
+                    color = spoke.textMuted,
                     fontSize = 11.sp,
                 )
                 Row(
@@ -2336,7 +2348,7 @@ private fun CustomSearchEngineDialog(
                 ) {
                     Text(
                         text = "HTTP headers",
-                        color = Color.White,
+                        color = spoke.textPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -2345,7 +2357,7 @@ private fun CustomSearchEngineDialog(
                             TextButton(onClick = { revealValues = !revealValues }) {
                                 Text(
                                     text = if (revealValues) "Hide" else "Show",
-                                    color = Color(0xFFB0BEC5),
+                                    color = spoke.textSecondary,
                                     fontSize = 12.sp,
                                 )
                             }
@@ -2356,22 +2368,22 @@ private fun CustomSearchEngineDialog(
                                 submitError = null
                             },
                         ) {
-                            Text("+ Add header", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                            Text("+ Add header", color = spoke.accentBlue, fontSize = 12.sp)
                         }
                     }
                 }
                 if (headerRows.isEmpty()) {
                     Text(
                         text = "Add custom HTTP headers for auth (e.g. Authorization, X-API-Key).",
-                        color = Color.Gray,
+                        color = spoke.textMuted,
                         fontSize = 12.sp,
                     )
                 } else {
                     headerRows.forEachIndexed { index, (headerKey, headerValue) ->
                         Surface(
-                            color = Color(0xFF14161A),
+                            color = spoke.surfaceCard,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                            border = BorderStroke(1.dp, spoke.borderSubtle),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(
@@ -2390,7 +2402,7 @@ private fun CustomSearchEngineDialog(
                                         },
                                         modifier = Modifier.weight(1f),
                                         singleLine = true,
-                                        placeholder = { Text("Header name", color = Color.Gray) },
+                                        placeholder = { Text("Header name", color = spoke.textMuted) },
                                         colors = fieldColors,
                                     )
                                     IconButton(
@@ -2402,7 +2414,7 @@ private fun CustomSearchEngineDialog(
                                         Icon(
                                             imageVector = Icons.Default.Delete,
                                             contentDescription = "Remove header",
-                                            tint = Color(0xFFE57373),
+                                            tint = spoke.accentRed,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
@@ -2415,7 +2427,7 @@ private fun CustomSearchEngineDialog(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
-                                    placeholder = { Text("Value", color = Color.Gray) },
+                                    placeholder = { Text("Value", color = spoke.textMuted) },
                                     visualTransformation = if (revealValues) {
                                         VisualTransformation.None
                                     } else {
@@ -2702,6 +2714,7 @@ private fun PlatformToolsSettingsSection(
                                 val maxVal = (opt.max ?: 20).coerceAtLeast(minVal)
                                 val defaultInt = opt.defaultValue.toIntOrNull() ?: minVal
                                 val count = (currentVal.toIntOrNull() ?: defaultInt).coerceIn(minVal, maxVal)
+                                val spoke = LocalSpokeColors.current
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2710,7 +2723,7 @@ private fun PlatformToolsSettingsSection(
                                 ) {
                                     Text(
                                         text = opt.label,
-                                        color = Color(0xFFB0BEC5),
+                                        color = spoke.textSecondary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
                                     )
@@ -2719,12 +2732,12 @@ private fun PlatformToolsSettingsSection(
                                         onClick = { onSetOption(tool.toolName, opt.key, (count - 1).toString()) },
                                         enabled = count > minVal,
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFF1F2329),
-                                        border = BorderStroke(1.dp, Color(0xFF343A44)),
+                                        color = spoke.surfaceChip,
+                                        border = BorderStroke(1.dp, spoke.borderStrong),
                                     ) {
                                         Text(
                                             text = "−",
-                                            color = if (count > minVal) Color.White else Color(0xFF616161),
+                                            color = if (count > minVal) spoke.textPrimary else spoke.textMuted,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -2732,7 +2745,7 @@ private fun PlatformToolsSettingsSection(
                                     }
                                     Text(
                                         text = count.toString(),
-                                        color = Color.White,
+                                        color = spoke.textPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -2741,12 +2754,12 @@ private fun PlatformToolsSettingsSection(
                                         onClick = { onSetOption(tool.toolName, opt.key, (count + 1).toString()) },
                                         enabled = count < maxVal,
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFF1F2329),
-                                        border = BorderStroke(1.dp, Color(0xFF343A44)),
+                                        color = spoke.surfaceChip,
+                                        border = BorderStroke(1.dp, spoke.borderStrong),
                                     ) {
                                         Text(
                                             text = "+",
-                                            color = if (count < maxVal) Color.White else Color(0xFF616161),
+                                            color = if (count < maxVal) spoke.textPrimary else spoke.textMuted,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
@@ -2754,6 +2767,7 @@ private fun PlatformToolsSettingsSection(
                                     }
                                 }
                             } else {
+                                val spoke = LocalSpokeColors.current
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2763,7 +2777,7 @@ private fun PlatformToolsSettingsSection(
                                 ) {
                                     Text(
                                         text = "${opt.label}:",
-                                        color = Color(0xFF9E9E9E),
+                                        color = spoke.textMuted,
                                         fontSize = 11.sp,
                                     )
                                     FlowRow(
@@ -2773,11 +2787,11 @@ private fun PlatformToolsSettingsSection(
                                         opt.choices.forEach { choice ->
                                             val selected = choice == currentVal
                                             Surface(
-                                                color = if (selected) Color(0xFF1E3A5F) else Color(0xFF1F2329),
+                                                color = if (selected) spoke.accentBlueContainer else spoke.surfaceChip,
                                                 shape = RoundedCornerShape(12.dp),
                                                 border = BorderStroke(
                                                     1.dp,
-                                                    if (selected) Color(0xFF64B5F6) else Color(0xFF3A3A3A),
+                                                    if (selected) spoke.accentBlue else spoke.borderStrong,
                                                 ),
                                                 modifier = Modifier.clickable {
                                                     onSetOption(tool.toolName, opt.key, choice)
@@ -2785,7 +2799,7 @@ private fun PlatformToolsSettingsSection(
                                             ) {
                                                 Text(
                                                     text = choice,
-                                                    color = if (selected) Color(0xFF90CAF9) else Color(0xFFB0BEC5),
+                                                    color = if (selected) spoke.accentBlue else spoke.textSecondary,
                                                     fontSize = 11.sp,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                 )

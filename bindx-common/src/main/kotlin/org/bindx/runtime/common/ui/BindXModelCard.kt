@@ -28,7 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,11 +94,22 @@ fun BindXModelCard(
     line2Extra: @Composable (() -> Unit)? = null,
     below: @Composable (() -> Unit)? = null,
 ) {
-    val stroke = strokeColor ?: if (selected) outlineColor else ModelCardIdleStroke
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val resolvedContainerColor = if (containerColor == ModelCardFill && isLight) Color(0xFFFFFFFF) else containerColor
+    val resolvedNameColor = if (nameColor == Color.White && isLight) Color(0xFF141820) else nameColor
+    val resolvedDetailColor = if (detailColor == Color(0xFFAAAAAA) && isLight) Color(0xFF424E5C) else detailColor
+    val idleStroke = if (isLight) Color(0xFFD0D7DE) else ModelCardIdleStroke
+    val chipBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF2C323D)
+    val chipBorder = if (isLight) Color(0xFFCBD2DA) else Color(0xFF3F4756)
+    val chipText = if (isLight) Color(0xFF424E5C) else Color(0xFFB0BEC5)
+    val tierBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF252A34)
+    val tierBorder = if (isLight) Color(0xFFCBD2DA) else Color(0xFF3D4452)
+    val tierText = if (isLight) Color(0xFF5A6675) else Color(0xFF90A4AE)
+    val stroke = strokeColor ?: if (selected) outlineColor else idleStroke
     var showFormatInfo by remember { mutableStateOf(false) }
     var showTierInfo by remember { mutableStateOf(false) }
     Card(
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = resolvedContainerColor),
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(strokeWidth, stroke),
         modifier = modifier
@@ -126,7 +139,7 @@ fun BindXModelCard(
                         text = name,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
-                        color = nameColor,
+                        color = resolvedNameColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -153,8 +166,8 @@ fun BindXModelCard(
                     if (formatLabel.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFF2C323D),
-                            border = BorderStroke(1.dp, Color(0xFF3F4756)),
+                            color = chipBg,
+                            border = BorderStroke(1.dp, chipBorder),
                             modifier = Modifier.clickable { showFormatInfo = true },
                         ) {
                             Row(
@@ -165,7 +178,7 @@ fun BindXModelCard(
                                     Icon(
                                         painter = formatIcon,
                                         contentDescription = null,
-                                        tint = Color(0xFFB0BEC5),
+                                        tint = chipText,
                                         modifier = Modifier.size(11.dp),
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -174,7 +187,7 @@ fun BindXModelCard(
                                     text = formatLabel,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFB0BEC5),
+                                    color = chipText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -186,7 +199,7 @@ fun BindXModelCard(
                             text = detail,
                             fontSize = 11.sp,
                             fontWeight = detailFontWeight,
-                            color = detailColor,
+                            color = resolvedDetailColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -201,8 +214,8 @@ fun BindXModelCard(
                     if (tier.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFF252A34),
-                            border = BorderStroke(1.dp, Color(0xFF3D4452)),
+                            color = tierBg,
+                            border = BorderStroke(1.dp, tierBorder),
                             modifier = Modifier
                                 .height(30.dp)
                                 .clickable { showTierInfo = true },
@@ -219,7 +232,7 @@ fun BindXModelCard(
                                     text = tier.uppercase(),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF90A4AE),
+                                    color = tierText,
                                 )
                             }
                         }

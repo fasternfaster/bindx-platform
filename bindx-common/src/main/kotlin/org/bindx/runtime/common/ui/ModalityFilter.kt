@@ -42,8 +42,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -939,10 +941,15 @@ fun ModelOriginCycleButton(
     onCycle: () -> Unit,
     apiOnly: Boolean = false,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val narrowed = if (apiOnly) cycle != ModelOriginCycle.API else cycle != ModelOriginCycle.ALL
     FilterPill(
         label = cycle.label,
-        color = if (narrowed) Color(0xFF80D8FF) else Color(0xFFB0BEC5),
+        color = if (narrowed) {
+            if (isLight) Color(0xFF1565C0) else Color(0xFF80D8FF)
+        } else {
+            if (isLight) Color(0xFF424E5C) else Color(0xFFB0BEC5)
+        },
         selected = narrowed,
         description = "Origin ${cycle.label}",
         onClick = onCycle,
@@ -956,10 +963,16 @@ fun ModelNameSearchField(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val containerColor = if (isLight) Color(0xFFFFFFFF) else Color(0xFF1A1A1A)
+    val borderColor = if (isLight) Color(0xFFD0D7DE) else Color(0xFF333333)
+    val textColor = if (isLight) Color(0xFF141820) else Color.White
+    val mutedColor = if (isLight) Color(0xFF5A6675) else Color(0xFF90A4AE)
+    val cursorColor = if (isLight) Color(0xFF1565C0) else Color(0xFF80D8FF)
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF1A1A1A),
-        border = BorderStroke(1.dp, Color(0xFF333333)),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
@@ -972,7 +985,7 @@ fun ModelNameSearchField(
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = null,
-                tint = Color(0xFF90A4AE),
+                tint = mutedColor,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -980,8 +993,8 @@ fun ModelNameSearchField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                cursorBrush = SolidColor(Color(0xFF80D8FF)),
+                textStyle = TextStyle(color = textColor, fontSize = 13.sp),
+                cursorBrush = SolidColor(cursorColor),
                 modifier = Modifier
                     .weight(1f)
                     .padding(vertical = 8.dp)
@@ -989,7 +1002,7 @@ fun ModelNameSearchField(
                 decorationBox = { inner ->
                     Box {
                         if (query.isEmpty()) {
-                            Text("Search by name", color = Color(0xFF757575), fontSize = 13.sp, maxLines = 1)
+                            Text("Search by name", color = mutedColor, fontSize = 13.sp, maxLines = 1)
                         }
                         inner()
                     }
@@ -1006,7 +1019,7 @@ fun ModelNameSearchField(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Clear name search",
-                        tint = Color(0xFF90A4AE),
+                        tint = mutedColor,
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -1105,10 +1118,20 @@ private fun FilterSortRow(
                 }
             }
 
+            val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+            val menuBg = if (isLight) Color(0xFFFDFEFE) else Color(0xFF1E1E24)
+            val menuTitleColor = if (isLight) Color(0xFF141820) else Color.White
+            val menuTextColor = if (isLight) Color(0xFF2B3440) else Color(0xFFE0E0E0)
+            val menuDivider = if (isLight) Color(0xFFD0D7DE) else Color(0xFF33333D)
+            val menuSubDivider = if (isLight) Color(0xFFE5E9EF) else Color(0xFF2A2A34)
+            val menuAccent = if (isLight) Color(0xFF1565C0) else Color(0xFF00E5FF)
+            val resetColor = if (isLight) Color(0xFF2E7D32) else Color(0xFF00E676)
+            val chevronColor = if (isLight) Color(0xFF5A6675) else Color(0xFF90A4AE)
+
             DropdownMenu(
                 expanded = showFilterMenu,
                 onDismissRequest = { showFilterMenu = false },
-                containerColor = Color(0xFF1E1E24),
+                containerColor = menuBg,
                 modifier = Modifier.widthIn(min = 250.dp, max = 320.dp),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -1119,14 +1142,14 @@ private fun FilterSortRow(
                     ) {
                         Text(
                             text = "Filter Models",
-                            color = Color.White,
+                            color = menuTitleColor,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         if (activeChips.isNotEmpty()) {
                             Text(
                                 text = "Reset",
-                                color = Color(0xFF00E676),
+                                color = resetColor,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
@@ -1140,7 +1163,7 @@ private fun FilterSortRow(
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    HorizontalDivider(color = Color(0xFF33333D))
+                    HorizontalDivider(color = menuDivider)
 
                     FilterCategory.entries.forEach { category ->
                         val options = availableMap[category].orEmpty()
@@ -1159,13 +1182,13 @@ private fun FilterSortRow(
                             ) {
                                 Text(
                                     text = if (selectedInCat > 0) "${category.title} ($selectedInCat)" else category.title,
-                                    color = if (selectedInCat > 0) Color(0xFF00E5FF) else Color(0xFFE0E0E0),
+                                    color = if (selectedInCat > 0) menuAccent else menuTextColor,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     text = if (isExpanded) "\u25B4" else "\u25BE",
-                                    color = Color(0xFF90A4AE),
+                                    color = chevronColor,
                                     fontSize = 12.sp,
                                 )
                             }
@@ -1196,7 +1219,7 @@ private fun FilterSortRow(
                                     }
                                 }
                             }
-                            HorizontalDivider(color = Color(0xFF2A2A34))
+                            HorizontalDivider(color = menuSubDivider)
                         }
                     }
                 }
@@ -1207,6 +1230,13 @@ private fun FilterSortRow(
 
         // Right side: "Sort: A-Z ↑" button
         Box {
+            val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+            val menuBg = if (isLight) Color(0xFFFDFEFE) else Color(0xFF1E1E24)
+            val menuTitleColor = if (isLight) Color(0xFF141820) else Color.White
+            val menuTextColor = if (isLight) Color(0xFF2B3440) else Color(0xFFE0E0E0)
+            val menuDivider = if (isLight) Color(0xFFD0D7DE) else Color(0xFF33333D)
+            val menuAccent = if (isLight) Color(0xFF1565C0) else Color(0xFF00E5FF)
+            val chipBg = if (isLight) Color(0xFFDCEBFA) else Color(0xFF2C2C36)
             val sortLabel = formatSortButtonLabel(state.sort, state.sortAscending)
             FilterPill(
                 label = sortLabel,
@@ -1219,7 +1249,7 @@ private fun FilterSortRow(
             DropdownMenu(
                 expanded = showSortMenu,
                 onDismissRequest = { showSortMenu = false },
-                containerColor = Color(0xFF1E1E24),
+                containerColor = menuBg,
                 modifier = Modifier.widthIn(min = 180.dp),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -1230,19 +1260,19 @@ private fun FilterSortRow(
                     ) {
                         Text(
                             text = "Sort By",
-                            color = Color.White,
+                            color = menuTitleColor,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF2C2C36),
-                            border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.6f)),
+                            color = chipBg,
+                            border = BorderStroke(1.dp, menuAccent.copy(alpha = 0.6f)),
                             modifier = Modifier.clickable { state.sortAscending = !state.sortAscending },
                         ) {
                             Text(
                                 text = if (state.sortAscending) "\u2191 Asc" else "\u2193 Desc",
-                                color = Color(0xFF00E5FF),
+                                color = menuAccent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -1250,7 +1280,7 @@ private fun FilterSortRow(
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    HorizontalDivider(color = Color(0xFF33333D))
+                    HorizontalDivider(color = menuDivider)
                     ModelSort.entries.forEach { sortOption ->
                         val isCurrent = state.sort == sortOption
                         Row(
@@ -1271,14 +1301,14 @@ private fun FilterSortRow(
                         ) {
                             Text(
                                 text = sortOption.label,
-                                color = if (isCurrent) Color(0xFF00E5FF) else Color(0xFFE0E0E0),
+                                color = if (isCurrent) menuAccent else menuTextColor,
                                 fontSize = 12.sp,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                             )
                             if (isCurrent) {
                                 Text(
                                     text = if (state.sortAscending) "\u2191" else "\u2193",
-                                    color = Color(0xFF00E5FF),
+                                    color = menuAccent,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -1360,10 +1390,22 @@ private fun FilterPill(
     onClick: () -> Unit,
     leading: (@Composable () -> Unit)? = null,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val displayColor = when {
+        !isLight -> color
+        color == Color(0xFF90A4AE) -> Color(0xFF424E5C)
+        color.luminance() > 0.55f -> Color(
+            red = color.red * 0.52f,
+            green = color.green * 0.52f,
+            blue = color.blue * 0.52f,
+            alpha = 1f,
+        )
+        else -> color
+    }
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) color.copy(alpha = 0.25f) else Color.Transparent,
-        border = BorderStroke(1.dp, color.copy(alpha = if (selected) 0.9f else 0.4f)),
+        color = if (selected) displayColor.copy(alpha = if (isLight) 0.14f else 0.25f) else Color.Transparent,
+        border = BorderStroke(1.dp, displayColor.copy(alpha = if (selected) 0.9f else 0.45f)),
         modifier = Modifier
             .clickable(onClick = onClick)
             .semantics { contentDescription = description },
@@ -1378,7 +1420,7 @@ private fun FilterPill(
             }
             Text(
                 text = label,
-                color = if (selected) color else color.copy(alpha = 0.8f),
+                color = if (selected) displayColor else displayColor.copy(alpha = if (isLight) 0.9f else 0.8f),
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,

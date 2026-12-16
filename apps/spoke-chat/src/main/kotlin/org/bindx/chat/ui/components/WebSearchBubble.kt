@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -138,11 +140,12 @@ fun WebSearchBubble(
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val spoke = LocalSpokeColors.current
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF1E1C24),
-        border = BorderStroke(1.dp, Color(0xFF38334C)),
+        color = if (spoke.isDark) Color(0xFF1E1C24) else spoke.accentPurpleContainer.copy(alpha = 0.5f),
+        border = BorderStroke(1.dp, if (spoke.isDark) Color(0xFF38334C) else spoke.accentPurple.copy(alpha = 0.35f)),
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
@@ -158,13 +161,13 @@ fun WebSearchBubble(
                     Icon(
                         Icons.Default.Search,
                         contentDescription = "Web Search",
-                        tint = Color(0xFFFFB74D),
+                        tint = spoke.accentAmber,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = webSearchHeaderLabel(sources.size, queries),
-                        color = Color(0xFFD1C4E9),
+                        color = if (spoke.isDark) Color(0xFFD1C4E9) else spoke.accentPurple,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
@@ -174,7 +177,7 @@ fun WebSearchBubble(
                     Icon(
                         if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                         contentDescription = if (isExpanded) "Collapse" else "Expand",
-                        tint = Color(0xFF9E9E9E),
+                        tint = spoke.iconMuted,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -189,7 +192,7 @@ fun WebSearchBubble(
                         modifier = Modifier.padding(top = 6.dp),
                     ) {
                         HorizontalDivider(
-                            color = Color(0xFF38334C),
+                            color = if (spoke.isDark) Color(0xFF38334C) else spoke.accentPurple.copy(alpha = 0.25f),
                             thickness = 0.5.dp,
                         )
                         sources.forEachIndexed { index, source ->
@@ -208,7 +211,7 @@ fun WebSearchBubble(
                             ) {
                                 Text(
                                     text = "${index + 1}.",
-                                    color = Color(0xFF9E9E9E),
+                                    color = spoke.textMuted,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.width(22.dp),
@@ -216,7 +219,7 @@ fun WebSearchBubble(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = source.title,
-                                        color = if (hasWebUrl) Color(0xFF90CAF9) else Color(0xFFE0E0E0),
+                                        color = if (hasWebUrl) spoke.accentBlue else spoke.textPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         textDecoration = if (hasWebUrl) TextDecoration.Underline else TextDecoration.None,
@@ -231,7 +234,7 @@ fun WebSearchBubble(
                                     if (source.snippet.isNotBlank()) {
                                         Text(
                                             text = source.snippet,
-                                            color = Color(0xFFB0BEC5),
+                                            color = spoke.textSecondary,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Normal,
                                             modifier = Modifier.padding(top = 2.dp),

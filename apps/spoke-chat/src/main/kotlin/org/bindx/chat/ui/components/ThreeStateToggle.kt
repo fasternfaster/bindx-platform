@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.LocalScopeToggle
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.runtime.common.ui.CompactSwitch
 
 private data class ThreeStateSegment<T>(
@@ -154,20 +155,31 @@ private fun <T> ThreeStateSegmentedPill(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val spoke = LocalSpokeColors.current
     val shape = RoundedCornerShape(11.dp)
     Row(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.45f)
             .clip(shape)
-            .background(Color(0xFF171C22))
-            .border(1.dp, edgeColor, shape),
+            .background(if (spoke.isDark) Color(0xFF171C22) else spoke.surfaceChip)
+            .border(1.dp, if (spoke.isDark) edgeColor else spoke.borderStrong, shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         segments.forEach { segment ->
             val isSelected = segment.value == selectedValue
+            val bg = if (isSelected) {
+                if (spoke.isDark) segment.activeBg else spoke.accentBlueContainer
+            } else {
+                Color.Transparent
+            }
+            val fg = if (isSelected) {
+                if (spoke.isDark) segment.activeText else spoke.accentBlue
+            } else {
+                spoke.textMuted
+            }
             Box(
                 modifier = Modifier
-                    .background(if (isSelected) segment.activeBg else Color.Transparent)
+                    .background(bg)
                     .clickable(
                         enabled = enabled,
                         role = Role.RadioButton,
@@ -179,7 +191,7 @@ private fun <T> ThreeStateSegmentedPill(
             ) {
                 Text(
                     text = segment.label,
-                    color = if (isSelected) segment.activeText else Color(0xFF78909C),
+                    color = fg,
                     fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,

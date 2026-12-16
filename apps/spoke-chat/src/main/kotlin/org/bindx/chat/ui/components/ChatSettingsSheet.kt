@@ -97,6 +97,10 @@ import org.bindx.client.PlatformToolDescriptor
 import org.bindx.chat.viewmodel.coordinators.PersonaPreset
 import org.bindx.chat.viewmodel.coordinators.PersonaPresets
 import org.bindx.runtime.common.ui.BindXAboutCard
+import org.bindx.chat.ui.theme.ChatTheme
+import org.bindx.chat.ui.theme.ChatThemes
+import org.bindx.chat.ui.theme.LocalSpokeColors
+import org.bindx.chat.ui.theme.ThemePickerSettingsSection
 import org.bindx.runtime.common.ui.CompactSwitch
 import org.bindx.runtime.common.ui.DismissKeyboardOnChange
 import org.bindx.runtime.common.ui.InfoIconButton
@@ -111,6 +115,9 @@ internal fun ChatSettingsSheet(
     onShowMetricsChange: (Boolean) -> Unit,
     backgroundAnimations: Boolean,
     onBackgroundAnimationsChange: (Boolean) -> Unit,
+    activeTheme: ChatTheme = ChatThemes.Abyss,
+    onSelectTheme: (ChatTheme) -> Unit = {},
+    onShuffleTheme: () -> Unit = {},
     compactCodeBlocks: Boolean = true,
     onCompactCodeBlocksChange: (Boolean) -> Unit = {},
     autoCompress: Boolean,
@@ -233,11 +240,12 @@ internal fun ChatSettingsSheet(
         (toolsMatches?.count ?: 0) +
         (skillsMatches?.count ?: 0)
 
+    val spoke = LocalSpokeColors.current
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(Color(0xFF121212))
+                .background(spoke.surfaceSheet)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
         )
         Column(
@@ -253,7 +261,7 @@ internal fun ChatSettingsSheet(
             ) {
                 Text(
                     "Settings",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
@@ -271,11 +279,11 @@ internal fun ChatSettingsSheet(
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = if (searchOpen) "Close settings search" else "Search settings",
-                        tint = if (searchOpen) Color(0xFF80D8FF) else Color(0xFFB0BEC5),
+                        tint = if (searchOpen) spoke.accentCyan else spoke.iconSecondary,
                     )
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Back", color = Color(0xFFB0BEC5), fontWeight = FontWeight.SemiBold)
+                    Text("Back", color = spoke.textSecondary, fontWeight = FontWeight.SemiBold)
                 }
             }
             AnimatedVisibility(visible = searchOpen) {
@@ -293,17 +301,17 @@ internal fun ChatSettingsSheet(
             if (!isSearching) {
                 TabRow(
                     selectedTabIndex = tab,
-                    containerColor = Color(0xFF121212),
-                    contentColor = Color.White,
+                    containerColor = spoke.surfaceSheet,
+                    contentColor = spoke.textPrimary,
                     indicator = { positions ->
                         if (tab < positions.size) {
                             TabRowDefaults.SecondaryIndicator(
                                 Modifier.tabIndicatorOffset(positions[tab]),
-                                color = Color(0xFF64B5F6),
+                                color = spoke.accentBlue,
                             )
                         }
                     },
-                    divider = { HorizontalDivider(color = Color(0xFF333333)) },
+                    divider = { HorizontalDivider(color = spoke.borderSubtle) },
                 ) {
                     SETTINGS_TABS.forEachIndexed { index, label ->
                         val badgeCount = when (index) {
@@ -314,8 +322,8 @@ internal fun ChatSettingsSheet(
                         Tab(
                             selected = tab == index,
                             onClick = { tab = index },
-                            selectedContentColor = Color.White,
-                            unselectedContentColor = Color(0xFF9E9E9E),
+                            selectedContentColor = spoke.textPrimary,
+                            unselectedContentColor = spoke.textMuted,
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
@@ -330,12 +338,12 @@ internal fun ChatSettingsSheet(
                                 )
                                 if (badgeCount != null) {
                                     Surface(
-                                        color = if (badgeCount > 0) Color(0xFF16384A) else Color(0xFF24303A),
+                                        color = if (badgeCount > 0) spoke.accentBlueContainer else spoke.surfaceChip,
                                         shape = RoundedCornerShape(10.dp),
                                     ) {
                                         Text(
                                             text = badgeCount.toString(),
-                                            color = if (badgeCount > 0) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
+                                            color = if (badgeCount > 0) spoke.accentBlue else spoke.textMuted,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
@@ -349,7 +357,7 @@ internal fun ChatSettingsSheet(
                     }
                 }
             } else {
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(color = spoke.borderSubtle)
             }
             Column(
                 modifier = Modifier
@@ -360,9 +368,9 @@ internal fun ChatSettingsSheet(
             ) {
                 if (isSearching && totalMatches == 0) {
                     Surface(
-                        color = Color(0xFF1B1E23),
+                        color = spoke.surfaceCard,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                        border = BorderStroke(1.dp, spoke.borderSubtle),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -371,7 +379,7 @@ internal fun ChatSettingsSheet(
                         ) {
                             Text(
                                 text = "No settings match \"$trimmedSearch\".",
-                                color = Color(0xFFB0BEC5),
+                                color = spoke.textSecondary,
                                 fontSize = 14.sp,
                             )
                             TextButton(
@@ -380,7 +388,7 @@ internal fun ChatSettingsSheet(
                             ) {
                                 Text(
                                     text = "Clear search",
-                                    color = Color(0xFF64B5F6),
+                                    color = spoke.accentBlue,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -390,7 +398,7 @@ internal fun ChatSettingsSheet(
                     if (isSearching) {
                         Text(
                             text = "$totalMatches ${if (totalMatches == 1) "match" else "matches"}",
-                            color = Color(0xFF9E9E9E),
+                            color = spoke.textMuted,
                             fontSize = 12.sp,
                         )
                     }
@@ -406,6 +414,9 @@ internal fun ChatSettingsSheet(
                             onShowMetricsChange = onShowMetricsChange,
                             backgroundAnimations = backgroundAnimations,
                             onBackgroundAnimationsChange = onBackgroundAnimationsChange,
+                            activeTheme = activeTheme,
+                            onSelectTheme = onSelectTheme,
+                            onShuffleTheme = onShuffleTheme,
                             compactCodeBlocks = compactCodeBlocks,
                             onCompactCodeBlocksChange = onCompactCodeBlocksChange,
                             warnCloudSpeechFallback = warnCloudSpeechFallback,
@@ -519,12 +530,16 @@ private fun DisplaySettings(
     onShowMetricsChange: (Boolean) -> Unit,
     backgroundAnimations: Boolean,
     onBackgroundAnimationsChange: (Boolean) -> Unit,
+    activeTheme: ChatTheme,
+    onSelectTheme: (ChatTheme) -> Unit,
+    onShuffleTheme: () -> Unit,
     compactCodeBlocks: Boolean = true,
     onCompactCodeBlocksChange: (Boolean) -> Unit = {},
     warnCloudSpeechFallback: Boolean,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit,
     searchQuery: String = "",
 ) {
+    val spoke = LocalSpokeColors.current
     val trimmedQuery = searchQuery.trim()
     val isSearching = trimmedQuery.isNotEmpty()
     val matches = remember(trimmedQuery) { SettingsSearch.matchDisplay(trimmedQuery) }
@@ -535,6 +550,13 @@ private fun DisplaySettings(
             subtitle = "Display response latency (ms/s) and generation speed (t/s) below responses.",
             checked = showMetrics,
             onCheckedChange = onShowMetricsChange,
+        )
+    }
+    if (!isSearching || matches.backgroundTheme) {
+        ThemePickerSettingsSection(
+            activeTheme = activeTheme,
+            onSelectTheme = onSelectTheme,
+            onShuffle = onShuffleTheme,
         )
     }
     if (!isSearching || matches.backgroundAnimations) {
@@ -560,7 +582,7 @@ private fun DisplaySettings(
                 ) {
                     Text(
                         text = "Generated code",
-                        color = Color(0xFFECEFF1),
+                        color = spoke.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -571,15 +593,15 @@ private fun DisplaySettings(
                 }
                 Text(
                     text = "Show long generated code blocks as compact scrollable boxes or full length.",
-                    color = Color(0xFF9E9E9E),
+                    color = spoke.textMuted,
                     fontSize = 12.sp,
                 )
             }
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1A1F24))
-                    .border(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .background(spoke.surfaceChip)
+                    .border(1.dp, spoke.accentBlue.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                     .padding(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -588,7 +610,7 @@ private fun DisplaySettings(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (isSelected) Color(0xFF16384A) else Color.Transparent)
+                            .background(if (isSelected) spoke.accentBlueContainer else Color.Transparent)
                             .semantics { selected = isSelected }
                             .clickable(role = Role.Tab) { onCompactCodeBlocksChange(isCompact) }
                             .padding(horizontal = 9.dp, vertical = 5.dp),
@@ -598,7 +620,7 @@ private fun DisplaySettings(
                             text = label,
                             fontSize = 11.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isSelected) Color(0xFF80D8FF) else Color(0xFFB0BEC5),
+                            color = if (isSelected) spoke.accentBlue else spoke.textSecondary,
                         )
                     }
                 }
@@ -616,8 +638,8 @@ private fun DisplaySettings(
     if (!isSearching || matches.about) {
         Spacer(modifier = Modifier.height(12.dp))
         BindXAboutCard(
-            containerColor = Color(0xFF1A1F24),
-            border = BorderStroke(1.dp, Color(0xFF2A323A)),
+            containerColor = spoke.surfaceCard,
+            border = BorderStroke(1.dp, spoke.borderSubtle),
         )
     }
 }
@@ -684,26 +706,27 @@ private fun ChatBehaviorSettings(
             },
             summary = activePersona?.name ?: "Custom",
         ) {
+            val spoke = LocalSpokeColors.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Presets", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Text("Presets", color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (activePersona != null) {
                         TextButton(
                             onClick = { editingPersona = activePersona },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Text("Edit", color = Color(0xFFB0BEC5), fontSize = 13.sp)
+                            Text("Edit", color = spoke.textSecondary, fontSize = 13.sp)
                         }
                     }
                     TextButton(
                         onClick = { addingPersona = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Text("+ Add", color = Color(0xFF64B5F6), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("+ Add", color = spoke.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -716,17 +739,17 @@ private fun ChatBehaviorSettings(
                     personaPresets.forEach { preset ->
                         val selected = preset.id == activePersona?.id
                         Surface(
-                            color = if (selected) Color(0xFF1E3A5F) else Color(0xFF1F2329),
+                            color = if (selected) spoke.accentBlueContainer else spoke.surfaceChip,
                             shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(
                                 1.dp,
-                                if (selected) Color(0xFF64B5F6) else Color(0xFF444444),
+                                if (selected) spoke.accentBlue else spoke.borderStrong,
                             ),
                             modifier = Modifier.clickable { onSystemPromptChange(preset.prompt) },
                         ) {
                             Text(
                                 text = preset.name,
-                                color = if (selected) Color(0xFF90CAF9) else Color(0xFFE0E0E0),
+                                color = if (selected) spoke.accentBlue else spoke.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -736,16 +759,16 @@ private fun ChatBehaviorSettings(
                 }
             }
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)
+                Text("Custom System Instructions", color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Text("Persona and rules applied to every inference turn.", color = spoke.textMuted, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(8.dp))
                 val entry = rememberMultiLineEntry(
                     maxLines = 8,
                     minHeight = 90.dp,
                     maxHeight = 150.dp,
                     shape = OutlinedTextFieldDefaults.shape,
-                    focusedBorderColor = Color(0xFF4285F4),
-                    unfocusedBorderColor = Color(0xFF444444),
+                    focusedBorderColor = spoke.accentBlue,
+                    unfocusedBorderColor = spoke.borderStrong,
                 )
                 OutlinedTextField(
                     value = systemPrompt,
@@ -755,8 +778,8 @@ private fun ChatBehaviorSettings(
                     maxLines = entry.fieldMaxLines,
                     placeholder = { Text("E.g. You are a helpful, concise AI assistant...") },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = spoke.textPrimary,
+                        unfocusedTextColor = spoke.textPrimary,
                         focusedBorderColor = Color.Transparent,
                         unfocusedBorderColor = Color.Transparent,
                     ),
@@ -786,11 +809,12 @@ private fun ChatBehaviorSettings(
                 )
             }
             if (!isSearching || matches.compactionPrompt) {
+                val spoke = LocalSpokeColors.current
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("Compaction prompt", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text("Compaction prompt", color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                     Text(
                         "One prompt for this app. A blank value uses the standard prompt when compacting.",
-                        color = Color.Gray,
+                        color = spoke.textMuted,
                         fontSize = 12.sp,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -799,8 +823,8 @@ private fun ChatBehaviorSettings(
                         minHeight = 90.dp,
                         maxHeight = 150.dp,
                         shape = OutlinedTextFieldDefaults.shape,
-                        focusedBorderColor = Color(0xFF4285F4),
-                        unfocusedBorderColor = Color(0xFF444444),
+                        focusedBorderColor = spoke.accentBlue,
+                        unfocusedBorderColor = spoke.borderStrong,
                     )
                     OutlinedTextField(
                         value = compactionPrompt,
@@ -810,8 +834,8 @@ private fun ChatBehaviorSettings(
                         maxLines = promptEntry.fieldMaxLines,
                         placeholder = { Text(CompactionSplit.DEFAULT_PROMPT) },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = spoke.textPrimary,
+                            unfocusedTextColor = spoke.textPrimary,
                             focusedBorderColor = Color.Transparent,
                             unfocusedBorderColor = Color.Transparent,
                         ),
@@ -819,11 +843,12 @@ private fun ChatBehaviorSettings(
                 }
             }
             if (!isSearching || matches.preservedSteps) {
+                val spoke = LocalSpokeColors.current
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("Preserved steps", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text("Preserved steps", color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                     Text(
                         "Recent messages left verbatim under the anchor, from 0 to 32. The unanswered user turn is kept either way.",
-                        color = Color.Gray,
+                        color = spoke.textMuted,
                         fontSize = 12.sp,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -847,15 +872,16 @@ private fun ChatBehaviorSettings(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         placeholder = { Text("0") },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF4285F4),
-                            unfocusedBorderColor = Color(0xFF444444),
+                            focusedTextColor = spoke.textPrimary,
+                            unfocusedTextColor = spoke.textPrimary,
+                            focusedBorderColor = spoke.accentBlue,
+                            unfocusedBorderColor = spoke.borderStrong,
                         ),
                     )
                 }
             }
             if (!isSearching || matches.includeTime) {
+                val spoke = LocalSpokeColors.current
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -868,7 +894,7 @@ private fun ChatBehaviorSettings(
                     ) {
                         Text(
                             text = "Include time",
-                            color = Color.White,
+                            color = spoke.textPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -936,13 +962,14 @@ private fun ChatBehaviorSettings(
                 "Local: $visionLocalTokenBudget · API: ${visionCloudMaxEdge}px"
             },
         ) {
+            val spoke = LocalSpokeColors.current
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     "On-Device Token Budget",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                 )
@@ -977,7 +1004,7 @@ private fun ChatBehaviorSettings(
             ) {
                 Text(
                     "Web API Max Image Edge",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                 )
@@ -1027,7 +1054,8 @@ private fun ChatBehaviorSettings(
     }
 
     if (!isSearching) {
-        HorizontalDivider(color = Color(0xFF2B2B2B))
+        val spoke = LocalSpokeColors.current
+        HorizontalDivider(color = spoke.borderSubtle)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1041,7 +1069,7 @@ private fun ChatBehaviorSettings(
             ) {
                 Text(
                     text = "Finish replies in background",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontSize = 14.sp,
                 )
                 InfoIconButton(
@@ -1075,7 +1103,7 @@ private fun ChatBehaviorSettings(
         ) {
             Text(
                 text = "Export all saved chats, branches, and local attachments to a .zip archive, or restore from one.",
-                color = Color(0xFF9E9E9E),
+                color = spoke.textMuted,
                 fontSize = 12.sp,
             )
             OutlinedTextField(
@@ -1084,12 +1112,12 @@ private fun ChatBehaviorSettings(
                 label = { Text("Backup filename") },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF80D8FF),
-                    unfocusedBorderColor = Color(0xFF37474F),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedLabelColor = Color(0xFF80D8FF),
-                    unfocusedLabelColor = Color(0xFF90A4AE),
+                    focusedBorderColor = spoke.accentBlue,
+                    unfocusedBorderColor = spoke.borderStrong,
+                    focusedTextColor = spoke.textPrimary,
+                    unfocusedTextColor = spoke.textPrimary,
+                    focusedLabelColor = spoke.accentBlue,
+                    unfocusedLabelColor = spoke.textMuted,
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1173,13 +1201,14 @@ private fun PersonaEditorDialog(
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     var name by remember { mutableStateOf(initialName) }
     var prompt by remember { mutableStateOf(initialPrompt) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2A2A2A),
-        title = { Text(title, color = Color.White, fontWeight = FontWeight.Medium) },
+        containerColor = spoke.surfaceOverlay,
+        title = { Text(title, color = spoke.textPrimary, fontWeight = FontWeight.Medium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -1189,12 +1218,12 @@ private fun PersonaEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF4285F4),
-                        unfocusedBorderColor = Color(0xFF555555),
-                        focusedLabelColor = Color(0xFF64B5F6),
-                        unfocusedLabelColor = Color(0xFF9E9E9E),
+                        focusedTextColor = spoke.textPrimary,
+                        unfocusedTextColor = spoke.textPrimary,
+                        focusedBorderColor = spoke.accentBlue,
+                        unfocusedBorderColor = spoke.borderStrong,
+                        focusedLabelColor = spoke.accentBlue,
+                        unfocusedLabelColor = spoke.textMuted,
                     ),
                 )
                 OutlinedTextField(
@@ -1206,12 +1235,12 @@ private fun PersonaEditorDialog(
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF4285F4),
-                        unfocusedBorderColor = Color(0xFF555555),
-                        focusedLabelColor = Color(0xFF64B5F6),
-                        unfocusedLabelColor = Color(0xFF9E9E9E),
+                        focusedTextColor = spoke.textPrimary,
+                        unfocusedTextColor = spoke.textPrimary,
+                        focusedBorderColor = spoke.accentBlue,
+                        unfocusedBorderColor = spoke.borderStrong,
+                        focusedLabelColor = spoke.accentBlue,
+                        unfocusedLabelColor = spoke.textMuted,
                     ),
                 )
             }
@@ -1221,18 +1250,18 @@ private fun PersonaEditorDialog(
                 onClick = { onSave(name.trim(), prompt) },
                 enabled = name.trim().isNotEmpty(),
             ) {
-                Text("Save", color = if (name.trim().isNotEmpty()) Color(0xFF64B5F6) else Color.Gray)
+                Text("Save", color = if (name.trim().isNotEmpty()) spoke.accentBlue else spoke.textMuted)
             }
         },
         dismissButton = {
             Row {
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
-                        Text("Delete", color = Color(0xFFEF9A9A))
+                        Text("Delete", color = spoke.accentRed)
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = Color(0xFFB0BEC5))
+                    Text("Cancel", color = spoke.textSecondary)
                 }
             }
         },
@@ -1249,10 +1278,11 @@ internal fun CollapsibleSettingsSection(
     onInfo: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     Surface(
-        color = Color(0xFF181B20),
+        color = spoke.surfaceCard,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color(0xFF2B3038)),
+        border = BorderStroke(1.dp, spoke.borderSubtle),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1265,7 +1295,7 @@ internal fun CollapsibleSettingsSection(
             ) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                 )
@@ -1274,7 +1304,7 @@ internal fun CollapsibleSettingsSection(
                         Icon(
                             imageVector = Icons.Filled.Info,
                             contentDescription = "About $title",
-                            tint = Color(0xFF64B5F6),
+                            tint = spoke.accentBlue,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -1288,14 +1318,14 @@ internal fun CollapsibleSettingsSection(
                         if (summary != null) {
                             Text(
                                 text = summary,
-                                color = Color(0xFF9E9E9E),
+                                color = spoke.textMuted,
                                 fontSize = 12.sp,
                             )
                         }
                         if (costSummary != null) {
                             Text(
                                 text = costSummary,
-                                color = Color(0xFF90CAF9),
+                                color = spoke.accentBlue,
                                 fontSize = 11.sp,
                             )
                         }
@@ -1304,7 +1334,7 @@ internal fun CollapsibleSettingsSection(
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                    tint = Color(0xFFB0BEC5),
+                    tint = spoke.iconSecondary,
                 )
             }
             AnimatedVisibility(visible = expanded) {
@@ -1326,15 +1356,16 @@ private fun SettingToggleRow(
     subtitle: String?,
     control: @Composable () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(title, color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
             if (subtitle != null) {
-                Text(subtitle, color = Color.Gray, fontSize = 12.sp)
+                Text(subtitle, color = spoke.textMuted, fontSize = 12.sp)
             }
         }
         Spacer(modifier = Modifier.width(12.dp))

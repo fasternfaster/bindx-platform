@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,13 @@ fun CommonKnobHeaderRow(
     technicalAlias: String? = null,
     onValueClick: (() -> Unit)? = null,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val titleColor = if (isLight) Color(0xFF141820) else Color.White
+    val aliasColor = if (isLight) Color(0xFF5A6675) else Color(0xFF78909C)
+    val helpColor = if (isLight) Color(0xFF5A6675) else Color.Gray
+    val pillBg = if (isLight) Color(0xFFDCEBFA) else Color(0xFF263238)
+    val pillText = if (isLight) Color(0xFF1565C0) else Color(0xFF80D8FF)
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -54,7 +63,7 @@ fun CommonKnobHeaderRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     title,
-                    color = Color.White,
+                    color = titleColor,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     maxLines = 2,
@@ -63,7 +72,7 @@ fun CommonKnobHeaderRow(
                 if (!technicalAlias.isNullOrBlank()) {
                     Text(
                         " ($technicalAlias)",
-                        color = Color(0xFF78909C),
+                        color = aliasColor,
                         fontSize = 11.sp,
                         maxLines = 1,
                     )
@@ -72,7 +81,7 @@ fun CommonKnobHeaderRow(
             Text(
                 help,
                 fontSize = 11.sp,
-                color = Color.Gray,
+                color = helpColor,
                 lineHeight = 14.sp,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -80,7 +89,7 @@ fun CommonKnobHeaderRow(
         val valueLabel = @Composable {
             Text(
                 text = valueText,
-                color = Color(0xFF80D8FF),
+                color = pillText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -90,14 +99,14 @@ fun CommonKnobHeaderRow(
             Surface(
                 onClick = onValueClick,
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF263238),
+                color = pillBg,
             ) {
                 valueLabel()
             }
         } else {
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF263238),
+                color = pillBg,
             ) {
                 valueLabel()
             }
@@ -114,6 +123,9 @@ fun CommonLinearContextSlider(
     accent: Color = Color(0xFF00E676),
     maxBound: Int = TEXT_CONTEXT_TYPED_MAX,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val iconTint = if (isLight) Color(0xFF424E5C) else Color.LightGray
+    val tickColor = if (isLight) Color(0xFF5A6675) else Color.Gray
     val max = sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, maxBound.coerceAtLeast(TEXT_CONTEXT_SLIDER_MIN))
     val onStep = contextSize in TEXT_CONTEXT_SLIDER_MIN..max &&
         (contextSize - TEXT_CONTEXT_SLIDER_MIN) % TEXT_CONTEXT_SLIDER_STEP == 0
@@ -126,7 +138,7 @@ fun CommonLinearContextSlider(
             enabled = contextSize > TEXT_CONTEXT_SLIDER_MIN,
             modifier = Modifier.size(32.dp),
         ) {
-            Icon(Icons.Default.Remove, contentDescription = "Decrease context", tint = Color.LightGray)
+            Icon(Icons.Default.Remove, contentDescription = "Decrease context", tint = iconTint)
         }
         Slider(
             value = contextSize.coerceIn(TEXT_CONTEXT_SLIDER_MIN, max).toFloat(),
@@ -147,7 +159,7 @@ fun CommonLinearContextSlider(
             enabled = contextSize < max,
             modifier = Modifier.size(32.dp),
         ) {
-            Icon(Icons.Default.Add, contentDescription = "Increase context", tint = Color.LightGray)
+            Icon(Icons.Default.Add, contentDescription = "Increase context", tint = iconTint)
         }
     }
     Row(
@@ -158,7 +170,7 @@ fun CommonLinearContextSlider(
             Text(
                 formatContextLabel(tokens),
                 fontSize = 10.sp,
-                color = if (tokens == contextSize) accent else Color.Gray,
+                color = if (tokens == contextSize) accent else tickColor,
             )
         }
     }

@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.statuschrome
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -46,9 +48,10 @@ fun ModalityExplainerDialog(
         label = "explainer_progress",
     )
 
+    val spoke = LocalSpokeColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1A1D22),
+        containerColor = spoke.surfaceOverlay,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -58,7 +61,7 @@ fun ModalityExplainerDialog(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Modality Residency",
-                        color = Color.White,
+                        color = spoke.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -76,8 +79,8 @@ fun ModalityExplainerDialog(
                 // Fixed top section: current parked slots with real icons
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF23272E),
-                    border = BorderStroke(1.dp, Color(0xFF333942)),
+                    color = spoke.surfaceCard,
+                    border = BorderStroke(1.dp, spoke.borderSubtle),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -86,7 +89,7 @@ fun ModalityExplainerDialog(
                     ) {
                         Text(
                             text = "CURRENTLY PARKED",
-                            color = Color(0xFF90A4AE),
+                            color = spoke.textMuted,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -110,7 +113,7 @@ fun ModalityExplainerDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "${slot.modality.displayName} · $residencyTag",
-                                    color = if (isSelected) Color.White else Color(0xFFB0BEC5),
+                                    color = if (isSelected) spoke.textPrimary else spoke.textSecondary,
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     modifier = Modifier.weight(1f),
@@ -145,7 +148,7 @@ fun ModalityExplainerDialog(
                 ) {
                     Text(
                         text = "MODALITIES",
-                        color = Color(0xFF90A4AE),
+                        color = spoke.textMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -164,18 +167,18 @@ fun ModalityExplainerDialog(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = shortModalityLabel(mod),
-                                    color = Color(0xFFB0BEC5),
+                                    color = spoke.textSecondary,
                                     fontSize = 9.sp,
                                 )
                             }
                         }
                     }
 
-                    HorizontalDivider(color = Color(0xFF2B3038))
+                    HorizontalDivider(color = spoke.borderSubtle)
 
                     Text(
                         text = "LOCAL VS. WEB API BORDERS",
-                        color = Color(0xFF90A4AE),
+                        color = spoke.textMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -222,11 +225,11 @@ fun ModalityExplainerDialog(
                         detail = "Single blue border groups modalities handled together by one cloud model.",
                     )
 
-                    HorizontalDivider(color = Color(0xFF2B3038))
+                    HorizontalDivider(color = spoke.borderSubtle)
 
                     Text(
                         text = "WHAT THE MODELS ARE DOING",
-                        color = Color(0xFF90A4AE),
+                        color = spoke.textMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -341,7 +344,7 @@ fun ModalityExplainerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Got it", color = Color(0xFF80D8FF))
+                Text("Got it", color = spoke.accentBlue)
             }
         },
     )
@@ -353,6 +356,7 @@ private fun VisualLegendRow(
     title: String,
     detail: String,
 ) {
+    val spoke = LocalSpokeColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -365,8 +369,8 @@ private fun VisualLegendRow(
         }
         Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(text = title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(text = detail, color = Color(0xFFB0BEC5), fontSize = 11.sp, lineHeight = 14.sp)
+            Text(text = title, color = spoke.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = detail, color = spoke.textSecondary, fontSize = 11.sp, lineHeight = 14.sp)
         }
     }
 }

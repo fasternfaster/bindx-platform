@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.R
 import org.bindx.chat.engine.SpeechInCatalog
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.FavoriteCardMark
@@ -67,7 +68,7 @@ fun SpokeModelCard(
     activeModalities: Set<org.bindx.chat.ui.statuschrome.ParkingModality>? = null,
     outlineColor: Color = modalityOutlineColor(model.modality, model.modalitiesCsv),
     detailOverride: String? = null,
-    detailColor: Color = Color(0xFFAAAAAA),
+    detailColor: Color = LocalSpokeColors.current.textMuted,
     detailFontWeight: FontWeight = FontWeight.Normal,
     line1Extra: @Composable (() -> Unit)? = null,
     line2Note: @Composable (() -> Unit)? = null,
@@ -143,7 +144,7 @@ fun SpokeModelCard(
             val isConnected = model.isAvailable && model.classificationError == null
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = if (isConnected) Color(0xFF10283A) else color.copy(alpha = 0.15f),
+                color = if (isConnected) LocalSpokeColors.current.accentBlueContainer else color.copy(alpha = 0.15f),
                 border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
                 modifier = Modifier.clickable { showCloudErrorTooltip = true },
             ) {

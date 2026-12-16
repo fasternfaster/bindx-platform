@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import com.google.android.play.core.appupdate.AppUpdateInfo
@@ -115,6 +117,13 @@ fun AppUpdateCheckPrompt(ignoreSnooze: Boolean = false) {
         }
     }
 
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val dialogBg = if (isLight) Color(0xFFFDFEFE) else Color(0xFF1E1E1E)
+    val titleColor = if (isLight) Color(0xFF141820) else Color.White
+    val bodyColor = if (isLight) Color(0xFF424E5C) else Color(0xFFCCCCCC)
+    val accentBlue = if (isLight) Color(0xFF1565C0) else Color(0xFF80D8FF)
+    val dismissColor = if (isLight) Color(0xFF5A6675) else Color(0xFF9E9E9E)
+
     val info = pendingUpdateInfo
     if (info != null) {
         val dismiss = {
@@ -123,9 +132,9 @@ fun AppUpdateCheckPrompt(ignoreSnooze: Boolean = false) {
         }
         AlertDialog(
             onDismissRequest = dismiss,
-            containerColor = Color(0xFF1E1E1E),
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCCCCCC),
+            containerColor = dialogBg,
+            titleContentColor = titleColor,
+            textContentColor = bodyColor,
             title = {
                 Text("Update available", fontWeight = FontWeight.SemiBold)
             },
@@ -153,21 +162,21 @@ fun AppUpdateCheckPrompt(ignoreSnooze: Boolean = false) {
                         }
                     },
                 ) {
-                    Text("Update", color = Color(0xFF80D8FF))
+                    Text("Update", color = accentBlue)
                 }
             },
             dismissButton = {
                 TextButton(onClick = dismiss) {
-                    Text("Not now", color = Color(0xFF9E9E9E))
+                    Text("Not now", color = dismissColor)
                 }
             },
         )
     } else if (showRestartPrompt) {
         AlertDialog(
             onDismissRequest = { showRestartPrompt = false },
-            containerColor = Color(0xFF1E1E1E),
-            titleContentColor = Color.White,
-            textContentColor = Color(0xFFCCCCCC),
+            containerColor = dialogBg,
+            titleContentColor = titleColor,
+            textContentColor = bodyColor,
             title = {
                 Text("Update ready", fontWeight = FontWeight.SemiBold)
             },
@@ -181,12 +190,12 @@ fun AppUpdateCheckPrompt(ignoreSnooze: Boolean = false) {
                         runCatching { appUpdateManager.completeUpdate() }
                     },
                 ) {
-                    Text("Restart", color = Color(0xFF80D8FF))
+                    Text("Restart", color = accentBlue)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showRestartPrompt = false }) {
-                    Text("Later", color = Color(0xFF9E9E9E))
+                    Text("Later", color = dismissColor)
                 }
             },
         )

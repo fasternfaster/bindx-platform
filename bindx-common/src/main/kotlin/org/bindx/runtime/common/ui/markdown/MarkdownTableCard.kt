@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -180,7 +182,13 @@ fun MarkdownTableCard(
     onCopyTable: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val border = Color(0xFF2C2C2C)
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val border = if (isLight) Color(0xFFD0D7DE) else Color(0xFF2C2C2C)
+    val bodyBg = if (isLight) Color(0xFFFFFFFF) else Color(0xFF141414)
+    val toolbarBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF1A1D22)
+    val headerBg = if (isLight) Color(0xFFE3E8EF) else Color(0xFF1F1F1F)
+    val headerAccent = if (isLight) Color(0xFF1565C0) else Color(0xFF80D8FF)
+    val labelMuted = if (isLight) Color(0xFF5A6675) else Color(0xFF9E9E9E)
     val columns = header.size
     var sortState by remember(header, rows) { mutableStateOf(TableSortState()) }
     val sortedRows = remember(rows, sortState) { sortTableRows(rows, sortState) }
@@ -191,13 +199,13 @@ fun MarkdownTableCard(
             .fillMaxWidth()
             .clip(shape)
             .border(1.dp, border, shape)
-            .background(Color(0xFF141414)),
+            .background(bodyBg),
     ) {
         DisableSelection {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF1A1D22))
+                    .background(toolbarBg)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -206,7 +214,7 @@ fun MarkdownTableCard(
                     text = "Table",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF9E9E9E),
+                    color = labelMuted,
                 )
                 IconButton(
                     onClick = { onCopyTable(formatTableForClipboard(header, sortedRows)) },
@@ -215,7 +223,7 @@ fun MarkdownTableCard(
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "Copy table",
-                        tint = Color(0xFF80D8FF),
+                        tint = headerAccent,
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -233,7 +241,7 @@ fun MarkdownTableCard(
             ) {
                 Row(
                     modifier = Modifier
-                        .background(Color(0xFF1F1F1F))
+                        .background(headerBg)
                         .height(IntrinsicSize.Min),
                 ) {
                     for (c in 0 until columns) {
@@ -260,8 +268,8 @@ fun MarkdownTableCard(
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                text = tagText(MathSymbolFormatter.parseInlineMarkdownWithMath(cell, Color(0xFF80D8FF))),
-                                color = Color(0xFF80D8FF),
+                                text = tagText(MathSymbolFormatter.parseInlineMarkdownWithMath(cell, headerAccent)),
+                                color = headerAccent,
                                 fontSize = (fontSize.value - 1f).sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f, fill = false),
@@ -270,7 +278,7 @@ fun MarkdownTableCard(
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Text(
                                     text = sortIndicator,
-                                    color = Color(0xFF80D8FF),
+                                    color = headerAccent,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                 )

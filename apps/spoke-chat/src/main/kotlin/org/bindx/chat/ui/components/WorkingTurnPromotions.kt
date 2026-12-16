@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -118,11 +120,12 @@ internal fun MemoryWrittenCard(
     onUndo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val spoke = LocalSpokeColors.current
     var expanded by remember(model.roundId) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF1A2421),
-        border = BorderStroke(1.dp, Color(0xFF2E5C4E)),
+        color = if (spoke.isDark) Color(0xFF1A2421) else spoke.accentGreenContainer.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, if (spoke.isDark) Color(0xFF2E5C4E) else spoke.accentGreen.copy(alpha = 0.4f)),
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
@@ -144,13 +147,13 @@ internal fun MemoryWrittenCard(
                     Icon(
                         imageVector = Icons.Default.BookmarkAdded,
                         contentDescription = null,
-                        tint = Color(0xFF81C784),
+                        tint = spoke.accentGreen,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Memory Written",
-                        color = Color(0xFFA5D6A7),
+                        color = spoke.accentGreen,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -158,11 +161,11 @@ internal fun MemoryWrittenCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFF263832),
+                            color = spoke.accentGreenContainer,
                         ) {
                             Text(
                                 text = "Updated",
-                                color = Color(0xFF80CBC4),
+                                color = spoke.accentGreen,
                                 fontSize = 10.sp,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                             )
@@ -171,7 +174,7 @@ internal fun MemoryWrittenCard(
                 }
                 Text(
                     text = model.chip.action,
-                    color = if (model.chip.canUndo) Color(0xFF64B5F6) else Color(0xFF90A4AE),
+                    color = if (model.chip.canUndo) spoke.accentBlue else spoke.textMuted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = if (model.chip.canUndo) {
@@ -187,7 +190,7 @@ internal fun MemoryWrittenCard(
             if (model.name.isNotBlank()) {
                 Text(
                     text = model.name,
-                    color = Color(0xFFE0F2F1),
+                    color = spoke.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 6.dp),
@@ -196,7 +199,7 @@ internal fun MemoryWrittenCard(
             if (model.fact.isNotBlank()) {
                 Text(
                     text = model.fact,
-                    color = Color(0xFFB2DFDB),
+                    color = spoke.textSecondary,
                     fontSize = 12.sp,
                     maxLines = if (expanded) Int.MAX_VALUE else 3,
                     overflow = TextOverflow.Ellipsis,

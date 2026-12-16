@@ -37,6 +37,7 @@ import org.bindx.chat.ui.LocalBackdropActive
 import org.bindx.chat.ui.backdropIconShadow
 import org.bindx.chat.ui.backdropSubtleColor
 import org.bindx.chat.ui.backdropTextShadow
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import java.util.Calendar
 
 data class SuggestionChipItem(
@@ -130,6 +131,7 @@ fun PersonalizedGreeting(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val spoke = LocalSpokeColors.current
     val backdropActive = LocalBackdropActive.current
     var currentGreeting by remember(greetingText) { mutableStateOf(greetingText) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -147,13 +149,14 @@ fun PersonalizedGreeting(
     if (showEditDialog) {
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
-            title = { Text("Preferred Name", fontWeight = FontWeight.Bold, color = Color.White) },
+            containerColor = spoke.surfaceOverlay,
+            title = { Text("Preferred Name", fontWeight = FontWeight.Bold, color = spoke.textPrimary) },
             text = {
                 Column {
                     Text(
                         "What should Spoke Chat call you?",
                         fontSize = 13.sp,
-                        color = Color(0xFFB0BEC5),
+                        color = spoke.textSecondary,
                         modifier = Modifier.padding(bottom = 12.dp),
                     )
                     OutlinedTextField(
@@ -162,8 +165,8 @@ fun PersonalizedGreeting(
                         placeholder = { Text("Enter your name") },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = spoke.textPrimary,
+                            unfocusedTextColor = spoke.textPrimary,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -177,14 +180,14 @@ fun PersonalizedGreeting(
                         currentGreeting = GreetingHelper.getUserGreeting(context)
                         showEditDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF64B5F6)),
+                    colors = ButtonDefaults.buttonColors(containerColor = spoke.accentBlue),
                 ) {
-                    Text("Save", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                    Text("Save", color = spoke.textOnAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditDialog = false }) {
-                    Text("Cancel", color = Color.Gray)
+                    Text("Cancel", color = spoke.textMuted)
                 }
             },
         )
@@ -205,7 +208,7 @@ fun PersonalizedGreeting(
             Icon(
                 Icons.Default.Hub,
                 contentDescription = "BindX Mesh",
-                tint = Color(0xFF64B5F6),
+                tint = spoke.accentBlue,
                 modifier = Modifier.size(24.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -213,7 +216,7 @@ fun PersonalizedGreeting(
                 text = currentGreeting,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = spoke.textPrimary,
                 modifier = Modifier.weight(1f, fill = false),
             )
             Spacer(modifier = Modifier.width(4.dp))
@@ -225,7 +228,7 @@ fun PersonalizedGreeting(
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = "Greeting Options",
-                        tint = backdropSubtleColor(backdropActive, Color(0xFF757575), Color(0xFFBDBDBD)),
+                        tint = backdropSubtleColor(backdropActive, spoke.iconMuted, Color(0xFFBDBDBD)),
                         modifier = Modifier
                             .size(18.dp)
                             .backdropIconShadow(backdropActive),
@@ -234,14 +237,15 @@ fun PersonalizedGreeting(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
+                    containerColor = spoke.surfaceOverlay,
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Edit name", fontSize = 13.sp) },
+                        text = { Text("Edit name", fontSize = 13.sp, color = spoke.textPrimary) },
                         leadingIcon = {
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = null,
-                                tint = Color(0xFF80D8FF),
+                                tint = spoke.accentCyan,
                                 modifier = Modifier.size(16.dp),
                             )
                         },
@@ -279,7 +283,7 @@ fun PersonalizedGreeting(
         Text(
             text = "What would you like to explore privately today?",
             fontSize = 14.sp,
-            color = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+            color = backdropSubtleColor(backdropActive, spoke.textSecondary, Color(0xFFE0E0E0)),
             style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
             modifier = Modifier.padding(horizontal = 16.dp),
         )
@@ -295,8 +299,8 @@ fun PersonalizedGreeting(
                 val canClick = enabled && !suggestionClicked
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF1E1E1E),
-                    border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+                    color = spoke.surfacePill,
+                    border = BorderStroke(1.dp, spoke.borderPill),
                     modifier = Modifier.clickable(enabled = canClick) {
                         suggestionClicked = true
                         onSuggestionClick(item.prompt)
@@ -306,9 +310,9 @@ fun PersonalizedGreeting(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(item.icon, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(16.dp))
+                        Icon(item.icon, contentDescription = null, tint = spoke.accentGreen, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(item.title, fontSize = 13.sp, color = Color(0xFFE0E0E0), fontWeight = FontWeight.Medium)
+                        Text(item.title, fontSize = 13.sp, color = spoke.textPrimary, fontWeight = FontWeight.Medium)
                     }
                 }
             }

@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -106,9 +108,10 @@ fun ThinkingOptionsDialog(
         mutableStateOf(savedTier)
     }
 
+    val spoke = LocalSpokeColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E1E),
+        containerColor = spoke.surfaceOverlay,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -123,12 +126,12 @@ fun ThinkingOptionsDialog(
                         text = "Thinking Options",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = spoke.textPrimary,
                     )
                     Text(
                         text = modelDisplayName,
                         fontSize = 12.sp,
-                        color = Color(0xFF90A4AE),
+                        color = spoke.textMuted,
                     )
                 }
             }
@@ -147,7 +150,7 @@ fun ThinkingOptionsDialog(
                         "Select reasoning effort override for this model in Spoke Chat. Overridden values are audited in Inspector."
                     },
                     fontSize = 12.sp,
-                    color = Color(0xFFB0BEC5),
+                    color = spoke.textSecondary,
                     lineHeight = 16.sp,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -155,10 +158,10 @@ fun ThinkingOptionsDialog(
                     val isSelected = selectedTier == opt.id
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) Color(0xFF263238) else Color(0xFF161616),
+                        color = if (isSelected) spoke.accentBlueContainer else spoke.surfaceCard,
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (isSelected) ParkingModality.TEXT.tint else Color(0xFF37474F),
+                            color = if (isSelected) spoke.accentBlue else spoke.borderSubtle,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -175,12 +178,12 @@ fun ThinkingOptionsDialog(
                                     text = opt.label,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isSelected) Color.White else Color(0xFFECEFF1),
+                                    color = if (isSelected) spoke.accentBlue else spoke.textPrimary,
                                 )
                                 Text(
                                     text = opt.description,
                                     fontSize = 11.sp,
-                                    color = Color(0xFF90A4AE),
+                                    color = spoke.textMuted,
                                     lineHeight = 14.sp,
                                 )
                             }
@@ -189,7 +192,7 @@ fun ThinkingOptionsDialog(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Selected",
-                                    tint = ParkingModality.TEXT.tint,
+                                    tint = spoke.accentBlue,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -209,12 +212,12 @@ fun ThinkingOptionsDialog(
                     onDismiss()
                 },
             ) {
-                Text("Save", color = ParkingModality.TEXT.tint, fontWeight = FontWeight.Bold)
+                Text("Save", color = spoke.accentBlue, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFF90A4AE))
+                Text("Cancel", color = spoke.textMuted)
             }
         },
     )

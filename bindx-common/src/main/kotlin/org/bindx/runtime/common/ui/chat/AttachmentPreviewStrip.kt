@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -136,10 +138,11 @@ fun DraftImageAttachmentStrip(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(attachments, key = { it.id }) { item ->
+                val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF262626),
-                    border = BorderStroke(1.dp, Color(0xFF383838)),
+                    color = if (isLight) Color.White else Color(0xFF262626),
+                    border = BorderStroke(1.dp, if (isLight) Color(0xFFD0D7DE) else Color(0xFF383838)),
                 ) {
                     Row(
                         modifier = Modifier
@@ -181,7 +184,7 @@ fun DraftImageAttachmentStrip(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF1E1E24)),
+                                    .background(if (isLight) Color(0xFFEFF2F6) else Color(0xFF1E1E24)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -196,7 +199,7 @@ fun DraftImageAttachmentStrip(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Remove ${item.name}",
-                            tint = Color(0xFF9E9E9E),
+                            tint = if (isLight) Color(0xFF5A6675) else Color(0xFF9E9E9E),
                             modifier = Modifier
                                 .size(16.dp)
                                 .clickable { onRemoveAttachment(item.id) },

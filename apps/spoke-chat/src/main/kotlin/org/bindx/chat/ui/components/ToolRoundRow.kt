@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -79,11 +81,12 @@ internal fun WebLeftChip(
     isCloudTurn: Boolean = false,
     webToolLabels: List<String> = emptyList(),
 ) {
+    val spoke = LocalSpokeColors.current
     var showInfo by remember { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(4.dp),
-        color = Color(0xFF3E2714),
-        border = BorderStroke(0.5.dp, Color(0xFFFF9800)),
+        color = spoke.accentAmberContainer,
+        border = BorderStroke(0.5.dp, spoke.accentAmber),
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .clickable(role = Role.Button) { showInfo = true }
@@ -93,7 +96,7 @@ internal fun WebLeftChip(
             text = "Web",
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFFFFB74D),
+            color = spoke.accentAmber,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
         )
     }
@@ -195,6 +198,7 @@ internal fun ToolRoundBlock(
     val chip = MemoryUndo.chip(round.memoryUndo)
     val titleText = ToolRoundText.title(round.name, extraToolTitles)
     val summaryText = ToolRoundText.summary(round.name, round.arguments, extraToolTitles)
+    val spoke = LocalSpokeColors.current
     val backdropActive = LocalBackdropActive.current
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
@@ -214,7 +218,7 @@ internal fun ToolRoundBlock(
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = if (expanded) "Hide tool result" else "Show tool result",
-                tint = backdropSubtleColor(backdropActive, Color(0xFF90A4AE), Color(0xFFCFD8DC)),
+                tint = backdropSubtleColor(backdropActive, spoke.iconMuted, Color(0xFFCFD8DC)),
                 modifier = Modifier
                     .width(16.dp)
                     .backdropIconShadow(backdropActive),
@@ -226,7 +230,7 @@ internal fun ToolRoundBlock(
                 } else {
                     AnnotatedString(titleText)
                 },
-                color = backdropSubtleColor(backdropActive, Color(0xFFB0BEC5), Color(0xFFE0E0E0)),
+                color = backdropSubtleColor(backdropActive, spoke.textSecondary, Color(0xFFE0E0E0)),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
@@ -238,7 +242,7 @@ internal fun ToolRoundBlock(
                 } else {
                     AnnotatedString(summaryText)
                 },
-                color = backdropSubtleColor(backdropActive, Color(0xFF90A4AE), Color(0xFFCFD8DC)),
+                color = backdropSubtleColor(backdropActive, spoke.textMuted, Color(0xFFCFD8DC)),
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -256,9 +260,9 @@ internal fun ToolRoundBlock(
                 Text(
                     text = trailingLabel,
                     color = when {
-                        denied -> Color(0xFFFFB74D)
-                        round.error -> Color(0xFFFF8A80)
-                        else -> Color(0xFF81C784)
+                        denied -> spoke.accentAmber
+                        round.error -> spoke.accentRed
+                        else -> spoke.accentGreen
                     },
                     fontSize = 12.sp,
                 )
@@ -269,10 +273,10 @@ internal fun ToolRoundBlock(
                 modifier = Modifier.padding(start = 22.dp, top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = chip.lead, color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                Text(text = chip.lead, color = spoke.textSecondary, fontSize = 12.sp)
                 Text(
                     text = chip.action,
-                    color = if (chip.canUndo) Color(0xFF64B5F6) else Color(0xFF90A4AE),
+                    color = if (chip.canUndo) spoke.accentBlue else spoke.textMuted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = if (chip.canUndo && onUndoMemory != null) {
@@ -303,7 +307,7 @@ internal fun ToolRoundBlock(
                     }
                     Text(
                         text = argsText,
-                        color = Color(0xFFB0BEC5),
+                        color = spoke.textSecondary,
                         fontSize = 12.sp,
                         onTextLayout = { if (matchTarget == ToolDetailMatchTarget.ARGUMENTS) detailLayout = it },
                         modifier = if (matchTarget == ToolDetailMatchTarget.ARGUMENTS) {
@@ -322,7 +326,7 @@ internal fun ToolRoundBlock(
                 }
                 Text(
                     text = resultText,
-                    color = if (round.error) Color(0xFFFF8A80) else Color(0xFFE0E0E0),
+                    color = if (round.error) spoke.accentRed else spoke.textPrimary,
                     fontSize = 13.sp,
                     onTextLayout = { if (matchTarget == ToolDetailMatchTarget.RESULT) detailLayout = it },
                     modifier = Modifier
@@ -361,7 +365,11 @@ internal fun ToolRoundBlock(
                 Text(
                     text = line,
                     fontSize = 11.sp,
-                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                    color = backdropSubtleColor(
+                        backdropActive,
+                        if (spoke.isDark) Color(0xFF78909C) else spoke.textSecondary,
+                        Color(0xFFCFD8DC),
+                    ),
                     style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                     modifier = Modifier.padding(start = 22.dp, top = 2.dp),
                 )
@@ -388,7 +396,11 @@ internal fun ToolRoundBlock(
                 Text(
                     text = metricsLine,
                     fontSize = 11.sp,
-                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                    color = backdropSubtleColor(
+                        backdropActive,
+                        if (spoke.isDark) Color(0xFF78909C) else spoke.textSecondary,
+                        Color(0xFFCFD8DC),
+                    ),
                     style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                     modifier = Modifier.padding(start = 22.dp, top = 2.dp),
                 )

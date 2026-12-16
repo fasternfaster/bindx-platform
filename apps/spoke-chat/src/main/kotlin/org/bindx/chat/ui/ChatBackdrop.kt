@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import org.bindx.chat.ui.theme.ChatTheme
+import org.bindx.chat.ui.theme.ChatThemes
 
 internal const val BACKDROP_SCRIM_ALPHA = 0.50f
 
@@ -93,6 +95,7 @@ internal fun ChatBackdropLayer(
     backdrop: ChatBackdrop,
     modifier: Modifier = Modifier,
     useLightweightAurora: Boolean = false,
+    theme: ChatTheme = ChatThemes.Abyss,
 ) {
     val fade = remember { Animatable(0f) }
     var shown by remember { mutableStateOf(ChatBackdrop.Black) }
@@ -117,7 +120,9 @@ internal fun ChatBackdropLayer(
             when (shown) {
                 ChatBackdrop.Aurora -> AuroraBackground(
                     modifier = Modifier.fillMaxSize(),
+                    colorStops = auroraPaletteFor(theme),
                     useLightweightGradient = useLightweightAurora,
+                    isDark = theme.isDark,
                 )
                 ChatBackdrop.Prism -> PrismBackground(Modifier.fillMaxSize())
                 ChatBackdrop.Black -> Unit
@@ -125,7 +130,13 @@ internal fun ChatBackdropLayer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = BACKDROP_SCRIM_ALPHA)),
+                    .background(
+                        if (theme.isDark) {
+                            Color.Black.copy(alpha = BACKDROP_SCRIM_ALPHA)
+                        } else {
+                            Color.White.copy(alpha = 0.14f)
+                        },
+                    ),
             )
         }
     }

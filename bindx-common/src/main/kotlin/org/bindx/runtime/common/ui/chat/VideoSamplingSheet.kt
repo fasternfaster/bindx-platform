@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,10 +82,20 @@ fun VideoSamplingSheet(
     val estimatedSec = VideoLatencyEstimator.estimateLatencySeconds(frameCount)
     val estimatedTokens = VideoLatencyEstimator.estimateVisionTokens(frameCount)
 
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val sheetBg = if (isLight) Color(0xFFF6F7F9) else Color(0xFF0F172A)
+    val cardBg = if (isLight) Color.White else Color(0xFF1E293B)
+    val borderCol = if (isLight) Color(0xFFD0D7DE) else Color(0xFF334155)
+    val titleCol = if (isLight) Color(0xFF141820) else Color(0xFFF8FAFC)
+    val sectionCol = if (isLight) Color(0xFF2B3440) else Color(0xFFCBD5E1)
+    val mutedCol = if (isLight) Color(0xFF5A6675) else Color(0xFF94A3B8)
+    val accentBlue = if (isLight) Color(0xFF1565C0) else Color(0xFF38BDF8)
+    val accentAmber = if (isLight) Color(0xFF9A5B00) else Color(0xFFFBBF24)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0F172A),
+        containerColor = sheetBg,
     ) {
         Column(
             modifier = Modifier
@@ -100,13 +112,13 @@ fun VideoSamplingSheet(
                 Column {
                     Text(
                         text = "Video Analysis Settings",
-                        color = Color(0xFFF8FAFC),
+                        color = titleCol,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "$videoName • ${String.format(java.util.Locale.US, "%.1f", totalSeconds)}s duration",
-                        color = Color(0xFF94A3B8),
+                        color = mutedCol,
                         fontSize = 12.sp,
                     )
                 }
@@ -115,8 +127,8 @@ fun VideoSamplingSheet(
             // Real-time latency & token badge
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF1E293B),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155)),
+                color = cardBg,
+                border = androidx.compose.foundation.BorderStroke(1.dp, borderCol),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -127,40 +139,40 @@ fun VideoSamplingSheet(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "Est. Latency",
-                            color = Color(0xFF94A3B8),
+                            color = mutedCol,
                             fontSize = 11.sp,
                         )
                         Text(
                             text = if (estimatedSec < 60f) "~${estimatedSec.toInt()}s" else "~${(estimatedSec / 60f).toInt()}m ${(estimatedSec % 60f).toInt()}s",
-                            color = if (estimatedSec > 60f) Color(0xFFFBBF24) else Color(0xFF38BDF8),
+                            color = if (estimatedSec > 60f) accentAmber else accentBlue,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Box(modifier = Modifier.width(1.dp).height(24.dp).background(Color(0xFF334155)))
+                    Box(modifier = Modifier.width(1.dp).height(24.dp).background(borderCol))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "Frames",
-                            color = Color(0xFF94A3B8),
+                            color = mutedCol,
                             fontSize = 11.sp,
                         )
                         Text(
                             text = "$frameCount",
-                            color = Color(0xFFF8FAFC),
+                            color = titleCol,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Box(modifier = Modifier.width(1.dp).height(24.dp).background(Color(0xFF334155)))
+                    Box(modifier = Modifier.width(1.dp).height(24.dp).background(borderCol))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "Vision Tokens",
-                            color = Color(0xFF94A3B8),
+                            color = mutedCol,
                             fontSize = 11.sp,
                         )
                         Text(
                             text = "~${estimatedTokens / 1000}k",
-                            color = Color(0xFFF8FAFC),
+                            color = titleCol,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                         )
@@ -171,7 +183,7 @@ fun VideoSamplingSheet(
             // Preset Chips
             Text(
                 text = "Preset Mode",
-                color = Color(0xFFCBD5E1),
+                color = sectionCol,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -183,10 +195,10 @@ fun VideoSamplingSheet(
                     val isSelected = activePreset == preset
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) Color(0xFF2563EB) else Color(0xFF1E293B),
+                        color = if (isSelected) Color(0xFF2563EB) else cardBg,
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            if (isSelected) Color(0xFF60A5FA) else Color(0xFF334155),
+                            if (isSelected) Color(0xFF60A5FA) else borderCol,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -201,13 +213,13 @@ fun VideoSamplingSheet(
                         ) {
                             Text(
                                 text = preset.label,
-                                color = Color.White,
+                                color = if (isSelected) Color.White else titleCol,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 text = "${preset.fps} fps",
-                                color = if (isSelected) Color(0xFFBFDBFE) else Color(0xFF94A3B8),
+                                color = if (isSelected) Color(0xFFBFDBFE) else mutedCol,
                                 fontSize = 11.sp,
                             )
                         }
@@ -223,13 +235,13 @@ fun VideoSamplingSheet(
                 ) {
                     Text(
                         text = "Time Span to Analyze",
-                        color = Color(0xFFCBD5E1),
+                        color = sectionCol,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = "${String.format(java.util.Locale.US, "%.1f", timeRange.start)}s – ${String.format(java.util.Locale.US, "%.1f", timeRange.endInclusive)}s",
-                        color = Color(0xFF38BDF8),
+                        color = accentBlue,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -253,13 +265,13 @@ fun VideoSamplingSheet(
                 ) {
                     Text(
                         text = "Sampling Rate",
-                        color = Color(0xFFCBD5E1),
+                        color = sectionCol,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = "${String.format(java.util.Locale.US, "%.2f", fps)} fps",
-                        color = Color(0xFF38BDF8),
+                        color = accentBlue,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -288,9 +300,9 @@ fun VideoSamplingSheet(
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFF94A3B8),
+                        contentColor = mutedCol,
                     ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF475569)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, borderCol),
                 ) {
                     Text(text = "Cancel", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }

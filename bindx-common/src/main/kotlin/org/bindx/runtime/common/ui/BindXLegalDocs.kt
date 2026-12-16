@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,6 +116,14 @@ fun LegalDocumentDialog(
     document: BindXLegalDocument,
     onDismiss: () -> Unit,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val surfaceBg = if (isLight) Color(0xFFFDFEFE) else Color(0xFF1E1E1E)
+    val titleColor = if (isLight) Color(0xFF141820) else Color.White
+    val metaColor = if (isLight) Color(0xFF5A6675) else Color(0xFF9E9E9E)
+    val dividerColor = if (isLight) Color(0xFFD0D7DE) else Color(0xFF333333)
+    val bodyColor = if (isLight) Color(0xFF424E5C) else Color(0xFFCCCCCC)
+    val accentBlue = if (isLight) Color(0xFF1565C0) else Color(0xFF00B0FF)
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -123,18 +133,18 @@ fun LegalDocumentDialog(
                 .fillMaxWidth(0.94f)
                 .fillMaxHeight(0.86f),
             shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF1E1E1E),
+            color = surfaceBg,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(20.dp),
             ) {
-                Text(document.title, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 18.sp)
+                Text(document.title, fontWeight = FontWeight.Bold, color = titleColor, fontSize = 18.sp)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(document.metadata, fontSize = 12.sp, color = Color(0xFF9E9E9E))
+                Text(document.metadata, fontSize = 12.sp, color = metaColor)
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(color = dividerColor)
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(
                     modifier = Modifier
@@ -149,7 +159,7 @@ fun LegalDocumentDialog(
                                 document.intro,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
-                                color = Color(0xFFCCCCCC),
+                                color = bodyColor,
                             )
                             Spacer(modifier = Modifier.height(14.dp))
                         }
@@ -160,7 +170,7 @@ fun LegalDocumentDialog(
                             Text(
                                 heading,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF00B0FF),
+                                color = accentBlue,
                                 fontSize = 14.sp,
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -168,19 +178,19 @@ fun LegalDocumentDialog(
                                 body,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
-                                color = Color(0xFFCCCCCC),
+                                color = bodyColor,
                             )
                         }
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(color = dividerColor)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Close", color = Color(0xFF00B0FF))
+                        Text("Close", color = accentBlue)
                     }
                 }
             }

@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import org.bindx.chat.ui.theme.ChatTheme
 
 internal const val AURORA_SHADER_SRC = """
     uniform float2 uResolution;
@@ -103,6 +105,23 @@ internal const val AURORA_SHADER_SRC = """
 
 private val AuroraCyan = Color(0xFF00D8FF)
 private val AuroraGreen = Color(0xFF7CFF67)
+private val MahoganyCoral = Color(0xFFFF8A65)
+private val MahoganyGold = Color(0xFFFFD54F)
+private val MahoganyRose = Color(0xFFE57373)
+
+internal fun auroraPaletteFor(theme: ChatTheme): List<Color> = when (theme.id) {
+    "mahogany" -> listOf(MahoganyCoral, MahoganyGold, MahoganyRose)
+    "obsidian", "abyss" -> listOf(AuroraCyan, AuroraGreen, AuroraCyan)
+    else -> if (theme.isDark) {
+        listOf(AuroraCyan, AuroraGreen, AuroraCyan)
+    } else {
+        listOf(
+            lerp(theme.topColor, Color(0xFF42A5F5), 0.42f),
+            lerp(theme.glowColor, Color(0xFF80CBC4), 0.35f),
+            lerp(theme.bottomColor, Color(0xFF64B5F6), 0.38f),
+        )
+    }
+}
 
 @Composable
 internal fun AuroraBackground(
@@ -112,10 +131,17 @@ internal fun AuroraBackground(
     blend: Float = 0.6f,
     speed: Float = 0.8f,
     useLightweightGradient: Boolean = false,
+    isDark: Boolean = true,
 ) {
-    Box(modifier = modifier.background(Color.Black)) {
+    val baseColor = if (isDark) Color.Black.copy(alpha = 0.35f) else Color.Transparent
+    val layerAlpha = if (isDark) 1f else 0.52f
+    Box(
+        modifier = modifier
+            .background(baseColor)
+            .graphicsLayer { alpha = layerAlpha },
+    ) {
         when {
-            useLightweightGradient -> AuroraLightweightGradient(colorStops = colorStops)
+            useLightweightGradient -> AuroraLightweightGradient(colorStops = colorStops, isDark = isDark)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
                 AuroraShaderCanvas(
                     colorStops = colorStops,
@@ -130,7 +156,10 @@ internal fun AuroraBackground(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(colorStops[0].copy(alpha = 0.5f), Color.Black),
+                                colors = listOf(
+                                    colorStops[0].copy(alpha = if (isDark) 0.5f else 0.38f),
+                                    if (isDark) Color.Black else Color.Transparent,
+                                ),
                             ),
                         ),
                 )
@@ -142,6 +171,7 @@ internal fun AuroraBackground(
 @Composable
 private fun AuroraLightweightGradient(
     colorStops: List<Color>,
+    isDark: Boolean = true,
 ) {
     val transition = rememberInfiniteTransition(label = "aurora_lightweight")
     val driftPrimary by transition.animateFloat(
@@ -169,7 +199,7 @@ private fun AuroraLightweightGradient(
             colors = listOf(
                 primaryColor.copy(alpha = 0.52f),
                 primaryColor.copy(alpha = 0.16f),
-                Color.Black,
+                if (isDark) Color.Black else Color.Transparent,
             ),
         )
     }

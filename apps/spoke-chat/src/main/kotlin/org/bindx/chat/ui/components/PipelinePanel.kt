@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -87,10 +89,11 @@ fun PipelinePanel(
     val centerHears = textModel?.let { ConversationEngine.canLinkSpeechIn(it) } == true
     val centerSpeaks = textModel?.let { ConversationEngine.canLinkSpeechOut(it) } == true
     val speechLinked = ttsLinked && centerSpeaks
+    val spoke = LocalSpokeColors.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
+            .background(spoke.surfaceSheet)
             .windowInsetsPadding(WindowInsets.systemBars)
             .verticalScrollWithIndicator(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -174,7 +177,7 @@ fun PipelinePanel(
             below = if ((visionLinked && centerSees) || (sttLinked && centerHears) || speechLinked) {
                 {
                     Spacer(Modifier.height(4.dp))
-                    HorizontalDivider(color = Color(0xFF334155))
+                    HorizontalDivider(color = spoke.borderSubtle)
                     Spacer(Modifier.height(2.dp))
                     if (sttLinked && centerHears) {
                         IntegratedRow(ParkingModality.STT, "Integrated speech-in") {
@@ -206,8 +209,8 @@ fun PipelinePanel(
             var showDictationInfo by remember { mutableStateOf(false) }
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF1E1E1E),
-                border = BorderStroke(1.dp, Color(0xFF334155)),
+                color = spoke.surfaceCard,
+                border = BorderStroke(1.dp, spoke.borderSubtle),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -223,7 +226,7 @@ fun PipelinePanel(
                     ) {
                         Text(
                             "Also attach the recording to the message",
-                            color = Color.White,
+                            color = spoke.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -231,7 +234,7 @@ fun PipelinePanel(
                         Icon(
                             imageVector = Icons.Default.Info,
                             contentDescription = "Attach recording info",
-                            tint = Color(0xFF94A3B8),
+                            tint = spoke.iconMuted,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -368,16 +371,17 @@ internal fun pipelineHint(textModel: ModelOption?, ttsModel: ModelOption?): Stri
 
 @Composable
 private fun ScreenHeader(title: String, onBack: () -> Unit) {
+    val spoke = LocalSpokeColors.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
-            color = Color.White,
+            color = spoke.textPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onBack) {
-            Text("Back", color = Color(0xFFB0BEC5), fontWeight = FontWeight.SemiBold)
+            Text("Back", color = spoke.textSecondary, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -386,7 +390,7 @@ private fun ScreenHeader(title: String, onBack: () -> Unit) {
 private fun SectionLabel(text: String) {
     Text(
         text = text,
-        color = Color(0xFF94A3B8),
+        color = LocalSpokeColors.current.textMuted,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(bottom = 8.dp, top = 8.dp),
@@ -474,9 +478,10 @@ private fun SlotCard(
 
 @Composable
 private fun PipelineOptionsChip(tint: Color, onClick: () -> Unit) {
+    val spoke = LocalSpokeColors.current
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = Color(0xFF263238),
+        color = spoke.surfaceChip,
         border = BorderStroke(1.dp, tint),
         modifier = Modifier
             .size(30.dp)
@@ -514,14 +519,15 @@ private fun IntegratedRow(
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(8.dp))
-        Text(text = label, color = Color(0xFFCBD5E1), fontSize = 12.sp, modifier = Modifier.weight(1f))
+        val spoke = LocalSpokeColors.current
+        Text(text = label, color = spoke.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
         if (onOptions != null) {
-            PipelineOptionsChip(Color(0xFF4DD0A7), onOptions)
+            PipelineOptionsChip(spoke.accentGreen, onOptions)
             Spacer(Modifier.width(8.dp))
         }
         Surface(
             shape = RoundedCornerShape(6.dp),
-            color = Color(0xFF263238),
+            color = spoke.surfaceChip,
             border = BorderStroke(1.dp, modality.tint),
             modifier = Modifier
                 .height(30.dp)
@@ -561,10 +567,11 @@ fun PipelinePickList(
     speechLinked: Boolean = false,
 ) {
     BackHandler(onBack = onDismiss)
+    val spoke = LocalSpokeColors.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
+            .background(spoke.surfaceSheet)
             .windowInsetsPadding(WindowInsets.systemBars)
             .verticalScrollWithIndicator(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -598,7 +605,7 @@ fun PipelinePickList(
             onBack = onDismiss,
         )
         if (models.isEmpty()) {
-            Text("Nothing installed for this slot.", color = Color(0xFF94A3B8), fontSize = 13.sp)
+            Text("Nothing installed for this slot.", color = spoke.textMuted, fontSize = 13.sp)
         }
         // EPIC_MULTIMODAL_UX: same modality filter / sort bar as the Hub (shown from 4 models up).
         val pickListOpenedAt = remember { System.currentTimeMillis() }
@@ -737,7 +744,7 @@ fun SpeechInPickList(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
+            .background(LocalSpokeColors.current.surfaceSheet)
             .windowInsetsPadding(WindowInsets.systemBars)
             .verticalScrollWithIndicator(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),

@@ -172,6 +172,10 @@ class SettingsSearchTest {
         assertFalse(latency.warnCloudSpeechFallback)
 
         assertTrue(SettingsSearch.matchDisplay("aurora").backgroundAnimations)
+        assertTrue(SettingsSearch.matchDisplay("theme").backgroundTheme)
+        assertTrue(SettingsSearch.matchDisplay("daybreak").backgroundTheme)
+        assertTrue(SettingsSearch.matchDisplay("abyss").backgroundTheme)
+        assertTrue(SettingsSearch.matchDisplay("background").backgroundTheme)
         assertTrue(SettingsSearch.matchDisplay("compact").compactCodeBlocks)
         assertTrue(SettingsSearch.matchDisplay("pinch").compactCodeBlocks)
         assertTrue(SettingsSearch.matchDisplay("cloud speech").warnCloudSpeechFallback)

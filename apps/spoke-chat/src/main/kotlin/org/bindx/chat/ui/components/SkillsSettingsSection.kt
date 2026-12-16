@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -175,9 +177,10 @@ internal fun SkillsSettingsSection(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val spoke = LocalSpokeColors.current
                     Text(
                         text = "Skills",
-                        color = Color.White,
+                        color = spoke.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                     )
@@ -188,13 +191,13 @@ internal fun SkillsSettingsSection(
                         Icon(
                             imageVector = Icons.Filled.Info,
                             contentDescription = "About skills",
-                            tint = Color(0xFF64B5F6),
+                            tint = spoke.accentBlue,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                     Text(
                         text = ToolTokenEstimator.formatTokens(totalSkillsCost.tokens),
-                        color = if (skillsMasterEnabled && totalSkillsCost.tokens > 0) Color(0xFF90CAF9) else Color(0xFF9E9E9E),
+                        color = if (skillsMasterEnabled && totalSkillsCost.tokens > 0) spoke.accentBlue else spoke.textMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
                     )
@@ -212,9 +215,10 @@ internal fun SkillsSettingsSection(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val spoke = LocalSpokeColors.current
                 Text(
                     text = "Skills run inside Spoke Chat through the tool loop when Tools are on.",
-                    color = Color.Gray,
+                    color = spoke.textMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f),
                 )
@@ -223,24 +227,25 @@ internal fun SkillsSettingsSection(
                 ) {
                     Text(
                         text = "Import .md",
-                        color = Color(0xFF64B5F6),
+                        color = spoke.accentBlue,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
                 TextButton(onClick = { editorState = SkillEditorState.Add }) {
                     Text(
                         text = "Add skill",
-                        color = Color(0xFF64B5F6),
+                        color = spoke.accentBlue,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
         }
         if (!isSearching || matches.folder) {
+            val spoke = LocalSpokeColors.current
             Surface(
-                color = Color(0xFF1B1E23),
+                color = spoke.surfaceCard,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                border = BorderStroke(1.dp, spoke.borderSubtle),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -256,13 +261,13 @@ internal fun SkillsSettingsSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Skills folder",
-                            color = Color.White,
+                            color = spoke.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
                             text = folderName ?: "Not set",
-                            color = Color(0xFFB0BEC5),
+                            color = spoke.textSecondary,
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -270,10 +275,10 @@ internal fun SkillsSettingsSection(
                     }
                     if (skillsTreeUri != null) {
                         TextButton(onClick = { skillsTreeUri?.let(::syncFromSafFolder) }) {
-                            Text("Sync", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                            Text("Sync", color = spoke.accentBlue, fontSize = 12.sp)
                         }
                         TextButton(onClick = { folderLauncher.launch(skillsTreeUri) }) {
-                            Text("Change", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                            Text("Change", color = spoke.accentBlue, fontSize = 12.sp)
                         }
                         TextButton(
                             onClick = {
@@ -282,11 +287,11 @@ internal fun SkillsSettingsSection(
                                 importError = null
                             },
                         ) {
-                            Text("Clear", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                            Text("Clear", color = spoke.textMuted, fontSize = 12.sp)
                         }
                     } else {
                         TextButton(onClick = { folderLauncher.launch(null) }) {
-                            Text("Choose", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                            Text("Choose", color = spoke.accentBlue, fontSize = 12.sp)
                         }
                     }
                 }
@@ -296,35 +301,36 @@ internal fun SkillsSettingsSection(
         if (errText != null) {
             Text(
                 text = errText,
-                color = Color(0xFFFF8A80),
+                color = LocalSpokeColors.current.accentRed,
                 fontSize = 12.sp,
             )
         }
         if (!isSearching || matches.sectionMatched) {
+            val spoke = LocalSpokeColors.current
             if (!toolsMasterOn) {
                 Surface(
-                    color = Color(0xFF282012),
+                    color = spoke.accentAmberContainer,
                     shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, Color(0x66FFB74D)),
+                    border = BorderStroke(1.dp, spoke.accentAmber.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "Turn on the Tools master switch on the Tools tab to offer skills in chat.",
-                        color = Color(0xFFFFB74D),
+                        color = spoke.accentAmber,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     )
                 }
             } else if (!skillsMasterEnabled) {
                 Surface(
-                    color = Color(0xFF282012),
+                    color = spoke.accentAmberContainer,
                     shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, Color(0x66FFB74D)),
+                    border = BorderStroke(1.dp, spoke.accentAmber.copy(alpha = 0.4f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "Skills are turned off. Turn on the Skills switch above to offer enabled skills in chat.",
-                        color = Color(0xFFFFB74D),
+                        color = spoke.accentAmber,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     )
@@ -334,15 +340,16 @@ internal fun SkillsSettingsSection(
         val shownSkills = if (isSearching) matches.skills else skills
         if (skills.isEmpty()) {
             if (!isSearching || matches.sectionMatched) {
+                val spoke = LocalSpokeColors.current
                 Surface(
-                    color = Color(0xFF1B1E23),
+                    color = spoke.surfaceCard,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                    border = BorderStroke(1.dp, spoke.borderSubtle),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "No skills configured. Tap Add skill to create one.",
-                        color = Color(0xFFB0BEC5),
+                        color = spoke.textSecondary,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(14.dp),
                     )
@@ -351,6 +358,7 @@ internal fun SkillsSettingsSection(
         } else {
             val allExpanded = shownSkills.isNotEmpty() && shownSkills.all { it.id in expandedSkillIds }
             if (!isSearching && shownSkills.isNotEmpty()) {
+                val spoke = LocalSpokeColors.current
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -358,7 +366,7 @@ internal fun SkillsSettingsSection(
                 ) {
                     Text(
                         text = "Skills",
-                        color = Color(0xFFB0BEC5),
+                        color = spoke.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -374,7 +382,7 @@ internal fun SkillsSettingsSection(
                     ) {
                         Text(
                             text = if (allExpanded) "Collapse all" else "Expand all",
-                            color = Color(0xFF64B5F6),
+                            color = spoke.accentBlue,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -473,13 +481,14 @@ internal fun SkillsSettingsSection(
 
     val deleteTarget = pendingDelete
     if (deleteTarget != null) {
+        val spoke = LocalSpokeColors.current
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = Color(0xFF1B1E23),
+            containerColor = spoke.surfaceOverlay,
             title = {
                 Text(
                     text = "Remove ${deleteTarget.name}?",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                 )
             },
@@ -492,7 +501,7 @@ internal fun SkillsSettingsSection(
                     } else {
                         "This removes the skill from Spoke Chat settings."
                     },
-                    color = Color(0xFFDDDDDD),
+                    color = spoke.textSecondary,
                     fontSize = 14.sp,
                 )
             },
@@ -506,32 +515,33 @@ internal fun SkillsSettingsSection(
                         pendingDelete = null
                     },
                 ) {
-                    Text("Remove", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                    Text("Remove", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel", color = Color(0xFF9E9E9E))
+                    Text("Cancel", color = spoke.textMuted)
                 }
             },
         )
     }
 
     if (showSkillsInfo) {
+        val spoke = LocalSpokeColors.current
         AlertDialog(
             onDismissRequest = { showSkillsInfo = false },
-            containerColor = Color(0xFF2A2A2A),
-            title = { Text("Skills", color = Color.White, fontWeight = FontWeight.Medium) },
+            containerColor = spoke.surfaceOverlay,
+            title = { Text("Skills", color = spoke.textPrimary, fontWeight = FontWeight.Medium) },
             text = {
                 Text(
                     text = ToolTokenEstimator.SKILLS_MASTER_INFO,
-                    color = Color(0xFFDDDDDD),
+                    color = spoke.textSecondary,
                     fontSize = 14.sp,
                 )
             },
             confirmButton = {
                 TextButton(onClick = { showSkillsInfo = false }) {
-                    Text("Close", color = Color(0xFF64B5F6))
+                    Text("Close", color = spoke.accentBlue)
                 }
             },
         )
@@ -552,11 +562,12 @@ private fun SkillRow(
     val costText = remember(skill.functionName, skill.name, skill.description, skill.kind) {
         ToolTokenEstimator.formatTokens(ToolTokenEstimator.skillCost(skill).tokens)
     }
+    val spoke = LocalSpokeColors.current
     Surface(
         onClick = onToggleExpand,
-        color = Color(0xFF1B1E23),
+        color = spoke.surfaceCard,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color(0xFF2B3038)),
+        border = BorderStroke(1.dp, spoke.borderSubtle),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -570,13 +581,13 @@ private fun SkillRow(
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     contentDescription = if (expanded) "Collapse ${skill.name}" else "Expand ${skill.name}",
-                    tint = Color(0xFF9E9E9E),
+                    tint = spoke.iconMuted,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = skill.name,
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                     maxLines = 1,
@@ -586,7 +597,7 @@ private fun SkillRow(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = costText,
-                    color = Color(0xFF90CAF9),
+                    color = spoke.accentBlue,
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
@@ -601,7 +612,7 @@ private fun SkillRow(
                 if (skill.description.isNotBlank()) {
                     Text(
                         text = skill.description,
-                        color = Color(0xFFB0BEC5),
+                        color = spoke.textSecondary,
                         fontSize = 12.sp,
                     )
                 }
@@ -612,7 +623,7 @@ private fun SkillRow(
                     TextButton(onClick = onView) {
                         Text(
                             text = "View details",
-                            color = Color(0xFF64B5F6),
+                            color = spoke.accentBlue,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -623,7 +634,7 @@ private fun SkillRow(
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Edit ${skill.name}",
-                                tint = Color(0xFF64B5F6),
+                                tint = spoke.accentBlue,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -631,7 +642,7 @@ private fun SkillRow(
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Delete ${skill.name}",
-                                tint = Color(0xFF9E9E9E),
+                                tint = spoke.iconMuted,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -650,6 +661,7 @@ private fun SkillMarkdownViewerDialog(
     onEdit: (() -> Unit)? = null,
 ) {
     val scrollState = rememberScrollState()
+    val spoke = LocalSpokeColors.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -658,7 +670,7 @@ private fun SkillMarkdownViewerDialog(
         ),
     ) {
         Surface(
-            color = Color(0xFF121417),
+            color = spoke.surfaceSheet,
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(
@@ -675,7 +687,7 @@ private fun SkillMarkdownViewerDialog(
                 ) {
                     Text(
                         text = skill.name,
-                        color = Color.White,
+                        color = spoke.textPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         maxLines = 1,
@@ -687,7 +699,7 @@ private fun SkillMarkdownViewerDialog(
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Edit ${skill.name}",
-                                tint = Color(0xFF64B5F6),
+                                tint = spoke.accentBlue,
                             )
                         }
                     }
@@ -695,11 +707,11 @@ private fun SkillMarkdownViewerDialog(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = Color(0xFFB0BEC5),
+                            tint = spoke.iconSecondary,
                         )
                     }
                 }
-                HorizontalDivider(color = Color(0xFF2B3038))
+                HorizontalDivider(color = spoke.borderSubtle)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -710,10 +722,10 @@ private fun SkillMarkdownViewerDialog(
                     if (skill.description.isNotBlank()) {
                         Text(
                             text = skill.description,
-                            color = Color(0xFFB0BEC5),
+                            color = spoke.textSecondary,
                             fontSize = 13.sp,
                         )
-                        HorizontalDivider(color = Color(0xFF23272E))
+                        HorizontalDivider(color = spoke.borderSubtle)
                     }
                     MarkdownText(
                         markdown = skill.body,
@@ -754,14 +766,15 @@ private fun SkillEditorDialog(
         )
     }
     val dialogScroll = rememberScrollState()
+    val spoke = LocalSpokeColors.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1B1E23),
+        containerColor = spoke.surfaceOverlay,
         title = {
             Text(
                 text = if (initialSkill == null) "Add skill" else "Edit skill",
-                color = Color.White,
+                color = spoke.textPrimary,
                 fontWeight = FontWeight.SemiBold,
             )
         },
@@ -773,7 +786,7 @@ private fun SkillEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Name", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("Name", color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                     OutlinedTextField(
                         value = name,
                         onValueChange = {
@@ -782,13 +795,13 @@ private fun SkillEditorDialog(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        placeholder = { Text("E.g. Writing Style", color = Color.Gray) },
+                        placeholder = { Text("E.g. Writing Style", color = spoke.textMuted) },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = Color(0xFF64B5F6),
-                            unfocusedBorderColor = Color(0xFF444444),
-                            cursorColor = Color.White,
+                            focusedTextColor = spoke.textPrimary,
+                            unfocusedTextColor = spoke.textPrimary,
+                            focusedBorderColor = spoke.accentBlue,
+                            unfocusedBorderColor = spoke.borderStrong,
+                            cursorColor = spoke.textPrimary,
                         ),
                     )
                 }
@@ -819,13 +832,13 @@ private fun SkillEditorDialog(
                 if (initialSkill?.kind == SkillKind.SETTINGS) {
                     Text(
                         text = "The built-in Spoke Chat settings action stays attached to this skill.",
-                        color = Color(0xFF64B5F6),
+                        color = spoke.accentBlue,
                         fontSize = 12.sp,
                     )
                 } else if (initialSkill?.kind == SkillKind.IMAGE_PROMPT) {
                     Text(
                         text = "Dynamic guidance for the currently selected image model stays attached to this skill.",
-                        color = Color(0xFF64B5F6),
+                        color = spoke.accentBlue,
                         fontSize = 12.sp,
                     )
                 }
@@ -833,7 +846,7 @@ private fun SkillEditorDialog(
                 if (currentError != null) {
                     Text(
                         text = currentError,
-                        color = Color(0xFFFFB74D),
+                        color = spoke.accentAmber,
                         fontSize = 12.sp,
                     )
                 }
@@ -847,12 +860,12 @@ private fun SkillEditorDialog(
                         .onFailure { err -> errorText = err.message ?: "Could not save skill." }
                 },
             ) {
-                Text("Save", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                Text("Save", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFF9E9E9E))
+                Text("Cancel", color = spoke.textMuted)
             }
         },
     )
@@ -868,15 +881,16 @@ private fun MultiLineSkillField(
     minHeight: Dp,
     maxHeight: Dp,
 ) {
+    val spoke = LocalSpokeColors.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+        Text(label, color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
         val entry = rememberMultiLineEntry(
             maxLines = maxLines,
             minHeight = minHeight,
             maxHeight = maxHeight,
             shape = OutlinedTextFieldDefaults.shape,
-            focusedBorderColor = Color(0xFF64B5F6),
-            unfocusedBorderColor = Color(0xFF444444),
+            focusedBorderColor = spoke.accentBlue,
+            unfocusedBorderColor = spoke.borderStrong,
         )
         OutlinedTextField(
             value = value,
@@ -886,13 +900,13 @@ private fun MultiLineSkillField(
                 .then(entry.modifier),
             interactionSource = entry.interactionSource,
             maxLines = entry.fieldMaxLines,
-            placeholder = { Text(placeholder, color = Color.Gray) },
+            placeholder = { Text(placeholder, color = spoke.textMuted) },
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
+                focusedTextColor = spoke.textPrimary,
+                unfocusedTextColor = spoke.textPrimary,
                 focusedBorderColor = Color.Transparent,
                 unfocusedBorderColor = Color.Transparent,
-                cursorColor = Color.White,
+                cursorColor = spoke.textPrimary,
             ),
         )
     }

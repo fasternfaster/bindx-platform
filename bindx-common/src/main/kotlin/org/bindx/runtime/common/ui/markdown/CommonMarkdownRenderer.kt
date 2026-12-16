@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -66,6 +67,12 @@ fun CommonMarkdownRenderer(
     onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val accentColor = if (isLight) Color(0xFF1565C0) else Color(0xFF80D8FF)
+    val cardBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF161B22)
+    val cardBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF30363D)
+    val quoteBg = if (isLight) Color(0xFFE9EFF6) else Color(0xFF1A222B)
+    val dividerColor = if (isLight) Color(0xFFD0D7DE) else Color(0xFF3A414A)
     val fullscreenCodeHost = LocalFullscreenCodeHost.current
     val platformUriHandler = LocalUriHandler.current
     var pendingLinkUrl by remember { mutableStateOf<String?>(null) }
@@ -146,7 +153,8 @@ fun CommonMarkdownRenderer(
                     } else {
                         onSurface
                     }
-                    val (headerSize, headerColor) = getHeaderStyle(block.level, effectiveSurface)
+                    val (headerSize, rawHeaderColor) = getHeaderStyle(block.level, effectiveSurface)
+                    val headerColor = if (block.level == 2) accentColor else rawHeaderColor
                     Text(
                         text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, headerColor)),
                         color = headerColor,
@@ -201,7 +209,7 @@ fun CommonMarkdownRenderer(
                     ) {
                         Text(
                             text = tag(AnnotatedString(block.bullet)),
-                            color = Color(0xFF80D8FF),
+                            color = accentColor,
                             fontWeight = FontWeight.Bold,
                             fontSize = fontSize,
                             modifier = Modifier.padding(end = 6.dp),
@@ -253,14 +261,14 @@ fun CommonMarkdownRenderer(
                             .fillMaxWidth()
                             .padding(start = indentDp)
                             .height(IntrinsicSize.Min)
-                            .background(Color(0xFF1A222B), RoundedCornerShape(6.dp)),
+                            .background(quoteBg, RoundedCornerShape(6.dp)),
                     ) {
                         Box(
                             modifier = Modifier
                                 .width(3.dp)
                                 .fillMaxHeight()
                                 .background(
-                                    Color(0xFF80D8FF).copy(alpha = 0.75f),
+                                    accentColor.copy(alpha = 0.75f),
                                     RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp),
                                 ),
                         )
@@ -287,7 +295,7 @@ fun CommonMarkdownRenderer(
 
                 MarkdownBlock.HorizontalRule -> {
                     HorizontalDivider(
-                        color = Color(0xFF3A414A),
+                        color = dividerColor,
                         thickness = 1.dp,
                         modifier = targetModifier.padding(vertical = 4.dp),
                     )
@@ -303,7 +311,11 @@ fun CommonMarkdownRenderer(
                         Icon(
                             imageVector = if (block.checked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
                             contentDescription = if (block.checked) "Completed task" else "Incomplete task",
-                            tint = if (block.checked) Color(0xFF81C784) else Color(0xFF90A4AE),
+                            tint = if (block.checked) {
+                                if (isLight) Color(0xFF2E7D32) else Color(0xFF81C784)
+                            } else {
+                                if (isLight) Color(0xFF5A6675) else Color(0xFF90A4AE)
+                            },
                             modifier = Modifier
                                 .padding(top = 2.dp, end = 6.dp)
                                 .size(16.dp),
@@ -330,10 +342,10 @@ fun CommonMarkdownRenderer(
                 is MarkdownBlock.MathBlock -> {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF161B22),
+                        color = cardBg,
                         modifier = targetModifier
                             .fillMaxWidth()
-                            .border(1.dp, Color(0xFF30363D), RoundedCornerShape(8.dp)),
+                            .border(1.dp, cardBorder, RoundedCornerShape(8.dp)),
                     ) {
                         Box(
                             modifier = Modifier
@@ -342,15 +354,15 @@ fun CommonMarkdownRenderer(
                                 .horizontalScroll(rememberScrollState()),
                             contentAlignment = Alignment.Center,
                         ) {
-                            val formatted = remember(block.formula) {
-                                MathSymbolFormatter.formatMathBlock(block.formula)
+                            val formatted = remember(block.formula, accentColor) {
+                                MathSymbolFormatter.formatMathBlock(block.formula, accentColor)
                             }
                             Text(
                                 text = tag(formatted),
                                 fontStyle = FontStyle.Italic,
                                 fontFamily = FontFamily.Serif,
                                 fontSize = (fontSize.value + 1f).sp,
-                                color = Color(0xFF80D8FF),
+                                color = accentColor,
                                 fontWeight = FontWeight.Medium,
                                 lineHeight = ((fontSize.value + 1f) * 1.5f).sp,
                             )
@@ -372,14 +384,14 @@ fun CommonMarkdownRenderer(
                     Text("Verify the full destination URL before opening:")
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF161B22),
-                        border = BorderStroke(1.dp, Color(0xFF30363D)),
+                        color = cardBg,
+                        border = BorderStroke(1.dp, cardBorder),
                     ) {
                         Text(
                             text = linkTarget,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
-                            color = Color(0xFF80D8FF),
+                            color = accentColor,
                             modifier = Modifier.padding(10.dp),
                         )
                     }

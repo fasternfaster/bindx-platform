@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -184,6 +186,7 @@ internal fun SpokeSelectionToolbarPopup(toolbar: SpokeSelectionTextToolbar) {
         y = (toolbar.anchorRect.top.roundToInt() - verticalGapPx).coerceAtLeast(16),
     )
 
+    val spoke = LocalSpokeColors.current
     Popup(
         offset = offset,
         onDismissRequest = { toolbar.hide() },
@@ -191,8 +194,8 @@ internal fun SpokeSelectionToolbarPopup(toolbar: SpokeSelectionTextToolbar) {
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF23272E),
-            border = BorderStroke(1.dp, Color(0xFF3E4652)),
+            color = spoke.surfaceOverlay,
+            border = BorderStroke(1.dp, spoke.borderStrong),
             shadowElevation = 8.dp,
         ) {
             Row(
@@ -207,7 +210,7 @@ internal fun SpokeSelectionToolbarPopup(toolbar: SpokeSelectionTextToolbar) {
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = null,
-                                tint = Color(0xFFE0E0E0),
+                                tint = spoke.iconPrimary,
                                 modifier = Modifier.size(14.dp),
                             )
                         },
@@ -219,7 +222,7 @@ internal fun SpokeSelectionToolbarPopup(toolbar: SpokeSelectionTextToolbar) {
                             Icon(
                                 imageVector = Icons.Default.FormatQuote,
                                 contentDescription = null,
-                                tint = Color(0xFF80D8FF),
+                                tint = spoke.accentCyan,
                                 modifier = Modifier.size(15.dp),
                             )
                         },
@@ -232,7 +235,7 @@ internal fun SpokeSelectionToolbarPopup(toolbar: SpokeSelectionTextToolbar) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = "Speak selected text",
-                                tint = Color(0xFF81C784),
+                                tint = spoke.accentGreen,
                                 modifier = Modifier.size(16.dp),
                             )
                         },
@@ -247,7 +250,7 @@ internal fun SpokeSelectionToolbarPopup(toolbar: SpokeSelectionTextToolbar) {
                             Icon(
                                 imageVector = Icons.Default.SelectAll,
                                 contentDescription = null,
-                                tint = Color(0xFFB0BEC5),
+                                tint = spoke.iconSecondary,
                                 modifier = Modifier.size(14.dp),
                             )
                         },
@@ -282,7 +285,7 @@ private fun ToolbarChip(
         if (label != null) {
             Text(
                 text = label,
-                color = Color.White,
+                color = LocalSpokeColors.current.textPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )

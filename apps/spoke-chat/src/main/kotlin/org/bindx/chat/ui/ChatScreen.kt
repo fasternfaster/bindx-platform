@@ -92,6 +92,10 @@ import org.bindx.chat.ui.components.ImageTuningSheet
 import org.bindx.chat.ui.components.PinnedBranchEntry
 import org.bindx.chat.ui.statuschrome.ModalityExplainerDialog
 import org.bindx.chat.ui.statuschrome.ResidentModalitySlot
+import org.bindx.chat.ui.theme.AtmosphericBackground
+import org.bindx.chat.ui.theme.ChatTheme
+import org.bindx.chat.ui.theme.ChatThemes
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 internal fun visibleMessagesForEdit(
@@ -116,6 +120,7 @@ fun ChatScreen(
     onOpenBindXApp: () -> Unit,
     onInstallHubApp: () -> Unit,
     onOpenModelManager: () -> Unit = {},
+    activeTheme: ChatTheme = ChatThemes.Abyss,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -345,11 +350,19 @@ fun ChatScreen(
                 )
             },
         ) {
+            val spoke = LocalSpokeColors.current
+            val visibleMessages = visibleMessagesForEdit(
+                messages = viewModel.displayMessages,
+                editingNodeId = viewModel.editingPromptNodeId,
+            )
+            val showThemeSwitcher = visibleMessages.isEmpty() && viewModel.editingPromptNodeId == null
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black),
+                modifier = Modifier.fillMaxSize(),
             ) {
+                AtmosphericBackground(
+                    theme = activeTheme,
+                    modifier = Modifier.matchParentSize(),
+                )
                 val activeGeneratingNode = viewModel.displayMessages.lastOrNull { it.node.isGenerating }?.node
                 val activeBackdrop = chatBackdrop(
                     isPreparing = isTurnPreparing(viewModel.isGenerating, activeGeneratingNode),
@@ -364,6 +377,7 @@ fun ChatScreen(
                 ChatBackdropLayer(
                     backdrop = activeBackdrop,
                     useLightweightAurora = useLightweightAurora,
+                    theme = activeTheme,
                     modifier = Modifier.matchParentSize(),
                 )
                 val parkingSlots = rememberSpokeParkingSlots(
@@ -374,7 +388,7 @@ fun ChatScreen(
                     webApi = viewModel.effectiveWebApiModalities,
                 )
                 CompositionLocalProvider(
-                    LocalBackdropActive provides (activeBackdrop != ChatBackdrop.Black),
+                    LocalBackdropActive provides (activeBackdrop != ChatBackdrop.Black && activeTheme.isDark),
                 ) {
                 Scaffold(
                     modifier = modifier,
@@ -433,6 +447,10 @@ fun ChatScreen(
                             showParkingToolsIcon = viewModel.showParkingToolsIcon,
                             onParkingSlotClick = { explainerSlot = it },
                             onOpenContextCapacity = { viewModel.openContextCapacityDialog() },
+                            activeTheme = activeTheme,
+                            showThemeSwitcher = showThemeSwitcher,
+                            onSelectTheme = { viewModel.selectChatTheme(it) },
+                            onShuffleTheme = { viewModel.shuffleChatTheme(activeTheme) },
                         )
                     },
                     bottomBar = {
@@ -486,8 +504,8 @@ fun ChatScreen(
                                         Surface(
                                             onClick = { viewModel.cancelEditPrompt() },
                                             shape = RoundedCornerShape(16.dp),
-                                            color = Color(0xFF22252A),
-                                            border = BorderStroke(1.dp, Color(0xFF3A3F47)),
+                                            color = spoke.surfaceCardElevated,
+                                            border = BorderStroke(1.dp, spoke.borderStrong),
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -497,12 +515,12 @@ fun ChatScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.Close,
                                                     contentDescription = "Cancel edit",
-                                                    tint = Color(0xFFE0E0E0),
+                                                    tint = spoke.textPrimary,
                                                     modifier = Modifier.size(14.dp),
                                                 )
                                                 Text(
                                                     text = "Cancel",
-                                                    color = Color(0xFFE0E0E0),
+                                                    color = spoke.textPrimary,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Medium,
                                                 )
@@ -628,10 +646,6 @@ fun ChatScreen(
                             }
                             viewModel.consumeNodeScroll(request.nonce)
                         }
-                        val visibleMessages = visibleMessagesForEdit(
-                            messages = viewModel.displayMessages,
-                            editingNodeId = viewModel.editingPromptNodeId,
-                        )
                         val messageCount = visibleMessages.size
                         var seenMessageCount by remember { mutableIntStateOf(-1) }
                         LaunchedEffect(messageCount) {
@@ -1182,6 +1196,9 @@ fun ChatScreen(
                         onShowMetricsChange = { viewModel.updateMetrics(it) },
                         backgroundAnimations = viewModel.backgroundAnimations,
                         onBackgroundAnimationsChange = { viewModel.updateBackgroundAnimations(it) },
+                        activeTheme = activeTheme,
+                        onSelectTheme = { viewModel.selectChatTheme(it) },
+                        onShuffleTheme = { viewModel.shuffleChatTheme(activeTheme) },
                         compactCodeBlocks = viewModel.compactCodeBlocks,
                         onCompactCodeBlocksChange = { viewModel.updateCompactCodeBlocks(it) },
                         autoCompress = viewModel.autoCompress,
@@ -1485,13 +1502,14 @@ private fun PlaybackSpeedModal(
     var attemptedAboveCap by remember { mutableStateOf(false) }
     val capActive = isAutoSpeakStreaming || isAutoSpeakCapped
     val aboveCap = capActive && speed > TtsRuleOptions.DEFAULT_SPEED
-    val accentGreen = Color(0xFF4DD0A7)
-    val capAmber = Color(0xFFF5B041)
+    val spoke = LocalSpokeColors.current
+    val accentGreen = spoke.accentGreen
+    val capAmber = spoke.accentAmber
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF181818),
-            border = BorderStroke(1.dp, Color(0xFF333333)),
+            color = spoke.surfaceOverlay,
+            border = BorderStroke(1.dp, spoke.borderSubtle),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(8.dp),
@@ -1506,7 +1524,7 @@ private fun PlaybackSpeedModal(
                         text = "Playback Speed",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = spoke.textPrimary,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1585,7 +1603,7 @@ private fun PlaybackSpeedModal(
                         colors = SliderDefaults.colors(
                             thumbColor = if (aboveCap) capAmber else accentGreen,
                             activeTrackColor = if (aboveCap) capAmber else accentGreen,
-                            inactiveTrackColor = Color(0xFF333333),
+                            inactiveTrackColor = spoke.borderSubtle,
                             activeTickColor = Color.Transparent,
                             inactiveTickColor = Color.Transparent,
                         ),
@@ -1597,7 +1615,7 @@ private fun PlaybackSpeedModal(
                     modifier = Modifier.fillMaxWidth(),
                     fontSize = 11.sp,
                     defaultLabel = if (capActive) "1x (cap)" else "1x",
-                    defaultColor = if (capActive) capAmber.copy(alpha = 0.85f) else Color(0xFF777777),
+                    defaultColor = if (capActive) capAmber.copy(alpha = 0.85f) else spoke.textMuted,
                 )
 
                 if (aboveCap || (capActive && attemptedAboveCap)) {
@@ -1605,14 +1623,14 @@ private fun PlaybackSpeedModal(
                     Text(
                         text = "Applies after generation",
                         fontSize = 11.sp,
-                        color = Color(0xFFBDBDBD),
+                        color = spoke.textSecondary,
                     )
                 } else if (capActive) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "1x cap while generating",
                         fontSize = 11.sp,
-                        color = Color(0xFF888888),
+                        color = spoke.textMuted,
                     )
                 }
 
@@ -1629,14 +1647,18 @@ private fun PlaybackSpeedModal(
                             onSpeedChanged(TtsRuleOptions.DEFAULT_SPEED)
                         },
                     ) {
-                        Text("Reset 1x", color = Color(0xFF9E9E9E))
+                        Text("Reset 1x", color = spoke.textMuted)
                     }
                     Button(
                         onClick = onDismiss,
                         colors = ButtonDefaults.buttonColors(containerColor = accentGreen),
                         shape = RoundedCornerShape(8.dp),
                     ) {
-                        Text("Done", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Done",
+                            color = if (spoke.isDark) Color.Black else spoke.textOnAccent,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }

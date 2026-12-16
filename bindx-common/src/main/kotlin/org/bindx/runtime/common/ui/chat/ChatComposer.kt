@@ -36,6 +36,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -205,6 +206,51 @@ data class ComposerMic(
     val initializingLabel: String = "Initializing",
 )
 
+@Immutable
+data class ChatComposerColors(
+    val container: Color,
+    val border: Color,
+    val text: Color,
+    val placeholder: Color,
+    val statusText: Color,
+    val idleMicIcon: Color,
+    val disabledSendContainer: Color,
+    val disabledSendContent: Color,
+    val stopContainer: Color,
+    val stopContent: Color,
+    val capRemainingText: Color,
+)
+
+object ChatComposerDefaults {
+    fun darkColors(): ChatComposerColors = ChatComposerColors(
+        container = Color(0xFF1E1E1E),
+        border = Color(0xFF333333),
+        text = Color.White,
+        placeholder = Color(0xFF757575),
+        statusText = Color(0xFF90A4AE),
+        idleMicIcon = Color(0xFFB0BEC5),
+        disabledSendContainer = Color(0xFF2A2A2A),
+        disabledSendContent = Color(0xFF616161),
+        stopContainer = Color(0xFF422121),
+        stopContent = Color(0xFFFF5252),
+        capRemainingText = Color(0xFFFFB74D),
+    )
+
+    fun lightColors(): ChatComposerColors = ChatComposerColors(
+        container = Color(0xFFFFFFFF).copy(alpha = 0.90f),
+        border = Color(0xFFCBD2DA),
+        text = Color(0xFF141820),
+        placeholder = Color(0xFF5A6675),
+        statusText = Color(0xFF424E5C),
+        idleMicIcon = Color(0xFF424E5C),
+        disabledSendContainer = Color(0xFFE2E6EC),
+        disabledSendContent = Color(0xFF8C96A4),
+        stopContainer = Color(0xFFFCE2E2),
+        stopContent = Color(0xFFC62828),
+        capRemainingText = Color(0xFF9A5B00),
+    )
+}
+
 /**
  * The one text entry pill for Spoke and the Playground: [leading] slot (Spoke's attach menu, the Playground's
  * image picker), the field, the [mic] icon and Send or Stop. While the mic records, the [LiveWaveform] (and
@@ -221,6 +267,7 @@ fun ChatComposer(
     mic: ComposerMic? = null,
     accent: Color = Color(0xFF1E88E5),
     accentContent: Color = Color.White,
+    colors: ChatComposerColors = ChatComposerDefaults.darkColors(),
     maxLines: Int = 8,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     leading: (@Composable () -> Unit)? = null,
@@ -232,7 +279,7 @@ fun ChatComposer(
             Text(
                 status,
                 fontSize = 11.sp,
-                color = Color(0xFF90A4AE),
+                color = colors.statusText,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClickLabel = "Cancel transcription", onClick = mic.onToggle)
@@ -243,7 +290,7 @@ fun ChatComposer(
             Text(
                 mic.initializingLabel,
                 fontSize = 11.sp,
-                color = Color(0xFF90A4AE),
+                color = colors.statusText,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -256,8 +303,8 @@ fun ChatComposer(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(mic.capLabel, fontSize = 11.sp, color = Color(0xFF90A4AE))
-                    Text(left, fontSize = 11.sp, color = Color(0xFFFFB74D))
+                    Text(mic.capLabel, fontSize = 11.sp, color = colors.statusText)
+                    Text(left, fontSize = 11.sp, color = colors.capRemainingText)
                 }
             }
             LiveWaveform(
@@ -310,8 +357,8 @@ fun ChatComposer(
         )
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF1E1E1E),
-            border = BorderStroke(1.dp, Color(0xFF333333)),
+            color = colors.container,
+            border = BorderStroke(1.dp, colors.border),
             modifier = Modifier
                 .fillMaxWidth()
                 .onSizeChanged { pillWidthPx = it.width },
@@ -324,8 +371,8 @@ fun ChatComposer(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 disabledIndicatorColor = Color.Transparent,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
+                focusedTextColor = colors.text,
+                unfocusedTextColor = colors.text,
             )
             Layout(
                 modifier = Modifier
@@ -343,7 +390,7 @@ fun ChatComposer(
                     TextField(
                         value = field,
                         onValueChange = onFieldChange,
-                        placeholder = { Text(state.placeholder, fontSize = 14.sp, color = Color(0xFF757575)) },
+                        placeholder = { Text(state.placeholder, fontSize = 14.sp, color = colors.placeholder) },
                         modifier = Modifier
                             .padding(horizontal = 4.dp)
                             .then(entry.modifier),
@@ -359,7 +406,7 @@ fun ChatComposer(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            if (mic != null) ComposerMicButton(mic, state)
+                            if (mic != null) ComposerMicButton(mic, state, idleMicIcon = colors.idleMicIcon)
                             ComposerActionButtons(
                                 state = state,
                                 sendable = sendable,
@@ -367,6 +414,7 @@ fun ChatComposer(
                                 onStop = onStop,
                                 accent = accent,
                                 accentContent = accentContent,
+                                colors = colors,
                             )
                         }
                     }
@@ -421,6 +469,7 @@ private fun ComposerActionButtons(
     onStop: () -> Unit,
     accent: Color,
     accentContent: Color,
+    colors: ChatComposerColors,
 ) {
     if (state.replyInComposer) {
         IconButton(
@@ -429,12 +478,12 @@ private fun ComposerActionButtons(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(if (sendable) accent else Color(0xFF2A2A2A)),
+                .background(if (sendable) accent else colors.disabledSendContainer),
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.Send,
                 contentDescription = "Send",
-                tint = if (sendable) accentContent else Color(0xFF616161),
+                tint = if (sendable) accentContent else colors.disabledSendContent,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -442,9 +491,9 @@ private fun ComposerActionButtons(
     if (state.isGenerating) {
         IconButton(
             onClick = onStop,
-            modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF422121)),
+            modifier = Modifier.size(40.dp).clip(CircleShape).background(colors.stopContainer),
         ) {
-            Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFFF5252), modifier = Modifier.size(20.dp))
+            Icon(Icons.Default.Stop, contentDescription = "Stop", tint = colors.stopContent, modifier = Modifier.size(20.dp))
         }
     } else if (!state.replyInComposer) {
         IconButton(
@@ -453,12 +502,12 @@ private fun ComposerActionButtons(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(if (sendable) accent else Color(0xFF2A2A2A)),
+                .background(if (sendable) accent else colors.disabledSendContainer),
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.Send,
                 contentDescription = "Send",
-                tint = if (sendable) accentContent else Color(0xFF616161),
+                tint = if (sendable) accentContent else colors.disabledSendContent,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -466,7 +515,11 @@ private fun ComposerActionButtons(
 }
 
 @Composable
-private fun ComposerMicButton(mic: ComposerMic, state: ComposerState) {
+private fun ComposerMicButton(
+    mic: ComposerMic,
+    state: ComposerState,
+    idleMicIcon: Color,
+) {
     val look = state.micLook
     val active = look != ComposerMicLook.IDLE
     val pulse = rememberInfiniteTransition(label = "micPulse")
@@ -504,7 +557,7 @@ private fun ComposerMicButton(mic: ComposerMic, state: ComposerState) {
                 ComposerMicLook.IDLE -> Icons.Default.MicNone
             },
             contentDescription = look.description,
-            tint = if (active) Color.White else Color(0xFFB0BEC5),
+            tint = if (active) Color.White else idleMicIcon,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -522,6 +575,7 @@ fun ChatComposer(
     mic: ComposerMic? = null,
     accent: Color = Color(0xFF1E88E5),
     accentContent: Color = Color.White,
+    colors: ChatComposerColors = ChatComposerDefaults.darkColors(),
     maxLines: Int = 8,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     leading: (@Composable () -> Unit)? = null,
@@ -541,6 +595,7 @@ fun ChatComposer(
         mic = mic,
         accent = accent,
         accentContent = accentContent,
+        colors = colors,
         maxLines = maxLines,
         visualTransformation = visualTransformation,
         leading = leading,

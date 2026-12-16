@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,17 +62,18 @@ internal fun ToolApprovalCard(
         is ApprovalPrompt.PhoneData -> "Allow once"
         is ApprovalPrompt.File -> "Approve"
     }
+    val spoke = LocalSpokeColors.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics { contentDescription = "Confirm $title" },
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF1E1E1E),
-        border = BorderStroke(0.5.dp, Color(0xFF546E7A)),
+        color = spoke.surfaceCardElevated,
+        border = BorderStroke(0.5.dp, spoke.borderStrong),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            Text(title, color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
             when (prompt) {
                 is ApprovalPrompt.File -> FileBody(prompt)
                 is ApprovalPrompt.Network -> NetworkBody(prompt)
@@ -79,8 +82,8 @@ internal fun ToolApprovalCard(
             BasicTextField(
                 value = feedback,
                 onValueChange = { feedback = it },
-                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                cursorBrush = SolidColor(Color.White),
+                textStyle = TextStyle(color = spoke.textPrimary, fontSize = 13.sp),
+                cursorBrush = SolidColor(spoke.textPrimary),
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -88,13 +91,13 @@ internal fun ToolApprovalCard(
                     .semantics { contentDescription = "Optional note" },
                 decorationBox = { inner ->
                     Surface(
-                        color = Color(0xFF121212),
+                        color = spoke.surfaceChip,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(0.5.dp, Color(0xFF37474F)),
+                        border = BorderStroke(0.5.dp, spoke.borderSubtle),
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
                             if (feedback.isEmpty()) {
-                                Text("Optional note", color = Color(0xFF78909C), fontSize = 13.sp)
+                                Text("Optional note", color = spoke.textMuted, fontSize = 13.sp)
                             }
                             inner()
                         }
@@ -103,18 +106,18 @@ internal fun ToolApprovalCard(
             )
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { onDeny(feedback) }) {
-                    Text("Deny", color = Color(0xFF9E9E9E))
+                    Text("Deny", color = spoke.textMuted)
                 }
                 if (trustLabel != null) {
                     TextButton(onClick = onAllowForChat, modifier = Modifier.weight(1f)) {
-                        Text(trustLabel, color = Color(0xFF90CAF9), fontSize = 13.sp)
+                        Text(trustLabel, color = spoke.accentBlue, fontSize = 13.sp)
                     }
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
             TextButton(onClick = onAllow) {
-                Text(allowLabel, color = Color(0xFF64B5F6))
+                Text(allowLabel, color = spoke.accentBlue)
             }
         }
     }
@@ -122,28 +125,31 @@ internal fun ToolApprovalCard(
 
 @Composable
 private fun PhoneDataBody(prompt: ApprovalPrompt.PhoneData) {
-    Text(prompt.summary, color = Color(0xFFECEFF1), fontSize = 13.sp)
-    Text(prompt.detail, color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+    val spoke = LocalSpokeColors.current
+    Text(prompt.summary, color = spoke.textPrimary, fontSize = 13.sp)
+    Text(prompt.detail, color = spoke.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
 }
 
 @Composable
 private fun FileBody(prompt: ApprovalPrompt.File) {
+    val spoke = LocalSpokeColors.current
     val proposal = prompt.proposal
-    Text(proposal.path, color = Color(0xFFECEFF1), fontSize = 13.sp)
-    Text(proposal.detail, color = Color(0xFFB0BEC5), fontSize = 12.sp)
+    Text(proposal.path, color = spoke.textPrimary, fontSize = 13.sp)
+    Text(proposal.detail, color = spoke.textSecondary, fontSize = 12.sp)
     ScrollText(proposal.preview)
 }
 
 @Composable
 private fun NetworkBody(prompt: ApprovalPrompt.Network) {
-    Text("${prompt.method} ${prompt.host}", color = Color(0xFFECEFF1), fontSize = 13.sp)
+    val spoke = LocalSpokeColors.current
+    Text("${prompt.method} ${prompt.host}", color = spoke.textPrimary, fontSize = 13.sp)
     ScrollText(highlightQuery(prompt.url, prompt.highlightQuery))
     if (prompt.headersPreview.isNotBlank()) {
-        Text("Headers", color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Text("Headers", color = spoke.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         ScrollText(prompt.headersPreview)
     }
     if (prompt.bodyPreview.isNotBlank()) {
-        Text("Body", color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Text("Body", color = spoke.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         ScrollText(prompt.bodyPreview)
     }
 }

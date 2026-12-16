@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.ui.theme.LocalSpokeColors
 
 @Composable
 fun PrivacyDegradationDialog(
@@ -23,6 +24,7 @@ fun PrivacyDegradationDialog(
     onUpgradeInHub: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     var dontAskAgain by remember { mutableStateOf(false) }
     val platformStt = !hasLocalStt
     val platformTts = !hasLocalTts
@@ -55,7 +57,7 @@ fun PrivacyDegradationDialog(
             Icon(
                 imageVector = Icons.Default.Security,
                 contentDescription = null,
-                tint = Color(0xFFFFA000),
+                tint = spoke.accentAmber,
                 modifier = Modifier.size(32.dp),
             )
         },
@@ -64,7 +66,7 @@ fun PrivacyDegradationDialog(
                 text = "Audio Privacy Notice",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = spoke.textPrimary,
             )
         },
         text = {
@@ -72,13 +74,13 @@ fun PrivacyDegradationDialog(
                 Text(
                     text = headline,
                     fontSize = 14.sp,
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
                     text = detail,
                     fontSize = 13.sp,
-                    color = Color(0xFFB0BEC5),
+                    color = spoke.textSecondary,
                     lineHeight = 19.sp,
                 )
 
@@ -93,15 +95,15 @@ fun PrivacyDegradationDialog(
                         checked = dontAskAgain,
                         onCheckedChange = { dontAskAgain = it },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = Color(0xFF00E676),
-                            checkmarkColor = Color.Black,
+                            checkedColor = spoke.accentGreen,
+                            checkmarkColor = spoke.textOnAccent,
                         ),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Don't ask again (change in Settings)",
                         fontSize = 12.sp,
-                        color = Color.LightGray,
+                        color = spoke.textSecondary,
                     )
                 }
             }
@@ -109,21 +111,21 @@ fun PrivacyDegradationDialog(
         confirmButton = {
             Button(
                 onClick = { onAccept(dontAskAgain) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                colors = ButtonDefaults.buttonColors(containerColor = spoke.accentGreen),
             ) {
-                Text("Accept & Continue", color = Color.Black, fontWeight = FontWeight.Bold)
+                Text("Accept & Continue", color = spoke.textOnAccent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onUpgradeInHub) {
-                    Text("Upgrade in BindX", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                    Text("Upgrade in BindX", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Dismiss", color = Color.Gray)
+                    Text("Dismiss", color = spoke.textMuted)
                 }
             }
         },
-        containerColor = Color(0xFF1E1E1E),
+        containerColor = spoke.surfaceOverlay,
     )
 }

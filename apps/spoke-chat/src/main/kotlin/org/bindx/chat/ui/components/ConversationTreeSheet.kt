@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -100,13 +102,15 @@ fun ConversationTreeSheet(
     val visibleRows = remember(tree, refreshTick, collapsedNodeIds) { tree.flattenTree(collapsedNodeIds) }
     var renameTarget by remember { mutableStateOf<TreeNodeRow?>(null) }
     var renameInput by remember { mutableStateOf("") }
+    val spoke = LocalSpokeColors.current
     var deleteTarget by remember { mutableStateOf<TreeNodeRow?>(null) }
     var openMenuNodeId by remember { mutableStateOf<String?>(null) }
 
     renameTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Rename Branch", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = spoke.surfaceOverlay,
+            title = { Text("Rename Branch", color = spoke.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = renameInput,
@@ -114,8 +118,8 @@ fun ConversationTreeSheet(
                     placeholder = { Text("Branch label (blank to clear)") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = spoke.textPrimary,
+                        unfocusedTextColor = spoke.textPrimary,
                     ),
                 )
             },
@@ -126,7 +130,7 @@ fun ConversationTreeSheet(
                 }) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text("Cancel", color = Color.Gray) }
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel", color = spoke.textMuted) }
             },
         )
     }
@@ -134,22 +138,23 @@ fun ConversationTreeSheet(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete Branch?", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = spoke.surfaceOverlay,
+            title = { Text("Delete Branch?", color = spoke.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "Delete this message and all replies underneath it?",
-                    color = Color(0xFFB0BEC5),
+                    color = spoke.textSecondary,
                     fontSize = 13.sp,
                 )
             },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935)),
+                    colors = ButtonDefaults.buttonColors(containerColor = spoke.accentRed),
                     onClick = {
                         onDeleteBranch(target.node.id)
                         deleteTarget = null
                     },
-                ) { Text("Delete", color = Color.White) }
+                ) { Text("Delete", color = spoke.textOnAccent) }
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) { Text("Cancel", color = Color.Gray) }
@@ -170,53 +175,54 @@ fun ConversationTreeSheet(
             .systemBarsPadding()
             .padding(12.dp),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF141619),
-            border = BorderStroke(1.dp, Color(0xFF2B3038)),
-        ) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(
-                            Icons.Default.AccountTree,
-                            contentDescription = null,
-                            tint = Color(0xFF80D8FF),
-                            modifier = Modifier.size(20.dp),
+    val spoke = LocalSpokeColors.current
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        shape = RoundedCornerShape(16.dp),
+        color = spoke.surfaceOverlay,
+        border = BorderStroke(1.dp, spoke.borderSubtle),
+    ) {
+        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        Icons.Default.AccountTree,
+                        contentDescription = null,
+                        tint = spoke.accentBlue,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = tree.title,
+                            color = spoke.textPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = tree.title,
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "$totalMessageCount message${if (totalMessageCount == 1) "" else "s"} in tree",
-                                color = Color(0xFF90A4AE),
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFFB0BEC5))
+                        Text(
+                            text = "$totalMessageCount message${if (totalMessageCount == 1) "" else "s"} in tree",
+                            color = spoke.textMuted,
+                            fontSize = 11.sp,
+                        )
                     }
                 }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = spoke.iconSecondary)
+                }
+            }
 
-                HorizontalDivider(color = Color(0xFF262A30), modifier = Modifier.padding(vertical = 10.dp))
+            HorizontalDivider(color = spoke.borderSubtle, modifier = Modifier.padding(vertical = 10.dp))
 
-                if (visibleRows.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No messages in this conversation yet.", color = Color(0xFF78909C), fontSize = 13.sp)
-                    }
+            if (visibleRows.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No messages in this conversation yet.", color = spoke.textMuted, fontSize = 13.sp)
+                }
                 } else {
                     val listState = rememberLazyListState()
                     Box(
@@ -254,10 +260,10 @@ fun ConversationTreeSheet(
                                     Box(modifier = Modifier.fillMaxWidth()) {
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = if (active) Color(0xFF1C2730) else Color(0xFF1A1C20),
+                                            color = if (active) spoke.accentBlueContainer else spoke.surfaceCard,
                                             border = BorderStroke(
                                                 1.dp,
-                                                if (active) Color(0xFF80D8FF).copy(alpha = 0.6f) else Color(0xFF2A2E35),
+                                                if (active) spoke.accentBlue.copy(alpha = 0.6f) else spoke.borderSubtle,
                                             ),
                                             modifier = Modifier
                                                 .padding(start = layout.indentDp.dp)
@@ -275,7 +281,7 @@ fun ConversationTreeSheet(
                                                     ) {
                                                         Text(
                                                             text = if (row.node.sender == "USER") "You" else (row.node.route ?: "Assistant"),
-                                                            color = if (row.node.sender == "USER") Color(0xFF81C784) else Color(0xFF80D8FF),
+                                                            color = if (row.node.sender == "USER") spoke.accentGreen else spoke.accentBlue,
                                                             fontSize = 11.sp,
                                                             fontWeight = FontWeight.SemiBold,
                                                             maxLines = 1,
@@ -284,18 +290,18 @@ fun ConversationTreeSheet(
                                                         if (row.siblingTotal > 1) {
                                                             Text(
                                                                 text = "< ${row.siblingIndex + 1}/${row.siblingTotal} >",
-                                                                color = Color(0xFFB0BEC5),
+                                                                color = spoke.textSecondary,
                                                                 fontSize = 10.sp,
                                                             )
                                                         }
                                                         if (!row.node.branchName.isNullOrBlank()) {
                                                             Surface(
                                                                 shape = RoundedCornerShape(4.dp),
-                                                                color = Color(0xFF263238),
+                                                                color = spoke.accentAmberContainer,
                                                             ) {
                                                                 Text(
                                                                     text = row.node.branchName!!,
-                                                                    color = Color(0xFFFFD54F),
+                                                                    color = spoke.accentAmber,
                                                                     fontSize = 10.sp,
                                                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                                                 )
@@ -305,18 +311,18 @@ fun ConversationTreeSheet(
                                                             Icon(
                                                                 Icons.Default.PushPin,
                                                                 contentDescription = "Pinned",
-                                                                tint = Color(0xFFFFB74D),
+                                                                tint = spoke.accentAmber,
                                                                 modifier = Modifier.size(12.dp),
                                                             )
                                                         }
                                                         if (isCollapsed) {
                                                             Surface(
                                                                 shape = RoundedCornerShape(4.dp),
-                                                                color = Color(0xFF263238),
+                                                                color = spoke.accentBlueContainer,
                                                             ) {
                                                                 Text(
                                                                     text = "+${row.descendantCount}",
-                                                                    color = Color(0xFF80D8FF),
+                                                                    color = spoke.accentBlue,
                                                                     fontSize = 10.sp,
                                                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                                                 )
@@ -326,7 +332,7 @@ fun ConversationTreeSheet(
                                                     Spacer(modifier = Modifier.height(3.dp))
                                                     Text(
                                                         text = row.node.text.replace(Regex("\\s+"), " ").trim().ifBlank { "(empty)" },
-                                                        color = Color(0xFFE0E0E0),
+                                                        color = spoke.textPrimary,
                                                         fontSize = 12.sp,
                                                         maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis,
@@ -347,7 +353,7 @@ fun ConversationTreeSheet(
                                                         Icon(
                                                             imageVector = if (isCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
                                                             contentDescription = if (isCollapsed) "Expand replies" else "Collapse replies",
-                                                            tint = Color(0xFFB0BEC5),
+                                                            tint = spoke.iconSecondary,
                                                             modifier = Modifier.size(18.dp),
                                                         )
                                                     }
@@ -361,7 +367,7 @@ fun ConversationTreeSheet(
                                                         Icon(
                                                             Icons.Default.MoreVert,
                                                             contentDescription = "Branch actions",
-                                                            tint = Color(0xFFB0BEC5),
+                                                            tint = spoke.iconSecondary,
                                                             modifier = Modifier.size(16.dp),
                                                         )
                                                     }

@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -49,10 +51,11 @@ internal fun WebChallengeCard(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val spoke = LocalSpokeColors.current
     Surface(
-        color = Color(0xFF1A1E24),
+        color = spoke.surfaceCardElevated,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color(0xFF39424E)),
+        border = BorderStroke(1.dp, spoke.borderStrong),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -63,14 +66,14 @@ internal fun WebChallengeCard(
         ) {
             Text(
                 text = "Human verification required",
-                color = Color(0xFFFFB74D),
+                color = spoke.accentAmber,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             if (prompt.host.isNotBlank()) {
                 Text(
                     text = prompt.host,
-                    color = Color(0xFF80D8FF),
+                    color = spoke.accentBlue,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -78,7 +81,7 @@ internal fun WebChallengeCard(
             }
             Text(
                 text = prompt.reason,
-                color = Color(0xFFD0D7DE),
+                color = spoke.textPrimary,
                 fontSize = 12.sp,
             )
             Row(
@@ -92,7 +95,7 @@ internal fun WebChallengeCard(
                 ) {
                     Text(
                         text = "Skip",
-                        color = Color(0xFFB0BEC5),
+                        color = spoke.textSecondary,
                         fontSize = 12.sp,
                     )
                 }
@@ -100,8 +103,8 @@ internal fun WebChallengeCard(
                 Button(
                     onClick = onTakeOver,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF1E3A5F),
-                        contentColor = Color(0xFF90CAF9),
+                        containerColor = spoke.accentBlueContainer,
+                        contentColor = spoke.accentBlue,
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(10.dp),
@@ -124,6 +127,7 @@ internal fun WebChallengeTakeoverDialog(
     onComplete: (finalUrl: String, html: String) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     var currentUrl by remember(prompt.url) { mutableStateOf(prompt.url) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
@@ -146,20 +150,20 @@ internal fun WebChallengeTakeoverDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF101318))
+                .background(spoke.surfaceSheet)
                 .systemBarsPadding(),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF181C22))
+                    .background(spoke.surfaceCard)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = prompt.host.ifBlank { "Verification" },
-                        color = Color.White,
+                        color = spoke.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -167,14 +171,14 @@ internal fun WebChallengeTakeoverDialog(
                     )
                     Text(
                         text = currentUrl,
-                        color = Color(0xFF90A4AE),
+                        color = spoke.textMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 TextButton(onClick = onCancel) {
-                    Text("Cancel", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                    Text("Cancel", color = spoke.textSecondary, fontSize = 12.sp)
                 }
                 Button(
                     onClick = {
@@ -193,8 +197,8 @@ internal fun WebChallengeTakeoverDialog(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF1E3A5F),
-                        contentColor = Color(0xFF90CAF9),
+                        containerColor = spoke.accentBlueContainer,
+                        contentColor = spoke.accentBlue,
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(10.dp),

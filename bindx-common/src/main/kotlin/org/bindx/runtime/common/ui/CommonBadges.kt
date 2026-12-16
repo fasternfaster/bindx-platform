@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -285,11 +287,15 @@ fun CommonFormatBadge(
     onClick: (() -> Unit)? = null,
 ) {
     var showDialog by remember { mutableStateOf(false) }
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val pillBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF2C323D)
+    val pillBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF3F4756)
+    val pillContent = if (isLight) Color(0xFF424E5C) else Color(0xFFB0BEC5)
 
     Surface(
         shape = RoundedCornerShape(4.dp),
-        color = Color(0xFF2C323D),
-        border = BorderStroke(1.dp, Color(0xFF3F4756)),
+        color = pillBg,
+        border = BorderStroke(1.dp, pillBorder),
         modifier = modifier.clickable {
             if (onClick != null) onClick() else showDialog = true
         },
@@ -301,7 +307,7 @@ fun CommonFormatBadge(
             Icon(
                 painter = painterResource(id = commonFormatIcon(formatLabel)),
                 contentDescription = null,
-                tint = Color(0xFFB0BEC5),
+                tint = pillContent,
                 modifier = Modifier.size(11.dp),
             )
             Spacer(modifier = Modifier.width(3.dp))
@@ -309,7 +315,7 @@ fun CommonFormatBadge(
                 text = formatLabel,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFFB0BEC5),
+                color = pillContent,
             )
         }
     }
@@ -331,11 +337,15 @@ fun CommonTierBadge(
     onClick: (() -> Unit)? = null,
 ) {
     var showDialog by remember { mutableStateOf(false) }
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val pillBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF252A34)
+    val pillBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF3D4452)
+    val pillContent = if (isLight) Color(0xFF424E5C) else Color(0xFF90A4AE)
 
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = Color(0xFF252A34),
-        border = BorderStroke(1.dp, Color(0xFF3D4452)),
+        color = pillBg,
+        border = BorderStroke(1.dp, pillBorder),
         modifier = modifier
             .height(height)
             .clickable {
@@ -351,7 +361,7 @@ fun CommonTierBadge(
                 text = formatTierLabel(tier),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF90A4AE),
+                color = pillContent,
             )
         }
     }

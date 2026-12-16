@@ -18,7 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -87,6 +89,12 @@ fun formatBindXVersionLabel(
 
 @Composable
 fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val dialogBg = if (isLight) Color(0xFFFDFEFE) else Color(0xFF1E1E1E)
+    val titleColor = if (isLight) Color(0xFF141820) else Color.White
+    val dividerColor = if (isLight) Color(0xFFD0D7DE) else Color(0xFF333333)
+    val headingColor = if (isLight) Color(0xFF1565C0) else Color(0xFF00B0FF)
+    val bodyColor = if (isLight) Color(0xFF424E5C) else Color(0xFFCCCCCC)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -96,16 +104,16 @@ fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
                 .fillMaxWidth(0.94f)
                 .fillMaxHeight(0.86f),
             shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF1E1E1E),
+            color = dialogBg,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(20.dp),
             ) {
-                Text("Open Source Licenses", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 18.sp)
+                Text("Open Source Licenses", fontWeight = FontWeight.Bold, color = titleColor, fontSize = 18.sp)
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(color = dividerColor)
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(
                     modifier = Modifier
@@ -122,7 +130,7 @@ fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
                             Text(
                                 title,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF00B0FF),
+                                color = headingColor,
                                 fontSize = 14.sp,
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -130,19 +138,19 @@ fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
                                 body,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
-                                color = Color(0xFFCCCCCC),
+                                color = bodyColor,
                             )
                         }
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(color = dividerColor)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Close", color = Color(0xFF00B0FF))
+                        Text("Close", color = headingColor)
                     }
                 }
             }
@@ -153,10 +161,17 @@ fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
 @Composable
 fun BindXAboutCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = Color(0xFF1E1E1E),
+    containerColor: Color? = null,
     border: BorderStroke? = null,
     appName: String? = null,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val resolvedContainerColor = containerColor ?: if (isLight) Color.White else Color(0xFF1E1E1E)
+    val titleColor = if (isLight) Color(0xFF141820) else Color.White
+    val mutedColor = if (isLight) Color(0xFF5A6675) else Color(0xFF9E9E9E)
+    val accentColor = if (isLight) Color(0xFF1565C0) else Color(0xFF80D8FF)
+    val btnBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF333333)
+    val btnContent = if (isLight) Color(0xFF424E5C) else Color(0xFFB0BEC5)
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -179,7 +194,7 @@ fun BindXAboutCard(
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = resolvedContainerColor),
         shape = RoundedCornerShape(12.dp),
         border = border,
         modifier = modifier.fillMaxWidth(),
@@ -194,7 +209,7 @@ fun BindXAboutCard(
                 Icon(
                     imageVector = Icons.Default.Info,
                     contentDescription = null,
-                    tint = Color(0xFF80D8FF),
+                    tint = accentColor,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -202,13 +217,13 @@ fun BindXAboutCard(
                     Text(
                         "About $resolvedAppName",
                         fontWeight = FontWeight.Medium,
-                        color = Color.White,
+                        color = titleColor,
                         fontSize = 14.sp,
                     )
                     if (versionLabel != null) {
                         Text(
                             versionLabel,
-                            color = Color(0xFF9E9E9E),
+                            color = mutedColor,
                             fontSize = 11.sp,
                         )
                     }
@@ -216,7 +231,7 @@ fun BindXAboutCard(
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     contentDescription = if (expanded) "Collapse" else "Expand",
-                    tint = Color(0xFF9E9E9E),
+                    tint = mutedColor,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -231,7 +246,7 @@ fun BindXAboutCard(
                     Icon(
                         imageVector = Icons.Default.OpenInBrowser,
                         contentDescription = null,
-                        tint = Color(0xFF80D8FF),
+                        tint = accentColor,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -239,7 +254,7 @@ fun BindXAboutCard(
                         BINDX_WEBSITE_LABEL,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF80D8FF),
+                        color = accentColor,
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -252,8 +267,8 @@ fun BindXAboutCard(
                     ).forEach { (label, onClick) ->
                         OutlinedButton(
                             onClick = onClick,
-                            border = BorderStroke(1.dp, Color(0xFF333333)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB0BEC5)),
+                            border = BorderStroke(1.dp, btnBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = btnContent),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {

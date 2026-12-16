@@ -37,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bindx.chat.ui.components.mermaid.LocalFullscreenMermaidHost
 import org.bindx.chat.ui.components.mermaid.MermaidDiagramCard
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.runtime.common.ui.MathSymbolFormatter
 import org.bindx.runtime.common.ui.html.HtmlPreviewCard
 import org.bindx.runtime.common.ui.html.LocalFullscreenHtmlPreviewHost
@@ -54,7 +55,7 @@ fun getHeaderStyle(level: Int, onSurface: Color): Pair<androidx.compose.ui.unit.
 fun MarkdownText(
     markdown: String,
     modifier: Modifier = Modifier,
-    baseTextColor: Color = Color(0xFFECEFF1),
+    baseTextColor: Color = LocalSpokeColors.current.textPrimary,
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
     fontStyle: FontStyle = FontStyle.Normal,
     bubbleId: String? = null,
@@ -231,10 +232,11 @@ fun ImagePreviewCard(
         fullscreenHost?.show(bmp, alt, specsText)
     }
 
+    val spoke = LocalSpokeColors.current
     Card(
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A)),
-        border = BorderStroke(1.dp, Color(0xFF333333)),
+        colors = CardDefaults.cardColors(containerColor = spoke.surfaceCard),
+        border = BorderStroke(1.dp, spoke.borderSubtle),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
@@ -245,7 +247,7 @@ fun ImagePreviewCard(
                     .fillMaxWidth()
                     .height(280.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF242424))
+                    .background(spoke.surfaceChip)
                     .clickable(enabled = rawBitmap != null) { openFullscreen() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -261,13 +263,13 @@ fun ImagePreviewCard(
                         Icon(
                             imageVector = Icons.Default.Image,
                             contentDescription = null,
-                            tint = Color(0xFF888888),
+                            tint = spoke.iconMuted,
                             modifier = Modifier.size(28.dp),
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (alt.isNotBlank()) alt else "Loading image\u2026",
-                            color = Color(0xFFAAAAAA),
+                            color = spoke.textMuted,
                             fontSize = 12.sp,
                         )
                     }
@@ -279,7 +281,7 @@ fun ImagePreviewCard(
                 Text(
                     text = alt,
                     fontSize = 12.sp,
-                    color = Color(0xFFECEFF1),
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
@@ -296,7 +298,7 @@ fun ImagePreviewCard(
                 Text(
                     text = specsText.ifBlank { "preview" },
                     fontSize = 11.sp,
-                    color = Color(0xFF90A4AE),
+                    color = spoke.textMuted,
                     fontWeight = FontWeight.Normal,
                     modifier = Modifier.weight(1f, fill = false),
                 )
@@ -313,7 +315,7 @@ fun ImagePreviewCard(
                             Icon(
                                 Icons.Default.Info,
                                 contentDescription = "Image details",
-                                tint = Color(0xFF80D8FF),
+                                tint = spoke.accentBlue,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -327,7 +329,7 @@ fun ImagePreviewCard(
                             Icon(
                                 Icons.Default.ContentCopy,
                                 contentDescription = "Copy Image",
-                                tint = Color(0xFFB0BEC5),
+                                tint = spoke.iconSecondary,
                                 modifier = Modifier.size(15.dp),
                             )
                         }
@@ -338,7 +340,7 @@ fun ImagePreviewCard(
                             Icon(
                                 Icons.Default.Download,
                                 contentDescription = "Save to Gallery",
-                                tint = Color(0xFF00E676),
+                                tint = spoke.accentGreen,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -357,7 +359,7 @@ fun ImagePreviewCard(
                         Text(
                             text = line,
                             fontSize = 11.sp,
-                            color = Color(0xFFB0BEC5),
+                            color = spoke.textSecondary,
                         )
                     }
                 }

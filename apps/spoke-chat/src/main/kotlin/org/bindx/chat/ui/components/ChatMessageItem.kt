@@ -55,6 +55,7 @@ import org.bindx.chat.ui.backdropSubtleColor
 import org.bindx.chat.ui.backdropTextShadow
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.ui.components.mermaid.LocalMermaidErrorSink
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.runtime.common.stats.TurnPhases
 import org.bindx.runtime.common.ui.markdown.SearchHighlight
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
@@ -105,6 +106,7 @@ fun ChatMessageItem(
     }
     val isUser = node.sender == "USER"
     val context = LocalContext.current
+    val spoke = LocalSpokeColors.current
     val backdropActive = LocalBackdropActive.current
     val itemBringIntoView = remember(node.id) { BringIntoViewRequester() }
     var innerScrolledNonce by remember(node.id) { mutableStateOf<Long?>(null) }
@@ -129,7 +131,7 @@ fun ChatMessageItem(
             val isUserHighlighted = searchFocus?.matchKind == SearchMatchKind.MESSAGE_TEXT &&
                 searchFocus.query.isNotBlank()
             val userBubbleColor by animateColorAsState(
-                targetValue = if (isUserHighlighted) Color(0xFF2D4B68) else Color(0xFF1E3A5F),
+                targetValue = if (isUserHighlighted) spoke.userBubbleHighlight else spoke.userBubble,
                 label = "userBubbleHighlightBg",
             )
             val userHighlightBorder by animateColorAsState(
@@ -187,17 +189,17 @@ fun ChatMessageItem(
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier
-                                                .background(Color(0xFF122238), RoundedCornerShape(8.dp))
+                                                .background(spoke.surfaceQuote, RoundedCornerShape(8.dp))
                                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                                         ) {
                                             Icon(
                                                 if (att.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
                                                 contentDescription = null,
-                                                tint = Color(0xFF80D8FF),
+                                                tint = spoke.accentCyan,
                                                 modifier = Modifier.size(14.dp),
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text(att.name, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                                            Text(att.name, color = spoke.userBubbleText, fontSize = 11.sp, maxLines = 1)
                                         }
                                     }
                                 }
@@ -246,7 +248,7 @@ fun ChatMessageItem(
                     if (node.quotes.isEmpty()) {
                         Text(
                             text = renderedUserText,
-                            color = Color.White,
+                            color = spoke.userBubbleText,
                             fontSize = 14.sp,
                             lineHeight = 20.sp,
                             onTextLayout = { if (isUserHighlighted) userTextLayout = it },
@@ -279,7 +281,7 @@ fun ChatMessageItem(
                                             }
                                             Text(
                                                 text = renderedSeg,
-                                                color = Color.White,
+                                                color = spoke.userBubbleText,
                                                 fontSize = 14.sp,
                                                 lineHeight = 20.sp,
                                             )
@@ -291,8 +293,8 @@ fun ChatMessageItem(
                                         DisableSelection {
                                             Surface(
                                                 shape = RoundedCornerShape(10.dp),
-                                                color = Color(0xFF132944),
-                                                border = BorderStroke(1.dp, Color(0xFF2B527E)),
+                                                color = spoke.surfaceQuote,
+                                                border = BorderStroke(1.dp, spoke.accentBlue.copy(alpha = 0.45f)),
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .clickable { expandedQuotes[seg.quote.id] = !isExpanded },
@@ -305,12 +307,12 @@ fun ChatMessageItem(
                                                         Icon(
                                                             imageVector = Icons.Default.FormatQuote,
                                                             contentDescription = null,
-                                                            tint = Color(0xFF80D8FF),
+                                                            tint = spoke.accentCyan,
                                                             modifier = Modifier.size(13.dp),
                                                         )
                                                         Text(
                                                             text = seg.quote.preview(28),
-                                                            color = Color(0xFFB3E5FC),
+                                                            color = spoke.userBubbleSecondaryText,
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.Medium,
                                                             maxLines = 1,
@@ -320,14 +322,14 @@ fun ChatMessageItem(
                                                         Icon(
                                                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                                             contentDescription = if (isExpanded) "Collapse quote" else "Expand quote",
-                                                            tint = Color(0xFF80D8FF),
+                                                            tint = spoke.accentCyan,
                                                             modifier = Modifier.size(14.dp),
                                                         )
                                                     }
                                                     if (isExpanded) {
                                                         Text(
                                                             text = seg.quote.text,
-                                                            color = Color(0xFFE1F5FE),
+                                                            color = spoke.userBubbleText,
                                                             fontSize = 12.sp,
                                                             lineHeight = 17.sp,
                                                             modifier = Modifier.padding(top = 4.dp),
@@ -365,7 +367,7 @@ fun ChatMessageItem(
                 Text(
                     text = prefillLine,
                     fontSize = 11.sp,
-                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                    color = backdropSubtleColor(backdropActive, spoke.textMuted, Color(0xFFCFD8DC)),
                     style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                     modifier = Modifier.padding(top = 2.dp, end = 4.dp),
                 )
@@ -408,7 +410,7 @@ fun ChatMessageItem(
                         Icon(
                             Icons.Default.Edit,
                             contentDescription = "Edit Prompt to Branch",
-                            tint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+                            tint = backdropSubtleColor(backdropActive, spoke.iconMuted, Color(0xFFE0E0E0)),
                             modifier = Modifier
                                 .size(14.dp)
                                 .backdropIconShadow(backdropActive),
@@ -491,7 +493,7 @@ fun ChatMessageItem(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF1A1F26),
+                            color = spoke.assistantAvatarBg,
                             modifier = Modifier.size(20.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -508,7 +510,7 @@ fun ChatMessageItem(
                             text = cleanRoute,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = backdropSubtleColor(backdropActive, Color(0xFF90A4AE), Color(0xFFCFD8DC)),
+                            color = backdropSubtleColor(backdropActive, spoke.textMuted, Color(0xFFCFD8DC)),
                             style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -642,7 +644,7 @@ fun ChatMessageItem(
                         nextProgress.lines.forEach { line ->
                             Text(
                                 text = line,
-                                color = backdropSubtleColor(backdropActive, Color(0xFFB0BEC5), Color(0xFFE0E0E0)),
+                                color = backdropSubtleColor(backdropActive, LocalSpokeColors.current.textSecondary, Color(0xFFE0E0E0)),
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -755,9 +757,9 @@ fun ChatMessageItem(
                         searchFocus.query.isNotBlank()
                     val bubbleColor by animateColorAsState(
                         targetValue = when {
-                            node.isError -> Color(0xFF2D1B1B)
-                            isAnswerHighlighted -> Color(0xFF2D2A24)
-                            else -> Color(0xFF212121)
+                            node.isError -> spoke.accentRedContainer
+                            isAnswerHighlighted -> spoke.accentAmberContainer
+                            else -> spoke.surfaceCard
                         },
                         label = "answerBubbleHighlightBg",
                     )
@@ -765,7 +767,7 @@ fun ChatMessageItem(
                         targetValue = if (isAnswerHighlighted) Color(0x88FFB74D) else Color.Transparent,
                         label = "answerBubbleHighlightBorder",
                     )
-                    val bubbleContentColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface
+                    val bubbleContentColor = if (node.isError) spoke.accentRed else spoke.textPrimary
                     CompositionLocalProvider(LocalContentColor provides bubbleContentColor) {
                         Column(
                             modifier = Modifier
@@ -773,8 +775,9 @@ fun ChatMessageItem(
                                 .background(bubbleColor, bubbleShape)
                                 .then(
                                     when {
-                                        node.isError -> Modifier.border(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f), bubbleShape)
+                                        node.isError -> Modifier.border(1.dp, spoke.accentRed.copy(alpha = 0.5f), bubbleShape)
                                         isAnswerHighlighted -> Modifier.border(1.dp, answerHighlightBorder, bubbleShape)
+                                        !spoke.isDark -> Modifier.border(1.dp, spoke.borderSubtle, bubbleShape)
                                         else -> Modifier
                                     },
                                 )
@@ -789,7 +792,7 @@ fun ChatMessageItem(
                             CompositionLocalProvider(LocalMermaidErrorSink provides mermaidSink) {
                                 MarkdownText(
                                     markdown = answerBody,
-                                    baseTextColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
+                                    baseTextColor = if (node.isError) spoke.accentRed else spoke.textPrimary,
                                     fontSize = 14.sp,
                                     bubbleId = "ai_${node.id}",
                                     speakerLabel = cleanModelName,
@@ -811,7 +814,7 @@ fun ChatMessageItem(
                                 Text(
                                     text = TurnPhases.LENGTH_NOTICE,
                                     fontSize = 11.sp,
-                                    color = Color(0xFFFFB74D),
+                                    color = spoke.accentAmber,
                                     fontWeight = FontWeight.Medium,
                                 )
                                 if (onAdjustMaxTokens != null) {
@@ -822,7 +825,7 @@ fun ChatMessageItem(
                                         Text(
                                             text = "Adjust in Tuning",
                                             fontSize = 11.sp,
-                                            color = Color(0xFF80D8FF),
+                                            color = spoke.accentBlue,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                     }
@@ -839,7 +842,7 @@ fun ChatMessageItem(
                                 Text(
                                     text = "Thinking was enabled, but this model produced no reasoning.",
                                     fontSize = 11.sp,
-                                    color = Color(0xFFFFB74D),
+                                    color = spoke.accentAmber,
                                     fontWeight = FontWeight.Medium,
                                 )
                                 if (onDisableThinking != null || onDismissThinkingWarning != null || onSuppressThinkingWarning != null) {
@@ -854,7 +857,7 @@ fun ChatMessageItem(
                                                 Text(
                                                     text = "Disable in Tuning",
                                                     fontSize = 11.sp,
-                                                    color = Color(0xFF80D8FF),
+                                                    color = spoke.accentBlue,
                                                     fontWeight = FontWeight.SemiBold,
                                                 )
                                             }
@@ -867,7 +870,7 @@ fun ChatMessageItem(
                                                 Text(
                                                     text = "Dismiss",
                                                     fontSize = 11.sp,
-                                                    color = Color(0xFFB0BEC5),
+                                                    color = spoke.textSecondary,
                                                     fontWeight = FontWeight.Medium,
                                                 )
                                             }
@@ -880,7 +883,7 @@ fun ChatMessageItem(
                                                 Text(
                                                     text = "Don't warn again",
                                                     fontSize = 11.sp,
-                                                    color = Color(0xFFB0BEC5),
+                                                    color = spoke.textSecondary,
                                                     fontWeight = FontWeight.Medium,
                                                 )
                                             }
@@ -940,7 +943,7 @@ fun ChatMessageItem(
                         Text(
                             text = continuationRead,
                             fontSize = 11.sp,
-                            color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                            color = backdropSubtleColor(backdropActive, spoke.textMuted, Color(0xFFCFD8DC)),
                             style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                             modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                         )
@@ -964,7 +967,7 @@ fun ChatMessageItem(
                             Text(
                                 text = metricsText,
                                 fontSize = 11.sp,
-                                color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                                color = backdropSubtleColor(backdropActive, spoke.textMuted, Color(0xFFCFD8DC)),
                                 fontWeight = FontWeight.Normal,
                                 style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                             )
@@ -1019,7 +1022,7 @@ fun ChatMessageItem(
                                 Text(
                                     text = emptyRowLabel,
                                     fontSize = 11.sp,
-                                    color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                                    color = backdropSubtleColor(backdropActive, spoke.textMuted, Color(0xFFCFD8DC)),
                                     fontWeight = FontWeight.Normal,
                                     maxLines = 1,
                                     style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
@@ -1033,7 +1036,7 @@ fun ChatMessageItem(
                         Text(
                             text = workedLabel,
                             fontSize = 11.sp,
-                            color = backdropSubtleColor(backdropActive, Color(0xFF78909C), Color(0xFFCFD8DC)),
+                            color = backdropSubtleColor(backdropActive, spoke.textMuted, Color(0xFFCFD8DC)),
                             style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
                             modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                         )
@@ -1080,9 +1083,9 @@ fun ChatMessageItem(
                     val isLoadingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.LOADING
                     val playbackActive = isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE
                     val speakTint = if (playbackActive) {
-                        Color(0xFF29B6F6)
+                        spoke.accentBlue
                     } else {
-                        backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0))
+                        backdropSubtleColor(backdropActive, spoke.iconMuted, Color(0xFFE0E0E0))
                     }
                     DisableSelection {
                         Row(
@@ -1098,7 +1101,7 @@ fun ChatMessageItem(
                                     Icon(
                                         Icons.Default.ContentCopy,
                                         contentDescription = "Copy",
-                                        tint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+                                        tint = backdropSubtleColor(backdropActive, spoke.iconMuted, Color(0xFFE0E0E0)),
                                         modifier = Modifier
                                             .size(15.dp)
                                             .backdropIconShadow(backdropActive),
@@ -1203,7 +1206,7 @@ fun ChatMessageItem(
                                     Icon(
                                         Icons.Default.Refresh,
                                         contentDescription = "Retry",
-                                        tint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+                                        tint = backdropSubtleColor(backdropActive, spoke.iconMuted, Color(0xFFE0E0E0)),
                                         modifier = Modifier
                                             .size(16.dp)
                                             .backdropIconShadow(backdropActive),
@@ -1220,7 +1223,7 @@ fun ChatMessageItem(
                                     modelId = cleanRoute.ifBlank { "Assistant" },
                                     modality = if (node.generatedImageUri != null) "IMAGE_GEN" else "TEXT_LLM",
                                     responseSnippet = node.text,
-                                    iconTint = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+                                    iconTint = backdropSubtleColor(backdropActive, spoke.iconMuted, Color(0xFFE0E0E0)),
                                     buttonSize = 28.dp,
                                     iconSize = 16.dp,
                                     extraItems = { dismiss ->
@@ -1414,7 +1417,9 @@ private fun CollapsedThoughtRow(
     stillThinking: Boolean,
     onClick: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
     val backdropActive = LocalBackdropActive.current
+    val thoughtTint = if (spoke.isDark) Color(0xFFB388FF) else spoke.accentPurple
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1425,7 +1430,7 @@ private fun CollapsedThoughtRow(
         Icon(
             Icons.Default.ExpandMore,
             contentDescription = "Show thinking",
-            tint = Color(0xFFB388FF),
+            tint = thoughtTint,
             modifier = Modifier
                 .size(16.dp)
                 .backdropIconShadow(backdropActive),
@@ -1435,13 +1440,17 @@ private fun CollapsedThoughtRow(
             CircularProgressIndicator(
                 modifier = Modifier.size(12.dp),
                 strokeWidth = 1.5.dp,
-                color = Color(0xFFB388FF),
+                color = thoughtTint,
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
-            color = backdropSubtleColor(backdropActive, Color(0xFFD1C4E9), Color(0xFFEDE7F6)),
+            color = backdropSubtleColor(
+                backdropActive,
+                if (spoke.isDark) Color(0xFFD1C4E9) else spoke.accentPurple,
+                Color(0xFFEDE7F6),
+            ),
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1459,9 +1468,11 @@ private fun FaintChevronRow(
     trailing: String? = null,
     expanded: Boolean = false,
 ) {
+    val spoke = LocalSpokeColors.current
     val backdropActive = LocalBackdropActive.current
-    val contentAlpha = backdropFaintAlpha(backdropActive, 0.45f, 0.90f)
-    val contentColor = backdropSubtleColor(backdropActive, Color(0xFF90A4AE), Color(0xFFCFD8DC)).copy(alpha = contentAlpha)
+    val contentAlpha = backdropFaintAlpha(backdropActive, if (spoke.isDark) 0.45f else 0.88f, 0.90f)
+    val baseColor = if (spoke.isDark) spoke.textMuted else spoke.textSecondary
+    val contentColor = backdropSubtleColor(backdropActive, baseColor, Color(0xFFCFD8DC)).copy(alpha = contentAlpha)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1505,6 +1516,7 @@ private fun BranchSwitcher(
     modifier: Modifier = Modifier,
 ) {
     if (branchTotal <= 1) return
+    val spoke = LocalSpokeColors.current
     val backdropActive = LocalBackdropActive.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1523,9 +1535,9 @@ private fun BranchSwitcher(
                 Icons.Default.ChevronLeft,
                 contentDescription = "Previous Branch",
                 tint = if (branchIndex > 1) {
-                    backdropSubtleColor(backdropActive, Color(0xFFB0BEC5), Color(0xFFE0E0E0))
+                    backdropSubtleColor(backdropActive, spoke.iconSecondary, Color(0xFFE0E0E0))
                 } else {
-                    backdropSubtleColor(backdropActive, Color(0xFF555555), Color(0xFF90A4AE))
+                    backdropSubtleColor(backdropActive, spoke.iconMuted.copy(alpha = 0.45f), Color(0xFF90A4AE))
                 },
                 modifier = Modifier
                     .size(16.dp)
@@ -1536,7 +1548,7 @@ private fun BranchSwitcher(
         Text(
             text = "$branchIndex/$branchTotal",
             fontSize = 11.sp,
-            color = backdropSubtleColor(backdropActive, Color(0xFF9E9E9E), Color(0xFFE0E0E0)),
+            color = backdropSubtleColor(backdropActive, spoke.textMuted, Color(0xFFE0E0E0)),
             style = LocalTextStyle.current.copy(shadow = backdropTextShadow(backdropActive)),
         )
 
@@ -1553,9 +1565,9 @@ private fun BranchSwitcher(
                 Icons.Default.ChevronRight,
                 contentDescription = "Next Branch",
                 tint = if (branchIndex < branchTotal) {
-                    backdropSubtleColor(backdropActive, Color(0xFFB0BEC5), Color(0xFFE0E0E0))
+                    backdropSubtleColor(backdropActive, spoke.iconSecondary, Color(0xFFE0E0E0))
                 } else {
-                    backdropSubtleColor(backdropActive, Color(0xFF555555), Color(0xFF90A4AE))
+                    backdropSubtleColor(backdropActive, spoke.iconMuted.copy(alpha = 0.45f), Color(0xFF90A4AE))
                 },
                 modifier = Modifier
                     .size(16.dp)

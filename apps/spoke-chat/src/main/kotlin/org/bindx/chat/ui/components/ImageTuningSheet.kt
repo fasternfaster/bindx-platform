@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,13 +25,14 @@ import org.bindx.core.ImageGenerationParams
  */
 @Composable
 fun ImageSlashHelpDialog(onDismiss: () -> Unit) {
+    val spoke = LocalSpokeColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1A1D22),
+        containerColor = spoke.surfaceOverlay,
         title = {
             Text(
                 text = "Image Slash Commands & Flags",
-                color = Color.White,
+                color = spoke.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -38,11 +41,11 @@ fun ImageSlashHelpDialog(onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "/image <prompt> [flags]  (or /draw)",
-                    color = Color(0xFF80D8FF),
+                    color = spoke.accentCyan,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                 )
-                HorizontalDivider(color = Color(0xFF2B3038), modifier = Modifier.padding(vertical = 2.dp))
+                HorizontalDivider(color = spoke.borderSubtle, modifier = Modifier.padding(vertical = 2.dp))
                 FlagHelpLine("--steps, -s <1..100>", "Denoising steps (default: Hub tuning)")
                 FlagHelpLine("--cfg, -c <float>", "Classifier-free guidance scale (e.g. 7.5)")
                 FlagHelpLine("--seed <long>", "Deterministic RNG seed (> 0)")
@@ -55,7 +58,7 @@ fun ImageSlashHelpDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFF80D8FF))
+                Text("Close", color = spoke.accentBlue)
             }
         },
     )
@@ -63,9 +66,10 @@ fun ImageSlashHelpDialog(onDismiss: () -> Unit) {
 
 @Composable
 private fun FlagHelpLine(flag: String, desc: String) {
+    val spoke = LocalSpokeColors.current
     Column {
-        Text(text = flag, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        Text(text = desc, color = Color(0xFFB0BEC5), fontSize = 11.sp)
+        Text(text = flag, color = spoke.textPrimary, fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = desc, color = spoke.textSecondary, fontSize = 11.sp)
     }
 }
 
@@ -88,9 +92,10 @@ fun ImageTuningSheet(
     var seedText by remember(initial) { mutableStateOf(initial?.seed?.takeIf { it > 0L }?.toString().orEmpty()) }
     var negativePrompt by remember(initial) { mutableStateOf(initial?.negativePrompt.orEmpty()) }
 
+    val spoke = LocalSpokeColors.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF181A1F),
+        containerColor = spoke.surfaceSheet,
     ) {
         Column(
             modifier = Modifier
@@ -100,7 +105,7 @@ fun ImageTuningSheet(
         ) {
             Text(
                 text = "Image Generation Parameters",
-                color = Color.White,
+                color = spoke.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -113,7 +118,7 @@ fun ImageTuningSheet(
             ) {
                 Text(
                     text = if (stepsEnabled) "Steps: ${steps.roundToInt()}" else "Steps: Hub default",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontSize = 13.sp,
                 )
                 Switch(checked = stepsEnabled, onCheckedChange = { stepsEnabled = it })
@@ -135,7 +140,7 @@ fun ImageTuningSheet(
                 val formattedCfg = ((cfgScale * 10f).roundToInt() / 10f)
                 Text(
                     text = if (cfgEnabled) "CFG Scale: $formattedCfg" else "CFG Scale: Hub default",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontSize = 13.sp,
                 )
                 Switch(checked = cfgEnabled, onCheckedChange = { cfgEnabled = it })
@@ -162,12 +167,12 @@ fun ImageTuningSheet(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = spoke.textPrimary,
+                        unfocusedTextColor = spoke.textPrimary,
                     ),
                 )
                 IconButton(onClick = { seedText = Random.nextLong(1L, 9_999_999L).toString() }) {
-                    Icon(Icons.Default.Casino, contentDescription = "Random seed", tint = Color(0xFF80D8FF))
+                    Icon(Icons.Default.Casino, contentDescription = "Random seed", tint = spoke.accentBlue)
                 }
             }
 
@@ -180,8 +185,8 @@ fun ImageTuningSheet(
                 maxLines = 2,
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = spoke.textPrimary,
+                    unfocusedTextColor = spoke.textPrimary,
                 ),
             )
 
@@ -193,7 +198,7 @@ fun ImageTuningSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = { onApply(null) }) {
-                    Text("Clear", color = Color(0xFF90A4AE))
+                    Text("Clear", color = spoke.textMuted)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(onClick = {

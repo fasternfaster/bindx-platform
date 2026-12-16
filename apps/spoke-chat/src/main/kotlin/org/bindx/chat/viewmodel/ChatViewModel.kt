@@ -30,6 +30,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bindx.chat.ui.theme.ChatTheme
+import org.bindx.chat.ui.theme.ChatThemeStore
+import org.bindx.chat.ui.theme.ChatThemes
 import org.bindx.chat.audio.Lfm3Voices
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.AttachmentItem
@@ -538,6 +541,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var highlightChooseWorkspace: Boolean by mutableStateOf(false)
     var showMetrics: Boolean by mutableStateOf(false)
     var backgroundAnimations: Boolean by mutableStateOf(true)
+    var selectedThemeId: String? by mutableStateOf(null)
+        private set
+    private val themeStore by lazy { ChatThemeStore(getApplication()) }
     var compactCodeBlocks: Boolean by mutableStateOf(true)
     var autoCompress: Boolean by mutableStateOf(true)
     var compactionPrompt: String by mutableStateOf("")
@@ -812,6 +818,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
+        viewModelScope.launch {
+            runCatching {
+                themeStore.selectedThemeIdFlow.collect { id ->
+                    selectedThemeId = id
+                }
+            }
+        }
         compactCodeBlocks = prefs.getBoolean("compact_code_blocks", true)
         finishInBackground = prefs.getBoolean("finish_in_background", false)
         inferenceCoordinator.finishInBackground = finishInBackground
@@ -2074,6 +2087,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateBackgroundAnimations(enabled: Boolean) {
         backgroundAnimations = enabled
         prefs.edit().putBoolean("background_animations", enabled).apply()
+    }
+    fun selectChatTheme(theme: ChatTheme) {
+        selectedThemeId = theme.id
+        viewModelScope.launch {
+            runCatching { themeStore.setSelectedThemeId(theme.id) }
+        }
+    }
+    fun shuffleChatTheme(current: ChatTheme): ChatTheme {
+        val next = ChatThemes.shuffle(current)
+        selectChatTheme(next)
+        return next
     }
     fun updateCompactCodeBlocks(compact: Boolean) {
         compactCodeBlocks = compact

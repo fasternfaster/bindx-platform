@@ -19,8 +19,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -32,6 +32,8 @@ import kotlinx.coroutines.launch
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.ui.ChatScreen
 import org.bindx.chat.ui.statuschrome.SPOKE_RESIDENCY_POLL_MS
+import org.bindx.chat.ui.theme.ChatThemes
+import org.bindx.chat.ui.theme.SpokeChatTheme
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
 import org.bindx.runtime.common.attachment.ImageAttachmentPicker
@@ -233,10 +235,21 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            val isSystemDark = isSystemInDarkTheme()
+            val activeTheme = ChatThemes.resolve(viewModel.selectedThemeId, isSystemDark)
+            LaunchedEffect(activeTheme.isDark) {
+                val barStyle = if (activeTheme.isDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+            SpokeChatTheme(isDark = activeTheme.isDark) {
                 AppUpdateCheckPrompt()
                 ChatScreen(
                     viewModel = viewModel,
+                    activeTheme = activeTheme,
                     onAttachImageClick = {
                         leaveForCapture { pickImageLauncher.launch(ImageAttachmentPicker.MIME) }
                     },

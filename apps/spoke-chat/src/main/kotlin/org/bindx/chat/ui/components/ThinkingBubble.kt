@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.ui.theme.LocalSpokeColors
 
 @Composable
 fun ThinkingBubble(
@@ -56,15 +57,28 @@ fun ThinkingBubble(
     highlighted: Boolean = false,
     onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
+    val spoke = LocalSpokeColors.current
     var localExpanded by remember { mutableStateOf(initiallyExpanded) }
     val isExpanded = expanded ?: localExpanded
     val toggle = onToggleExpand ?: { localExpanded = !localExpanded }
     val containerColor by animateColorAsState(
-        targetValue = if (highlighted) Color(0xFF2B262C) else Color(0xFF1E1C24),
+        targetValue = if (highlighted) {
+            spoke.accentAmberContainer
+        } else if (spoke.isDark) {
+            Color(0xFF1E1C24)
+        } else {
+            spoke.accentPurpleContainer.copy(alpha = 0.55f)
+        },
         label = "thinkingHighlightBg",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (highlighted) Color(0x88FFB74D) else Color(0xFF38334C),
+        targetValue = if (highlighted) {
+            Color(0x88FFB74D)
+        } else if (spoke.isDark) {
+            Color(0xFF38334C)
+        } else {
+            spoke.accentPurple.copy(alpha = 0.35f)
+        },
         label = "thinkingHighlightBorder",
     )
 
@@ -87,13 +101,13 @@ fun ThinkingBubble(
                     Icon(
                         Icons.Default.Psychology,
                         contentDescription = "Thinking",
-                        tint = Color(0xFFB388FF),
+                        tint = spoke.accentPurple,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = headerLabel,
-                        color = Color(0xFFD1C4E9),
+                        color = if (spoke.isDark) Color(0xFFD1C4E9) else spoke.accentPurple,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -105,14 +119,14 @@ fun ThinkingBubble(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(12.dp),
                                 strokeWidth = 1.5.dp,
-                                color = Color(0xFFB388FF),
+                                color = spoke.accentPurple,
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }
                         Icon(
                             if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = if (isExpanded) "Collapse" else "Expand",
-                            tint = Color(0xFF9E9E9E),
+                            tint = spoke.iconMuted,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -132,12 +146,12 @@ fun ThinkingBubble(
                 Column {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 6.dp),
-                        color = Color(0xFF38334C),
+                        color = if (spoke.isDark) Color(0xFF38334C) else spoke.accentPurple.copy(alpha = 0.25f),
                         thickness = 0.5.dp,
                     )
                     MarkdownText(
                         markdown = shownThinking,
-                        baseTextColor = Color(0xFFB0BEC5),
+                        baseTextColor = if (spoke.isDark) spoke.textSecondary else spoke.textPrimary.copy(alpha = 0.88f),
                         fontSize = 12.sp,
                         fontStyle = FontStyle.Italic,
                         bubbleId = bubbleId,

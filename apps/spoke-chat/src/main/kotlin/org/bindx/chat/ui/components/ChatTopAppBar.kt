@@ -1,5 +1,6 @@
 package org.bindx.chat.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -23,6 +24,10 @@ import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.ui.statuschrome.ModelStatusParkingStrip
 import org.bindx.chat.ui.statuschrome.ResidentModalitySlot
+import org.bindx.chat.ui.theme.ChatTheme
+import org.bindx.chat.ui.theme.ChatThemes
+import org.bindx.chat.ui.theme.LocalSpokeColors
+import org.bindx.chat.ui.theme.ThemeSwitcherPill
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,8 +62,13 @@ fun ChatTopAppBar(
     showParkingToolsIcon: Boolean = false,
     onParkingSlotClick: ((ResidentModalitySlot) -> Unit)? = null,
     onOpenContextCapacity: (() -> Unit)? = null,
+    activeTheme: ChatTheme = ChatThemes.Abyss,
+    showThemeSwitcher: Boolean = false,
+    onSelectTheme: (ChatTheme) -> Unit = {},
+    onShuffleTheme: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val spoke = LocalSpokeColors.current
     TopAppBar(
         modifier = modifier,
         title = {
@@ -67,6 +77,14 @@ fun ChatTopAppBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
+                AnimatedVisibility(visible = showThemeSwitcher) {
+                    ThemeSwitcherPill(
+                        activeTheme = activeTheme,
+                        onSelectTheme = onSelectTheme,
+                        onShuffle = onShuffleTheme,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
                 Box {
                     val armed = toolSettings?.master == true
                     IconButton(
@@ -77,9 +95,9 @@ fun ChatTopAppBar(
                             Icons.Default.HomeRepairService,
                             contentDescription = toolsWarning ?: "Toolbox",
                             tint = when {
-                                toolsWarning != null -> Color(0xFFFFB74D)
-                                toolboxOpen || armed -> Color(0xFF80D8FF)
-                                else -> Color.White
+                                toolsWarning != null -> spoke.accentAmber
+                                toolboxOpen || armed -> spoke.accentCyan
+                                else -> spoke.iconPrimary
                             },
                             modifier = Modifier.size(22.dp),
                         )
@@ -101,14 +119,14 @@ fun ChatTopAppBar(
                 // SPOKE-07.1 parking strip sits in actions, between this picker and the speedometer.
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF212121),
+                    color = spoke.surfacePill,
                     border = BorderStroke(
                         1.dp,
                         when {
-                            !isHubInstalled -> Color(0xFFE53935)
-                            !isHubConnected -> Color(0xFF757575)
-                            !isLoadingModels && availableModelsCount == 0 -> Color(0xFFFFA000)
-                            else -> Color(0xFF333333)
+                            !isHubInstalled -> spoke.accentRed
+                            !isHubConnected -> spoke.borderStrong
+                            !isLoadingModels && availableModelsCount == 0 -> spoke.accentAmber
+                            else -> spoke.borderPill
                         },
                     ),
                     modifier = Modifier
@@ -127,7 +145,7 @@ fun ChatTopAppBar(
                             },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
+                            color = spoke.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
@@ -135,16 +153,16 @@ fun ChatTopAppBar(
                         if (isCloudModel) {
                             Spacer(modifier = Modifier.width(4.dp))
                             val cloudBg = when {
-                                isCloudChecking -> Color(0xFFFFB74D).copy(alpha = 0.15f)
-                                isCloudConnected -> Color(0xFF10283A)
-                                else -> Color(0xFF3E1A1A)
+                                isCloudChecking -> spoke.accentAmberContainer
+                                isCloudConnected -> spoke.accentBlueContainer
+                                else -> spoke.accentRedContainer
                             }
                             val cloudBorder = when {
-                                isCloudChecking -> Color(0xFFFFB74D).copy(alpha = 0.5f)
-                                isCloudConnected -> Color(0xFF1E88E5)
-                                else -> Color(0xFFE53935)
+                                isCloudChecking -> spoke.accentAmber.copy(alpha = 0.5f)
+                                isCloudConnected -> spoke.accentBlue
+                                else -> spoke.accentRed
                             }
-                            val cloudTint = Color.White
+                            val cloudTint = spoke.iconPrimary
                             val cloudDesc = when {
                                 isCloudChecking -> "Cloud Checking"
                                 isCloudConnected -> "Cloud Connected"
@@ -169,13 +187,13 @@ fun ChatTopAppBar(
                         if (!isHubInstalled) {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF3E1A1A),
+                                color = spoke.accentRedContainer,
                             ) {
                                 Text(
                                     text = "Install BindX",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFF8A80),
+                                    color = spoke.accentRed,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 )
                             }
@@ -187,15 +205,15 @@ fun ChatTopAppBar(
                             Spacer(modifier = Modifier.width(2.dp))
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF3E2714),
-                                border = BorderStroke(0.5.dp, Color(0xFFFF9800)),
+                                color = spoke.accentAmberContainer,
+                                border = BorderStroke(0.5.dp, spoke.accentAmber),
                                 modifier = Modifier.clickable { onOpenSettings?.invoke() },
                             ) {
                                 Text(
                                     text = if (hasLocalTts && !hasLocalStt) "Sys" else "Fallback",
                                     fontSize = 8.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFFB74D),
+                                    color = spoke.accentAmber,
                                     modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
                                 )
                             }
@@ -204,7 +222,7 @@ fun ChatTopAppBar(
                         Icon(
                             Icons.Default.ArrowDropDown,
                             contentDescription = null,
-                            tint = Color.Gray,
+                            tint = spoke.iconMuted,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -213,7 +231,7 @@ fun ChatTopAppBar(
         },
         navigationIcon = {
             IconButton(onClick = onMenuClick) {
-                Icon(Icons.Default.Menu, contentDescription = "Menu", tint = Color.White)
+                Icon(Icons.Default.Menu, contentDescription = "Menu", tint = spoke.iconPrimary)
             }
         },
         actions = {

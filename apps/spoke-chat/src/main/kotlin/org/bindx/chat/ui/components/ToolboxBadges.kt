@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,10 +63,11 @@ fun ToolboxBadgePopup(
         properties = PopupProperties(focusable = true),
     ) {
         Column {
+            val spoke = LocalSpokeColors.current
             if (warning != null) {
                 Text(
                     text = warning,
-                    color = Color(0xFFFFB74D),
+                    color = spoke.accentAmber,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(bottom = 6.dp),
@@ -73,8 +76,8 @@ fun ToolboxBadgePopup(
             if (settings.workspaceAccess && settings.workspaceUri.isBlank()) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF332612),
-                    border = BorderStroke(1.dp, Color(0xFFFFB74D)),
+                    color = spoke.accentAmberContainer,
+                    border = BorderStroke(1.dp, spoke.accentAmber),
                     modifier = Modifier
                         .padding(bottom = 6.dp)
                         .clickable(enabled = onWorkspaceFolderWarningClick != null) {
@@ -88,13 +91,13 @@ fun ToolboxBadgePopup(
                         Icon(
                             imageVector = Icons.Filled.Warning,
                             contentDescription = null,
-                            tint = Color(0xFFFFB74D),
+                            tint = spoke.accentAmber,
                             modifier = Modifier.size(14.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "No workspace folder selected — tap to choose",
-                            color = Color(0xFFFFB74D),
+                            color = spoke.accentAmber,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -151,11 +154,12 @@ private fun ToolboxBadge(
     on: Boolean,
     onClick: () -> Unit,
 ) {
-    val ink = if (on) Color(0xFF80D8FF) else Color(0xFF9E9E9E)
+    val spoke = LocalSpokeColors.current
+    val ink = if (on) spoke.accentCyan else spoke.iconMuted
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (on) Color(0xFF16384A) else Color(0xFF1A1A1A),
-        border = BorderStroke(1.dp, if (on) Color(0xFF4FC3F7) else Color(0xFF555555)),
+        color = if (on) spoke.accentBlueContainer else spoke.surfaceCard,
+        border = BorderStroke(1.dp, if (on) spoke.accentBlue else spoke.borderStrong),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
         Row(
@@ -164,7 +168,7 @@ private fun ToolboxBadge(
         ) {
             Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text(label, color = if (on) Color.White else Color(0xFFB0BEC5), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = if (on) spoke.textPrimary else spoke.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

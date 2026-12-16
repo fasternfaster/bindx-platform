@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.client.OnboardingCopy
 import org.bindx.runtime.common.R as CommonR
 import org.bindx.runtime.common.ui.AppIconImage
@@ -57,6 +58,7 @@ fun SpokeMissingBindXView(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val spoke = LocalSpokeColors.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -67,8 +69,8 @@ fun SpokeMissingBindXView(
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = CalmSurface,
-            border = BorderStroke(1.dp, CalmBorder),
+            color = spoke.surfaceCard,
+            border = BorderStroke(1.dp, spoke.borderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -91,7 +93,7 @@ fun SpokeMissingBindXView(
                     Icon(
                         imageVector = Icons.Default.SwapHoriz,
                         contentDescription = "Connects to",
-                        tint = SoftAccentBlue,
+                        tint = spoke.accentBlue,
                         modifier = Modifier.size(28.dp),
                     )
                     AppIconImage(
@@ -106,22 +108,22 @@ fun SpokeMissingBindXView(
                     text = "Enable On-Device Intelligence",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = OnboardingCopy.DEFAULT.message,
                     fontSize = 13.5.sp,
-                    color = Color(0xFFB0BEC5),
+                    color = spoke.textSecondary,
                     textAlign = TextAlign.Center,
                     lineHeight = 19.sp,
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF13181C),
-                    border = BorderStroke(1.dp, Color(0xFF263238)),
+                    color = spoke.surfaceChip,
+                    border = BorderStroke(1.dp, spoke.borderSubtle),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -132,12 +134,12 @@ fun SpokeMissingBindXView(
                             text = "What happens next:",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
+                            color = spoke.textPrimary,
                         )
                         Text(
                             text = "• Install BindX once from Google Play\n• Choose a folder where your AI models live\n• Approve this app and add local models or a Web API",
                             fontSize = 12.sp,
-                            color = Color(0xFF90A4AE),
+                            color = spoke.textMuted,
                             lineHeight = 18.sp,
                         )
                     }
@@ -177,7 +179,7 @@ fun SpokeMissingBindXView(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onUseWithoutIntelligence,
-                    border = BorderStroke(1.dp, Color(0xFF455A64)),
+                    border = BorderStroke(1.dp, spoke.borderStrong),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -187,7 +189,7 @@ fun SpokeMissingBindXView(
                         text = "Cancel - ${OnboardingCopy.DEFAULT.degradedLabel}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFFCFD8DC),
+                        color = spoke.textSecondary,
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -210,6 +212,7 @@ fun SpokeMissingModelsView(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val spoke = LocalSpokeColors.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -220,8 +223,8 @@ fun SpokeMissingModelsView(
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = CalmSurface,
-            border = BorderStroke(1.dp, CalmBorder),
+            color = spoke.surfaceCard,
+            border = BorderStroke(1.dp, spoke.borderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -243,7 +246,7 @@ fun SpokeMissingModelsView(
                     Icon(
                         imageVector = Icons.Default.SwapHoriz,
                         contentDescription = "Connected to",
-                        tint = SoftAccentBlue,
+                        tint = spoke.accentBlue,
                         modifier = Modifier.size(24.dp),
                     )
                     AppIconImage(
@@ -258,22 +261,22 @@ fun SpokeMissingModelsView(
                     text = "Add AI Models to Get Started",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Spoke Chat connects to BindX to run private on-device models or Web APIs you configure. No compatible models are ready in your BindX library yet.",
                     fontSize = 13.sp,
-                    color = Color(0xFFB0BEC5),
+                    color = spoke.textSecondary,
                     textAlign = TextAlign.Center,
                     lineHeight = 18.sp,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF13181C),
-                    border = BorderStroke(1.dp, Color(0xFF263238)),
+                    color = spoke.surfaceChip,
+                    border = BorderStroke(1.dp, spoke.borderSubtle),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -284,7 +287,7 @@ fun SpokeMissingModelsView(
                             Icon(
                                 imageVector = Icons.Default.Memory,
                                 contentDescription = null,
-                                tint = SoftAccentBlue,
+                                tint = spoke.accentBlue,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -292,13 +295,13 @@ fun SpokeMissingModelsView(
                                 text = "Ways to add models:",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = spoke.textPrimary,
                             )
                         }
                         Text(
                             text = "• Download local weights or connect a Web API via BindX Manager\n• Or place existing GGUF/ONNX models in your BindX storage folder",
                             fontSize = 12.sp,
-                            color = Color(0xFF90A4AE),
+                            color = spoke.textMuted,
                             lineHeight = 17.sp,
                         )
                     }
@@ -331,7 +334,7 @@ fun SpokeMissingModelsView(
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = onOpenModelManager,
-                    border = BorderStroke(1.dp, SoftAccentBlue.copy(alpha = 0.6f)),
+                    border = BorderStroke(1.dp, spoke.accentBlue.copy(alpha = 0.6f)),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -348,13 +351,13 @@ fun SpokeMissingModelsView(
                         text = if (isModelManagerInstalled) "Open BindX Manager" else "Get BindX Manager (Optional)",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = SoftAccentBlue,
+                        color = spoke.accentBlue,
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = onCancel,
-                    border = BorderStroke(1.dp, Color(0xFF455A64)),
+                    border = BorderStroke(1.dp, spoke.borderStrong),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -364,7 +367,7 @@ fun SpokeMissingModelsView(
                         text = "Cancel - Browse App & Search Sessions",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFFCFD8DC),
+                        color = spoke.textSecondary,
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))

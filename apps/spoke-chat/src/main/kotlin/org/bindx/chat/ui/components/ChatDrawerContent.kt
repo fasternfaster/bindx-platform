@@ -30,6 +30,7 @@ import org.bindx.chat.data.ConversationSearchHit
 import org.bindx.chat.data.ConversationSearchOptions
 import org.bindx.chat.data.SearchMatchKind
 import org.bindx.chat.data.SessionSummary
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.runtime.common.ui.lazyScrollPositionIndicator
 
 data class PinnedBranchEntry(
@@ -74,6 +75,7 @@ fun ChatDrawerContent(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val spoke = LocalSpokeColors.current
     var sessionToRename by remember { mutableStateOf<SessionSummary?>(null) }
     var renameInputText by remember { mutableStateOf("") }
     var menuExpandedSessionId by remember { mutableStateOf<String?>(null) }
@@ -104,7 +106,8 @@ fun ChatDrawerContent(
     if (targetToRename != null) {
         AlertDialog(
             onDismissRequest = { sessionToRename = null },
-            title = { Text("Rename Chat", fontWeight = FontWeight.Bold, color = Color.White) },
+            containerColor = spoke.surfaceOverlay,
+            title = { Text("Rename Chat", fontWeight = FontWeight.Bold, color = spoke.textPrimary) },
             text = {
                 OutlinedTextField(
                     value = renameInputText,
@@ -112,8 +115,8 @@ fun ChatDrawerContent(
                     placeholder = { Text("Conversation title...") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = spoke.textPrimary,
+                        unfocusedTextColor = spoke.textPrimary,
                     ),
                 )
             },
@@ -132,7 +135,7 @@ fun ChatDrawerContent(
             },
             dismissButton = {
                 TextButton(onClick = { sessionToRename = null }) {
-                    Text("Cancel", color = Color.Gray)
+                    Text("Cancel", color = spoke.textMuted)
                 }
             },
         )
@@ -143,7 +146,7 @@ fun ChatDrawerContent(
     val drawerWidth = computeDrawerWidthDp(config.screenWidthDp, isLandscape).dp
 
     ModalDrawerSheet(
-        drawerContainerColor = Color(0xFF191919),
+        drawerContainerColor = spoke.surfaceSheet,
         modifier = modifier.width(drawerWidth),
     ) {
         Column(
@@ -158,25 +161,25 @@ fun ChatDrawerContent(
             ) {
                 Button(
                     onClick = onNewChatClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238)),
+                    colors = ButtonDefaults.buttonColors(containerColor = spoke.surfaceChip),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Add, contentDescription = null, tint = spoke.accentCyan, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("New Chat", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("New Chat", color = spoke.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 Button(
                     onClick = onOpenSettings,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238)),
+                    colors = ButtonDefaults.buttonColors(containerColor = spoke.surfaceChip),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = spoke.accentGreen, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Settings", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("Settings", color = spoke.textPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
 
@@ -184,9 +187,9 @@ fun ChatDrawerContent(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchQueryChange,
-                placeholder = { Text("Search chats & messages...", fontSize = 12.sp, color = Color(0xFF757575)) },
+                placeholder = { Text("Search chats & messages...", fontSize = 12.sp, color = spoke.textMuted) },
                 leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF757575), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Search, contentDescription = null, tint = spoke.iconMuted, modifier = Modifier.size(16.dp))
                 },
                 trailingIcon = {
                     val hasActiveSearchOptions = searchOptions.includeThinking || searchOptions.includeToolResults
@@ -196,7 +199,7 @@ fun ChatDrawerContent(
                     ) {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search", tint = Color(0xFF9E9E9E), modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Close, contentDescription = "Clear search", tint = spoke.iconMuted, modifier = Modifier.size(16.dp))
                             }
                         }
                         Box {
@@ -207,17 +210,17 @@ fun ChatDrawerContent(
                                 Icon(
                                     Icons.Default.MoreVert,
                                     contentDescription = "Search options",
-                                    tint = if (hasActiveSearchOptions) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
+                                    tint = if (hasActiveSearchOptions) spoke.accentCyan else spoke.iconMuted,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
                             DropdownMenu(
                                 expanded = searchOptionsMenuExpanded,
                                 onDismissRequest = { searchOptionsMenuExpanded = false },
-                                containerColor = Color(0xFF25282E),
+                                containerColor = spoke.surfaceOverlay,
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Include thinking", color = Color.White, fontSize = 13.sp) },
+                                    text = { Text("Include thinking", color = spoke.textPrimary, fontSize = 13.sp) },
                                     trailingIcon = {
                                         Checkbox(
                                             checked = searchOptions.includeThinking,
@@ -231,7 +234,7 @@ fun ChatDrawerContent(
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Include tool results", color = Color.White, fontSize = 13.sp) },
+                                    text = { Text("Include tool results", color = spoke.textPrimary, fontSize = 13.sp) },
                                     trailingIcon = {
                                         Checkbox(
                                             checked = searchOptions.includeToolResults,
@@ -249,13 +252,13 @@ fun ChatDrawerContent(
                     }
                 },
                 singleLine = true,
-                textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, color = Color.White),
+                textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, color = spoke.textPrimary),
                 shape = RoundedCornerShape(10.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFF202226),
-                    unfocusedContainerColor = Color(0xFF1D1F22),
-                    focusedBorderColor = Color(0xFF80D8FF),
-                    unfocusedBorderColor = Color(0xFF2F3339),
+                    focusedContainerColor = spoke.surfaceCardElevated,
+                    unfocusedContainerColor = spoke.surfaceCard,
+                    focusedBorderColor = spoke.accentCyan,
+                    unfocusedBorderColor = spoke.borderSubtle,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -386,7 +389,7 @@ fun ChatDrawerContent(
                         ) { hit ->
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFF202328),
+                                color = spoke.surfaceCard,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelectSearchHit(hit) },
@@ -398,7 +401,7 @@ fun ChatDrawerContent(
                                     ) {
                                         Text(
                                             text = hit.sessionTitle,
-                                            color = Color(0xFF80D8FF),
+                                            color = spoke.accentCyan,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -408,7 +411,7 @@ fun ChatDrawerContent(
                                         if (!hit.branchName.isNullOrBlank()) {
                                             Text(
                                                 text = hit.branchName,
-                                                color = Color(0xFFFFD54F),
+                                                color = spoke.accentAmber,
                                                 fontSize = 10.sp,
                                                 maxLines = 1,
                                             )
@@ -416,11 +419,11 @@ fun ChatDrawerContent(
                                         val matchBadge = when (hit.matchKind) {
                                             SearchMatchKind.FINAL_THINKING,
                                             SearchMatchKind.TOOL_ROUND_THINKING,
-                                            -> "Thinking" to Color(0xFFB388FF)
+                                            -> "Thinking" to spoke.accentPurple
 
                                             SearchMatchKind.TOOL_ROUND_PREFACE,
                                             SearchMatchKind.TOOL_ROUND_DETAIL,
-                                            -> "Tool" to Color(0xFF81C784)
+                                            -> "Tool" to spoke.accentGreen
 
                                             else -> null
                                         }
@@ -437,7 +440,7 @@ fun ChatDrawerContent(
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = hit.snippet,
-                                        color = Color(0xFFB0BEC5),
+                                        color = spoke.textSecondary,
                                         fontSize = 11.sp,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -453,14 +456,14 @@ fun ChatDrawerContent(
                                 text = "PINNED BRANCHES",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFFB74D),
+                                color = spoke.accentAmber,
                                 modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
                             )
                         }
                         items(pinnedBranches, key = { "pin_${it.sessionId}_${it.nodeId}" }) { pin ->
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFF222019),
+                                color = spoke.accentAmberContainer.copy(alpha = 0.45f),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelectPinnedBranch(pin.sessionId, pin.nodeId) },
@@ -472,21 +475,21 @@ fun ChatDrawerContent(
                                     Icon(
                                         Icons.Default.PushPin,
                                         contentDescription = null,
-                                        tint = Color(0xFFFFB74D),
+                                        tint = spoke.accentAmber,
                                         modifier = Modifier.size(14.dp),
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = pin.label,
-                                            color = Color.White,
+                                            color = spoke.textPrimary,
                                             fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
                                             text = pin.sessionTitle,
-                                            color = Color(0xFF90A4AE),
+                                            color = spoke.textMuted,
                                             fontSize = 10.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -499,7 +502,7 @@ fun ChatDrawerContent(
                                         Icon(
                                             Icons.Default.Close,
                                             contentDescription = "Unpin branch",
-                                            tint = Color(0xFF90A4AE),
+                                            tint = spoke.iconMuted,
                                             modifier = Modifier.size(15.dp),
                                         )
                                     }
@@ -516,8 +519,8 @@ fun ChatDrawerContent(
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = when {
-                            multiSelectMode && isChecked -> Color(0xFF2B2024)
-                            isSelected -> Color(0xFF262626)
+                            multiSelectMode && isChecked -> spoke.accentRedContainer
+                            isSelected -> spoke.surfaceCardElevated
                             else -> Color.Transparent
                         },
                         modifier = Modifier
@@ -558,14 +561,14 @@ fun ChatDrawerContent(
                                     Icon(
                                         Icons.Default.ChatBubbleOutline,
                                         contentDescription = null,
-                                        tint = if (isSelected) Color(0xFF80D8FF) else Color.Gray,
+                                        tint = if (isSelected) spoke.accentCyan else spoke.iconMuted,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = s.title,
-                                    color = if (isSelected || isChecked) Color.White else Color(0xFFB0BEC5),
+                                    color = if (isSelected || isChecked) spoke.textPrimary else spoke.textSecondary,
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -581,7 +584,7 @@ fun ChatDrawerContent(
                                         Icon(
                                             Icons.Default.MoreVert,
                                             contentDescription = "Session Actions",
-                                            tint = if (isSelected) Color(0xFFB0BEC5) else Color(0xFF757575),
+                                            tint = if (isSelected) spoke.iconSecondary else spoke.iconMuted,
                                             modifier = Modifier.size(16.dp),
                                         )
                                     }
@@ -589,14 +592,15 @@ fun ChatDrawerContent(
                                     DropdownMenu(
                                         expanded = menuExpandedSessionId == s.id,
                                         onDismissRequest = { menuExpandedSessionId = null },
+                                        containerColor = spoke.surfaceOverlay,
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text("View Tree", fontSize = 13.sp) },
+                                            text = { Text("View Tree", fontSize = 13.sp, color = spoke.textPrimary) },
                                             leadingIcon = {
                                                 Icon(
                                                     Icons.Default.AccountTree,
                                                     contentDescription = null,
-                                                    tint = Color(0xFF80D8FF),
+                                                    tint = spoke.accentCyan,
                                                     modifier = Modifier.size(16.dp),
                                                 )
                                             },
@@ -606,12 +610,12 @@ fun ChatDrawerContent(
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Copy all text", fontSize = 13.sp) },
+                                            text = { Text("Copy all text", fontSize = 13.sp, color = spoke.textPrimary) },
                                             leadingIcon = {
                                                 Icon(
                                                     Icons.Default.ContentCopy,
                                                     contentDescription = null,
-                                                    tint = Color(0xFF80D8FF),
+                                                    tint = spoke.accentCyan,
                                                     modifier = Modifier.size(16.dp),
                                                 )
                                             },
@@ -621,12 +625,12 @@ fun ChatDrawerContent(
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Rename", fontSize = 13.sp) },
+                                            text = { Text("Rename", fontSize = 13.sp, color = spoke.textPrimary) },
                                             leadingIcon = {
                                                 Icon(
                                                     Icons.Default.Edit,
                                                     contentDescription = null,
-                                                    tint = Color(0xFFB0BEC5),
+                                                    tint = spoke.iconSecondary,
                                                     modifier = Modifier.size(16.dp),
                                                 )
                                             },
@@ -637,12 +641,12 @@ fun ChatDrawerContent(
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Delete", fontSize = 13.sp, color = Color(0xFFFF5252)) },
+                                            text = { Text("Delete", fontSize = 13.sp, color = spoke.accentRed) },
                                             leadingIcon = {
                                                 Icon(
                                                     Icons.Default.DeleteOutline,
                                                     contentDescription = null,
-                                                    tint = Color(0xFFFF5252),
+                                                    tint = spoke.accentRed,
                                                     modifier = Modifier.size(16.dp),
                                                 )
                                             },
@@ -652,12 +656,12 @@ fun ChatDrawerContent(
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Select to delete...", fontSize = 13.sp, color = Color(0xFFFF8A80)) },
+                                            text = { Text("Select to delete...", fontSize = 13.sp, color = spoke.accentRed) },
                                             leadingIcon = {
                                                 Icon(
                                                     Icons.Default.Checklist,
                                                     contentDescription = null,
-                                                    tint = Color(0xFFFF8A80),
+                                                    tint = spoke.accentRed,
                                                     modifier = Modifier.size(16.dp),
                                                 )
                                             },
@@ -676,12 +680,12 @@ fun ChatDrawerContent(
                 }
             }
 
-            HorizontalDivider(color = Color(0xFF2A2A2A), modifier = Modifier.padding(vertical = 12.dp))
+            HorizontalDivider(color = spoke.borderSubtle, modifier = Modifier.padding(vertical = 12.dp))
 
             // BindX Management link
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF1E262B),
+                color = spoke.surfaceChip,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onOpenBindX() },
@@ -690,11 +694,11 @@ fun ChatDrawerContent(
                     modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Settings, contentDescription = null, tint = spoke.accentCyan, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Text("BindX Dashboard", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Manage models & permissions", color = Color.Gray, fontSize = 11.sp)
+                        Text("BindX Dashboard", color = spoke.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Manage models & permissions", color = spoke.textMuted, fontSize = 11.sp)
                     }
                 }
             }

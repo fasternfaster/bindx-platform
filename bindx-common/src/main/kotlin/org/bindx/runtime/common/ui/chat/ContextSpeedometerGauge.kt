@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,9 +72,10 @@ fun ContextSpeedometerGauge(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
                     )
+                    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
                     Text(
                         text = "Active Model: $modelName",
-                        color = Color(0xFFCCCCCC),
+                        color = if (isLight) Color(0xFF424E5C) else Color(0xFFCCCCCC),
                         fontSize = 13.sp,
                     )
                     val statusDesc = when {
@@ -82,7 +84,12 @@ fun ContextSpeedometerGauge(
                         fraction < 0.90f -> "Context approaching capacity. Compression is recommended."
                         else -> "Context is nearly full! Compress context to avoid token truncation or slowdown."
                     }
-                    Text(text = statusDesc, color = Color(0xFFAAAAAA), fontSize = 12.sp, lineHeight = 16.sp)
+                    Text(
+                        text = statusDesc,
+                        color = if (isLight) Color(0xFF5A6675) else Color(0xFFAAAAAA),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
                 }
             },
             confirmButton = {
@@ -119,6 +126,11 @@ fun ContextSpeedometerGauge(
         },
         modifier = modifier,
     ) {
+        val trackColor = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+            Color(0xFFD0D7DE)
+        } else {
+            Color(0xFF333333)
+        }
         Canvas(modifier = Modifier.size(30.dp)) {
             val strokeWidth = 3.5.dp.toPx()
             val startAngle = 140f
@@ -128,7 +140,7 @@ fun ContextSpeedometerGauge(
 
             // Background track
             drawArc(
-                color = Color(0xFF333333),
+                color = trackColor,
                 startAngle = startAngle,
                 sweepAngle = totalSweep,
                 useCenter = false,

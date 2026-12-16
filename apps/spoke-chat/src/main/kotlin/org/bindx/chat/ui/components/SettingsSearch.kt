@@ -41,6 +41,7 @@ import org.bindx.chat.tools.mcp.McpBoundTool
 import org.bindx.chat.tools.mcp.McpManager
 import org.bindx.chat.tools.mcp.McpServerConfig
 import org.bindx.chat.tools.mcp.McpServerState
+import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.chat.viewmodel.coordinators.PersonaPreset
 
 /** Cross-tab search matching and ordering helpers for [ChatSettingsSheet]. */
@@ -74,15 +75,16 @@ internal object SettingsSearch {
     data class DisplayMatches(
         val showMetrics: Boolean,
         val backgroundAnimations: Boolean,
+        val backgroundTheme: Boolean = false,
         val compactCodeBlocks: Boolean,
         val warnCloudSpeechFallback: Boolean,
         val about: Boolean = false,
     ) {
         val any: Boolean
-            get() = showMetrics || backgroundAnimations || compactCodeBlocks || warnCloudSpeechFallback || about
+            get() = showMetrics || backgroundAnimations || backgroundTheme || compactCodeBlocks || warnCloudSpeechFallback || about
 
         val count: Int
-            get() = listOf(showMetrics, backgroundAnimations, compactCodeBlocks, warnCloudSpeechFallback, about).count { it }
+            get() = listOf(showMetrics, backgroundAnimations, backgroundTheme, compactCodeBlocks, warnCloudSpeechFallback, about).count { it }
     }
 
     data class ChatMatches(
@@ -370,6 +372,11 @@ internal object SettingsSearch {
                 "Background animations",
                 "aurora prism shader visual",
             ),
+            backgroundTheme = sectionMatch || matches(
+                query,
+                "Background theme",
+                "wallpaper color appearance light dark shuffle daybreak overcast obsidian sandstone lichen marigold fjord wisteria studio mahogany abyss",
+            ),
             compactCodeBlocks = sectionMatch || matches(
                 query,
                 "Generated code",
@@ -571,10 +578,11 @@ internal fun SettingsSearchBar(
     focusRequester: FocusRequester? = null,
     onClose: (() -> Unit)? = null,
 ) {
+    val spoke = LocalSpokeColors.current
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF1A1A1A),
-        border = BorderStroke(1.dp, Color(0xFF333333)),
+        color = spoke.surfaceCard,
+        border = BorderStroke(1.dp, spoke.borderPill),
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
@@ -584,7 +592,7 @@ internal fun SettingsSearchBar(
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = null,
-                tint = Color(0xFF90A4AE),
+                tint = spoke.iconMuted,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -592,8 +600,8 @@ internal fun SettingsSearchBar(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                cursorBrush = SolidColor(Color(0xFF80D8FF)),
+                textStyle = TextStyle(color = spoke.textPrimary, fontSize = 13.sp),
+                cursorBrush = SolidColor(spoke.accentCyan),
                 modifier = Modifier
                     .weight(1f)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -604,7 +612,7 @@ internal fun SettingsSearchBar(
                         if (query.isEmpty()) {
                             Text(
                                 text = "Search settings, tools, MCP, skills",
-                                color = Color(0xFF757575),
+                                color = spoke.textMuted,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                             )
@@ -627,7 +635,7 @@ internal fun SettingsSearchBar(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = if (query.isNotEmpty()) "Clear settings search" else "Close settings search",
-                        tint = Color(0xFF90A4AE),
+                        tint = spoke.iconMuted,
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -641,7 +649,7 @@ internal fun SettingsSearchBar(
 internal fun SettingsSearchGroupHeader(title: String) {
     Text(
         text = title.uppercase(Locale.ROOT),
-        color = Color(0xFF64B5F6),
+        color = LocalSpokeColors.current.accentBlue,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.8.sp,

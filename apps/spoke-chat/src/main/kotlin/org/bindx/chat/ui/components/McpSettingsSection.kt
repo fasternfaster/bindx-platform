@@ -1,5 +1,7 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.ui.theme.LocalSpokeColors
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -103,8 +105,9 @@ internal fun McpSettingsSection(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (showSectionHeader) {
+            val spoke = LocalSpokeColors.current
             if (showTopDivider) {
-                HorizontalDivider(color = Color(0xFF2B3038))
+                HorizontalDivider(color = spoke.borderSubtle)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -113,7 +116,7 @@ internal fun McpSettingsSection(
             ) {
                 Text(
                     text = "MCP Servers",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     modifier = Modifier.weight(1f),
@@ -122,7 +125,7 @@ internal fun McpSettingsSection(
                     TextButton(onClick = { editorState = McpEditorState.Add }) {
                         Text(
                             text = "Add server",
-                            color = Color(0xFF64B5F6),
+                            color = spoke.accentBlue,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -131,11 +134,12 @@ internal fun McpSettingsSection(
             if (!isSearching) {
                 Text(
                     text = "Loopback servers connect locally without Web access. LAN and remote servers require Web access.",
-                    color = Color.Gray,
+                    color = spoke.textMuted,
                     fontSize = 12.sp,
                 )
             }
         } else if (!isSearching || showAddButton) {
+            val spoke = LocalSpokeColors.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -144,7 +148,7 @@ internal fun McpSettingsSection(
                 if (!isSearching) {
                     Text(
                         text = "Loopback servers connect locally without Web access. LAN and remote servers require Web access.",
-                        color = Color.Gray,
+                        color = spoke.textMuted,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f),
                     )
@@ -158,7 +162,7 @@ internal fun McpSettingsSection(
                     ) {
                         Text(
                             text = "Add server",
-                            color = Color(0xFF64B5F6),
+                            color = spoke.accentBlue,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -166,15 +170,16 @@ internal fun McpSettingsSection(
             }
         }
         if (servers.isEmpty()) {
+            val spoke = LocalSpokeColors.current
             Surface(
-                color = Color(0xFF1B1E23),
+                color = spoke.surfaceCard,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                border = BorderStroke(1.dp, spoke.borderSubtle),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = "No MCP servers configured. Tap Add server to connect one.",
-                    color = Color(0xFFB0BEC5),
+                    color = spoke.textSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(14.dp),
                 )
@@ -230,20 +235,21 @@ internal fun McpSettingsSection(
 
     val deleteTarget = pendingDelete
     if (deleteTarget != null) {
+        val spoke = LocalSpokeColors.current
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = Color(0xFF1B1E23),
+            containerColor = spoke.surfaceOverlay,
             title = {
                 Text(
                     text = "Remove ${deleteTarget.name}?",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                 )
             },
             text = {
                 Text(
                     text = "This removes the MCP server and its saved tool switches.",
-                    color = Color(0xFFDDDDDD),
+                    color = spoke.textSecondary,
                     fontSize = 14.sp,
                 )
             },
@@ -254,12 +260,12 @@ internal fun McpSettingsSection(
                         pendingDelete = null
                     },
                 ) {
-                    Text("Remove", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                    Text("Remove", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel", color = Color(0xFF9E9E9E))
+                    Text("Cancel", color = spoke.textMuted)
                 }
             },
         )
@@ -267,6 +273,7 @@ internal fun McpSettingsSection(
 
     val selectedTool = infoTool
     if (selectedTool != null) {
+        val spoke = LocalSpokeColors.current
         val localityNote = if (selectedTool.leavesPhone) {
             "Sends tool call over the network to ${selectedTool.serverName}"
         } else {
@@ -275,24 +282,24 @@ internal fun McpSettingsSection(
         val desc = selectedTool.description.ifBlank { "MCP tool exposed by ${selectedTool.serverName}." }
         AlertDialog(
             onDismissRequest = { infoTool = null },
-            containerColor = Color(0xFF2A2A2A),
+            containerColor = spoke.surfaceOverlay,
             title = {
                 Text(
                     text = "${selectedTool.remoteName} · ${selectedTool.serverName}",
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(desc, color = Color(0xFFDDDDDD), fontSize = 14.sp)
-                    Text("Server: ${selectedTool.serverName}", color = Color(0xFFB0BEC5), fontSize = 13.sp)
-                    Text(localityNote, color = Color(0xFF80D8FF), fontSize = 13.sp)
+                    Text(desc, color = spoke.textSecondary, fontSize = 14.sp)
+                    Text("Server: ${selectedTool.serverName}", color = spoke.textMuted, fontSize = 13.sp)
+                    Text(localityNote, color = spoke.accentBlue, fontSize = 13.sp)
                 }
             },
             confirmButton = {
                 TextButton(onClick = { infoTool = null }) {
-                    Text("Close", color = Color(0xFF64B5F6))
+                    Text("Close", color = spoke.accentBlue)
                 }
             },
         )
@@ -335,10 +342,11 @@ private fun McpServerCard(
         }
     }
 
+    val spoke = LocalSpokeColors.current
     Surface(
-        color = Color(0xFF1B1E23),
+        color = spoke.surfaceCard,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color(0xFF2B3038)),
+        border = BorderStroke(1.dp, spoke.borderSubtle),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -358,7 +366,7 @@ private fun McpServerCard(
                 ) {
                     Text(
                         text = server.name,
-                        color = Color.White,
+                        color = spoke.textPrimary,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -371,7 +379,7 @@ private fun McpServerCard(
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Edit ${server.name}",
-                        tint = Color(0xFF64B5F6),
+                        tint = spoke.accentBlue,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -379,7 +387,7 @@ private fun McpServerCard(
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Remove ${server.name}",
-                        tint = Color(0xFF9E9E9E),
+                        tint = spoke.iconMuted,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -499,9 +507,9 @@ private fun McpServerCard(
                                 Text(
                                     text = actionLabel,
                                     color = if (state.status == McpConnectionStatus.CONNECTING) {
-                                        Color(0xFF9E9E9E)
+                                        LocalSpokeColors.current.textMuted
                                     } else {
-                                        Color(0xFF64B5F6)
+                                        LocalSpokeColors.current.accentBlue
                                     },
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -509,11 +517,11 @@ private fun McpServerCard(
                         }
                     }
                     if (isConnected) {
-                        HorizontalDivider(color = Color(0xFF2B3038))
+                        HorizontalDivider(color = LocalSpokeColors.current.borderSubtle)
                         if (totalToolsCount == 0) {
                             Text(
                                 text = "Connected. No tools exposed by this server.",
-                                color = Color(0xFF9E9E9E),
+                                color = LocalSpokeColors.current.textMuted,
                                 fontSize = 12.sp,
                             )
                         } else {
@@ -566,17 +574,18 @@ private fun buildStatusNote(state: McpServerState, blockedByWebAccess: Boolean):
 
 @Composable
 private fun McpStatusPill(status: McpConnectionStatus) {
+    val spoke = LocalSpokeColors.current
     val (label, tint) = when (status) {
-        McpConnectionStatus.CONNECTED -> "Connected" to Color(0xFF81C784)
-        McpConnectionStatus.CONNECTING -> "Connecting…" to Color(0xFF64B5F6)
+        McpConnectionStatus.CONNECTED -> "Connected" to spoke.accentGreen
+        McpConnectionStatus.CONNECTING -> "Connecting…" to spoke.accentBlue
         McpConnectionStatus.DISCONNECTED,
         McpConnectionStatus.ERROR,
-        -> "Disconnected" to Color(0xFF9E9E9E)
+        -> "Disconnected" to spoke.textMuted
     }
     Surface(
-        color = Color(0xFF121212),
+        color = spoke.surfaceChip,
         shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, Color(0xFF2F3640)),
+        border = BorderStroke(1.dp, spoke.borderSubtle),
     ) {
         Text(
             text = label,
@@ -609,6 +618,7 @@ private fun McpToolRow(
             .padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val spoke = LocalSpokeColors.current
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -616,7 +626,7 @@ private fun McpToolRow(
             ) {
                 Text(
                     text = label,
-                    color = Color.White,
+                    color = spoke.textPrimary,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     maxLines = 1,
@@ -627,7 +637,7 @@ private fun McpToolRow(
                     Icon(
                         imageVector = Icons.Filled.Info,
                         contentDescription = "About $label",
-                        tint = Color(0xFF64B5F6),
+                        tint = spoke.accentBlue,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -635,7 +645,7 @@ private fun McpToolRow(
             if (showDescription && tool.description.isNotBlank()) {
                 Text(
                     text = tool.description,
-                    color = Color(0xFF9E9E9E),
+                    color = spoke.textMuted,
                     fontSize = 11.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -645,7 +655,7 @@ private fun McpToolRow(
         }
         Text(
             text = costText,
-            color = Color(0xFF9E9E9E),
+            color = spoke.textMuted,
             fontSize = 11.sp,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp),
@@ -692,13 +702,14 @@ private fun McpServerEditorDialog(
         urlCheck.normalizedUrl.startsWith("https://", ignoreCase = true)
     val displayedError = submitError ?: liveUrlError
 
+    val spoke = LocalSpokeColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1B1E23),
+        containerColor = spoke.surfaceOverlay,
         title = {
             Text(
                 text = if (initialServer == null) "Add MCP server" else "Edit MCP server",
-                color = Color.White,
+                color = spoke.textPrimary,
                 fontWeight = FontWeight.SemiBold,
             )
         },
@@ -710,7 +721,7 @@ private fun McpServerEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Name", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("Name", color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                     OutlinedTextField(
                         value = name,
                         onValueChange = {
@@ -719,12 +730,12 @@ private fun McpServerEditorDialog(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        placeholder = { Text("E.g. Termux Tools", color = Color.Gray) },
+                        placeholder = { Text("E.g. Termux Tools", color = spoke.textMuted) },
                         colors = mcpFieldColors(),
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Base URL", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("Base URL", color = spoke.textPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                     OutlinedTextField(
                         value = url,
                         onValueChange = {
@@ -733,7 +744,7 @@ private fun McpServerEditorDialog(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        placeholder = { Text("E.g. http://127.0.0.1:8080/mcp", color = Color.Gray) },
+                        placeholder = { Text("E.g. http://127.0.0.1:8080/mcp", color = spoke.textMuted) },
                         colors = mcpFieldColors(),
                     )
                 }
@@ -746,13 +757,13 @@ private fun McpServerEditorDialog(
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = "Allow self-signed HTTPS",
-                                color = Color.White,
+                                color = spoke.textPrimary,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 13.sp,
                             )
                             Text(
                                 text = "For local or LAN servers without a trusted CA cert.",
-                                color = Color.Gray,
+                                color = spoke.textMuted,
                                 fontSize = 11.sp,
                             )
                         }
@@ -773,7 +784,7 @@ private fun McpServerEditorDialog(
                     ) {
                         Text(
                             "Headers (optional)",
-                            color = Color.White,
+                            color = spoke.textPrimary,
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp,
                         )
@@ -782,7 +793,7 @@ private fun McpServerEditorDialog(
                                 TextButton(onClick = { revealValues = !revealValues }) {
                                     Text(
                                         text = if (revealValues) "Hide" else "Show",
-                                        color = Color(0xFFB0BEC5),
+                                        color = spoke.textSecondary,
                                         fontSize = 12.sp,
                                     )
                                 }
@@ -793,22 +804,22 @@ private fun McpServerEditorDialog(
                                     submitError = null
                                 },
                             ) {
-                                Text("+ Add header", color = Color(0xFF64B5F6), fontSize = 12.sp)
+                                Text("+ Add header", color = spoke.accentBlue, fontSize = 12.sp)
                             }
                         }
                     }
                     if (headerRows.isEmpty()) {
                         Text(
                             text = "Add custom HTTP headers for auth (e.g. Authorization, X-API-Key).",
-                            color = Color.Gray,
+                            color = spoke.textMuted,
                             fontSize = 12.sp,
                         )
                     } else {
                         headerRows.forEachIndexed { index, (headerKey, headerValue) ->
                             Surface(
-                                color = Color(0xFF14161A),
+                                color = spoke.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, Color(0xFF2B3038)),
+                                border = BorderStroke(1.dp, spoke.borderSubtle),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
@@ -827,7 +838,7 @@ private fun McpServerEditorDialog(
                                             },
                                             modifier = Modifier.weight(1f),
                                             singleLine = true,
-                                            placeholder = { Text("Header name", color = Color.Gray) },
+                                            placeholder = { Text("Header name", color = spoke.textMuted) },
                                             colors = mcpFieldColors(),
                                         )
                                         IconButton(
@@ -839,7 +850,7 @@ private fun McpServerEditorDialog(
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
                                                 contentDescription = "Remove header",
-                                                tint = Color(0xFFE57373),
+                                                tint = spoke.accentRed,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
@@ -852,7 +863,7 @@ private fun McpServerEditorDialog(
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
-                                        placeholder = { Text("Value", color = Color.Gray) },
+                                        placeholder = { Text("Value", color = spoke.textMuted) },
                                         visualTransformation = if (revealValues) {
                                             VisualTransformation.None
                                         } else {
@@ -868,7 +879,7 @@ private fun McpServerEditorDialog(
                 if (displayedError != null) {
                     Text(
                         text = displayedError,
-                        color = Color(0xFFFFB74D),
+                        color = spoke.accentAmber,
                         fontSize = 12.sp,
                     )
                 }
@@ -909,12 +920,12 @@ private fun McpServerEditorDialog(
                         .onFailure { err -> submitError = err.message ?: "Could not save MCP server." }
                 },
             ) {
-                Text("Save", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
+                Text("Save", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFF9E9E9E))
+                Text("Cancel", color = spoke.textMuted)
             }
         },
     )
@@ -922,9 +933,9 @@ private fun McpServerEditorDialog(
 
 @Composable
 private fun mcpFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
-    focusedBorderColor = Color(0xFF64B5F6),
-    unfocusedBorderColor = Color(0xFF444444),
-    cursorColor = Color.White,
+    focusedTextColor = LocalSpokeColors.current.textPrimary,
+    unfocusedTextColor = LocalSpokeColors.current.textPrimary,
+    focusedBorderColor = LocalSpokeColors.current.accentBlue,
+    unfocusedBorderColor = LocalSpokeColors.current.borderStrong,
+    cursorColor = LocalSpokeColors.current.textPrimary,
 )
