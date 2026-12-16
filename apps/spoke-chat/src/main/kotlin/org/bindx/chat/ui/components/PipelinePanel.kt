@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -416,7 +417,7 @@ private fun SlotCard(
         {
             Text(
                 text = "Use multimodal link?",
-                color = Color(0xFFFFB74D),
+                color = LocalSpokeColors.current.accentAmber,
                 fontSize = 11.sp,
                 fontStyle = FontStyle.Italic,
                 fontWeight = FontWeight.Medium,
@@ -476,13 +477,29 @@ private fun SlotCard(
     )
 }
 
+private fun adaptSlotTintForLight(tint: Color, isDark: Boolean): Color {
+    if (isDark) return tint
+    return when (tint) {
+        Color(0xFFFFB74D) -> Color(0xFFD97706)
+        Color(0xFFB39DDB) -> Color(0xFF7C3AED)
+        Color(0xFF64B5F6) -> Color(0xFF2563EB)
+        Color(0xFF4DD0A7) -> Color(0xFF059669)
+        Color(0xFFF06292) -> Color(0xFFDB2777)
+        else -> {
+            val lum = tint.luminance()
+            if (lum > 0.45f) Color(tint.red * 0.65f, tint.green * 0.65f, tint.blue * 0.65f, 1f) else tint
+        }
+    }
+}
+
 @Composable
 private fun PipelineOptionsChip(tint: Color, onClick: () -> Unit) {
     val spoke = LocalSpokeColors.current
+    val resolvedTint = adaptSlotTintForLight(tint, spoke.isDark)
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = spoke.surfaceChip,
-        border = BorderStroke(1.dp, tint),
+        color = if (spoke.isDark) spoke.surfaceChip else Color(0xFFE8EEF5),
+        border = BorderStroke(1.dp, resolvedTint),
         modifier = Modifier
             .size(30.dp)
             .clickable { onClick() },
@@ -494,7 +511,7 @@ private fun PipelineOptionsChip(tint: Color, onClick: () -> Unit) {
             Icon(
                 Icons.Default.Tune,
                 contentDescription = "Options",
-                tint = tint,
+                tint = resolvedTint,
                 modifier = Modifier.size(15.dp),
             )
         }
@@ -508,6 +525,8 @@ private fun IntegratedRow(
     onOptions: (() -> Unit)? = null,
     onDecouple: () -> Unit,
 ) {
+    val spoke = LocalSpokeColors.current
+    val iconTint = adaptSlotTintForLight(modality.tint, spoke.isDark)
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -515,20 +534,19 @@ private fun IntegratedRow(
         Icon(
             painter = painterResource(modality.iconRes),
             contentDescription = null,
-            tint = modality.tint,
+            tint = iconTint,
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(8.dp))
-        val spoke = LocalSpokeColors.current
         Text(text = label, color = spoke.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
         if (onOptions != null) {
-            PipelineOptionsChip(spoke.accentGreen, onOptions)
+            PipelineOptionsChip(if (spoke.isDark) spoke.accentGreen else Color(0xFF4DD0A7), onOptions)
             Spacer(Modifier.width(8.dp))
         }
         Surface(
             shape = RoundedCornerShape(6.dp),
-            color = spoke.surfaceChip,
-            border = BorderStroke(1.dp, modality.tint),
+            color = if (spoke.isDark) spoke.surfaceChip else Color(0xFFE8EEF5),
+            border = BorderStroke(1.dp, iconTint),
             modifier = Modifier
                 .height(30.dp)
                 .clickable { onDecouple() },
@@ -539,7 +557,7 @@ private fun IntegratedRow(
             ) {
                 Text(
                     text = "Decouple",
-                    color = modality.tint,
+                    color = iconTint,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )

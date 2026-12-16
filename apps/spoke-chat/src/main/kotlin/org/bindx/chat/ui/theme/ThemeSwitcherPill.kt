@@ -8,24 +8,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -123,7 +121,7 @@ fun ThemeSwitcherPill(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             containerColor = spoke.surfaceOverlay,
-            modifier = Modifier.widthIn(min = 210.dp),
+            modifier = Modifier.width(276.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -165,44 +163,36 @@ fun ThemeSwitcherPill(
                 }
             }
             HorizontalDivider(color = spoke.borderSubtle, modifier = Modifier.padding(bottom = 2.dp))
-            for (theme in ChatThemes.all) {
-                val isSelected = theme.id == activeTheme.id
-                DropdownMenuItem(
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            ThemeSwatchCircle(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (rowThemes in ChatThemes.all.chunked(3)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        for (theme in rowThemes) {
+                            ThemeGridTile(
                                 theme = theme,
-                                size = 20.dp,
-                                selected = isSelected,
-                            )
-                            Text(
-                                text = theme.name,
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) spoke.accentBlue else spoke.textPrimary,
+                                selected = theme.id == activeTheme.id,
+                                swatchSize = 38.dp,
+                                onClick = {
+                                    onSelectTheme(theme)
+                                    expanded = false
+                                },
                                 modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "Selected",
-                                    tint = spoke.accentBlue,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
                         }
-                    },
-                    onClick = {
-                        onSelectTheme(theme)
-                        expanded = false
-                    },
-                )
+                        repeat(3 - rowThemes.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
             }
         }
     }
@@ -266,37 +256,88 @@ fun ThemePickerSettingsSection(
                 }
             }
         }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 2.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(ChatThemes.all, key = { it.id }) { theme ->
-                val isSelected = theme.id == activeTheme.id
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (isSelected) spoke.accentBlueContainer.copy(alpha = 0.65f) else Color.Transparent,
-                        )
-                        .clickable { onSelectTheme(theme) }
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+            for (rowThemes in ChatThemes.all.chunked(4)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    ThemeSwatchCircle(
-                        theme = theme,
-                        size = 28.dp,
-                        selected = isSelected,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = theme.name,
-                        fontSize = 10.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) spoke.accentBlue else spoke.textSecondary,
-                        maxLines = 1,
+                    for (theme in rowThemes) {
+                        ThemeGridTile(
+                            theme = theme,
+                            selected = theme.id == activeTheme.id,
+                            swatchSize = 42.dp,
+                            onClick = { onSelectTheme(theme) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(4 - rowThemes.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeGridTile(
+    theme: ChatTheme,
+    selected: Boolean,
+    swatchSize: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spoke = LocalSpokeColors.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) spoke.accentBlueContainer.copy(alpha = 0.65f) else Color.Transparent)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, spoke.accentBlue.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+    ) {
+        Box(contentAlignment = Alignment.BottomEnd) {
+            ThemeSwatchCircle(
+                theme = theme,
+                size = swatchSize,
+                selected = selected,
+            )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(spoke.accentBlue),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = spoke.textOnAccent,
+                        modifier = Modifier.size(11.dp),
                     )
                 }
             }
         }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = theme.name,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) spoke.accentBlue else spoke.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

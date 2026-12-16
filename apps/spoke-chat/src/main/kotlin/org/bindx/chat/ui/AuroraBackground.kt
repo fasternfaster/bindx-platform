@@ -110,8 +110,9 @@ private val MahoganyGold = Color(0xFFFFD54F)
 private val MahoganyRose = Color(0xFFE57373)
 
 internal fun auroraPaletteFor(theme: ChatTheme): List<Color> = when (theme.id) {
-    "mahogany" -> listOf(MahoganyCoral, MahoganyGold, MahoganyRose)
-    "obsidian", "abyss" -> listOf(AuroraCyan, AuroraGreen, AuroraCyan)
+    "mahogany", "ember", "solstice", "twilight" -> listOf(MahoganyCoral, MahoganyGold, MahoganyRose)
+    "nebula", "plum" -> listOf(Color(0xFF8B5CF6), Color(0xFFC084FC), Color(0xFF6366F1))
+    "obsidian", "abyss", "pine", "trench", "borealis" -> listOf(AuroraCyan, AuroraGreen, AuroraCyan)
     else -> if (theme.isDark) {
         listOf(AuroraCyan, AuroraGreen, AuroraCyan)
     } else {

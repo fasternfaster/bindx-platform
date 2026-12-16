@@ -130,18 +130,196 @@ object ChatThemes {
         glowColor = Color(0xFF2A3344),
     )
 
+    val Linen = ChatTheme(
+        id = "linen",
+        name = "Linen",
+        isDark = false,
+        topColor = Color(0xFFE8DFCE),
+        midColor = null,
+        bottomColor = Color(0xFFF6F2EA),
+        glowColor = Color(0xFFFDF5E6),
+    )
+
+    val Seafoam = ChatTheme(
+        id = "seafoam",
+        name = "Seafoam",
+        isDark = false,
+        topColor = Color(0xFFC4DFDC),
+        midColor = null,
+        bottomColor = Color(0xFFEBF2F1),
+        glowColor = Color(0xFFE3F5EE),
+    )
+
+    val Rosewater = ChatTheme(
+        id = "rosewater",
+        name = "Rosewater",
+        isDark = false,
+        topColor = Color(0xFFEAD4DA),
+        midColor = null,
+        bottomColor = Color(0xFFF4EEF0),
+        glowColor = Color(0xFFFCE8E2),
+    )
+
+    val Terracotta = ChatTheme(
+        id = "terracotta",
+        name = "Terracotta",
+        isDark = false,
+        topColor = Color(0xFFE3B8A2),
+        midColor = Color(0xFFF0DFD3),
+        bottomColor = Color(0xFFF4EDE6),
+        glowColor = Color(0xFFFBDAC5),
+    )
+
+    val Glacier = ChatTheme(
+        id = "glacier",
+        name = "Glacier",
+        isDark = false,
+        topColor = Color(0xFFBCD5EA),
+        midColor = null,
+        bottomColor = Color(0xFFF0F5FA),
+        glowColor = Color(0xFFE8F4FF),
+    )
+
+    val Pine = ChatTheme(
+        id = "pine",
+        name = "Pine",
+        isDark = true,
+        topColor = Color(0xFF0E1713),
+        midColor = null,
+        bottomColor = Color(0xFF334A3E),
+        glowColor = Color(0xFF244336),
+    )
+
+    val Nebula = ChatTheme(
+        id = "nebula",
+        name = "Nebula",
+        isDark = true,
+        topColor = Color(0xFF0B0F1E),
+        midColor = Color(0xFF1A1B38),
+        bottomColor = Color(0xFF3D3560),
+        glowColor = Color(0xFF42306B),
+    )
+
+    val Ember = ChatTheme(
+        id = "ember",
+        name = "Ember",
+        isDark = true,
+        topColor = Color(0xFF141210),
+        midColor = null,
+        bottomColor = Color(0xFF4F3E30),
+        glowColor = Color(0xFF5C3A21),
+    )
+
+    val Trench = ChatTheme(
+        id = "trench",
+        name = "Trench",
+        isDark = true,
+        topColor = Color(0xFF091524),
+        midColor = null,
+        bottomColor = Color(0xFF23455C),
+        glowColor = Color(0xFF1B4D63),
+    )
+
+    val Plum = ChatTheme(
+        id = "plum",
+        name = "Plum",
+        isDark = true,
+        topColor = Color(0xFF18101E),
+        midColor = null,
+        bottomColor = Color(0xFF4B3854),
+        glowColor = Color(0xFF532B59),
+    )
+
+    val Solstice = ChatTheme(
+        id = "solstice",
+        name = "Solstice",
+        isDark = true,
+        topColor = Color(0xFF151830),
+        midColor = Color(0xFF392B47),
+        bottomColor = Color(0xFF694435),
+        glowColor = Color(0xFF8C5638),
+    )
+
+    val Borealis = ChatTheme(
+        id = "borealis",
+        name = "Borealis",
+        isDark = true,
+        topColor = Color(0xFF18112B),
+        midColor = Color(0xFF1A2844),
+        bottomColor = Color(0xFF1E5758),
+        glowColor = Color(0xFF287570),
+    )
+
+    val Twilight = ChatTheme(
+        id = "twilight",
+        name = "Twilight",
+        isDark = true,
+        topColor = Color(0xFF1C1024),
+        midColor = Color(0xFF47253B),
+        bottomColor = Color(0xFF6B4736),
+        glowColor = Color(0xFF7D3C54),
+    )
+
+    val Horizon = ChatTheme(
+        id = "horizon",
+        name = "Horizon",
+        isDark = false,
+        topColor = Color(0xFFB3C7E6),
+        midColor = Color(0xFFE4DCEB),
+        bottomColor = Color(0xFFF5D5BE),
+        glowColor = Color(0xFFFDE6D2),
+    )
+
+    val Meadow = ChatTheme(
+        id = "meadow",
+        name = "Meadow",
+        isDark = false,
+        topColor = Color(0xFFC2DDD1),
+        midColor = Color(0xFFF1EFE7),
+        bottomColor = Color(0xFFEBCCD4),
+        glowColor = Color(0xFFF9E6EC),
+    )
+
+    val Citrine = ChatTheme(
+        id = "citrine",
+        name = "Citrine",
+        isDark = false,
+        topColor = Color(0xFFB6D8D8),
+        midColor = Color(0xFFF2EFE4),
+        bottomColor = Color(0xFFECD59B),
+        glowColor = Color(0xFFFBF0CC),
+    )
+
     val all: List<ChatTheme> = listOf(
+        // Dark themes (darkest to warmest/lightest)
+        Abyss,
+        Obsidian,
+        Trench,
+        Pine,
+        Nebula,
+        Borealis,
+        Plum,
+        Ember,
+        Solstice,
+        Twilight,
+        Mahogany,
+        // Light themes (richest to airiest)
+        Studio,
+        Fjord,
+        Glacier,
+        Horizon,
         Daybreak,
         Overcast,
-        Obsidian,
-        Sandstone,
+        Meadow,
+        Seafoam,
+        Citrine,
         Lichen,
-        Marigold,
-        Fjord,
         Wisteria,
-        Studio,
-        Mahogany,
-        Abyss,
+        Terracotta,
+        Sandstone,
+        Marigold,
+        Rosewater,
+        Linen,
     )
 
     private val byIdMap: Map<String, ChatTheme> = all.associateBy { it.id }

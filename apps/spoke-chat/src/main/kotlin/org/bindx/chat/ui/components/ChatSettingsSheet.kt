@@ -97,7 +97,9 @@ import org.bindx.client.PlatformToolDescriptor
 import org.bindx.chat.viewmodel.coordinators.PersonaPreset
 import org.bindx.chat.viewmodel.coordinators.PersonaPresets
 import org.bindx.runtime.common.ui.BindXAboutCard
+import org.bindx.chat.ui.theme.AtmosphericBackground
 import org.bindx.chat.ui.theme.ChatTheme
+import org.bindx.chat.ui.theme.AtmosphericBackground
 import org.bindx.chat.ui.theme.ChatThemes
 import org.bindx.chat.ui.theme.LocalSpokeColors
 import org.bindx.chat.ui.theme.ThemePickerSettingsSection
@@ -242,10 +244,10 @@ internal fun ChatSettingsSheet(
 
     val spoke = LocalSpokeColors.current
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
+        AtmosphericBackground(
+            theme = activeTheme,
             modifier = Modifier
                 .matchParentSize()
-                .background(spoke.surfaceSheet)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
         )
         Column(
@@ -301,7 +303,7 @@ internal fun ChatSettingsSheet(
             if (!isSearching) {
                 TabRow(
                     selectedTabIndex = tab,
-                    containerColor = spoke.surfaceSheet,
+                    containerColor = Color.Transparent,
                     contentColor = spoke.textPrimary,
                     indicator = { positions ->
                         if (tab < positions.size) {

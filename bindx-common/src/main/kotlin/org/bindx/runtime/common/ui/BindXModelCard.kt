@@ -62,6 +62,28 @@ fun modalityOutlineColor(primary: String, modalitiesCsv: String = ""): Color {
     }
 }
 
+private fun adaptOutlineColorForLight(color: Color, isLight: Boolean): Color {
+    if (!isLight) return color
+    return when (color) {
+        MultimodalWhite -> Color(0xFF1E293B)
+        Color(0xFFFFB74D) -> Color(0xFFD97706)
+        Color(0xFFB39DDB) -> Color(0xFF7C3AED)
+        Color(0xFF64B5F6) -> Color(0xFF2563EB)
+        Color(0xFF4DD0A7) -> Color(0xFF059669)
+        Color(0xFFF06292) -> Color(0xFFDB2777)
+        Color(0xFFFF8A65) -> Color(0xFFEA580C)
+        Color(0xFFFF5252) -> Color(0xFFDC2626)
+        else -> {
+            val lum = color.luminance()
+            when {
+                lum > 0.75f -> Color(0xFF1E293B)
+                lum > 0.45f -> Color(color.red * 0.65f, color.green * 0.65f, color.blue * 0.65f, 1f)
+                else -> color
+            }
+        }
+    }
+}
+
 /**
  * One model row for Spoke Chat and BindX Service.
  * Fill stays [ModelCardFill] unless the caller passes a state fill (disabled, needs setup).
@@ -97,21 +119,27 @@ fun BindXModelCard(
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val resolvedContainerColor = if (containerColor == ModelCardFill && isLight) Color(0xFFFFFFFF) else containerColor
     val resolvedNameColor = if (nameColor == Color.White && isLight) Color(0xFF141820) else nameColor
-    val resolvedDetailColor = if (detailColor == Color(0xFFAAAAAA) && isLight) Color(0xFF424E5C) else detailColor
-    val idleStroke = if (isLight) Color(0xFFD0D7DE) else ModelCardIdleStroke
-    val chipBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF2C323D)
-    val chipBorder = if (isLight) Color(0xFFCBD2DA) else Color(0xFF3F4756)
-    val chipText = if (isLight) Color(0xFF424E5C) else Color(0xFFB0BEC5)
-    val tierBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF252A34)
-    val tierBorder = if (isLight) Color(0xFFCBD2DA) else Color(0xFF3D4452)
-    val tierText = if (isLight) Color(0xFF5A6675) else Color(0xFF90A4AE)
-    val stroke = strokeColor ?: if (selected) outlineColor else idleStroke
+    val resolvedOutline = adaptOutlineColorForLight(outlineColor, isLight)
+    val resolvedDetailColor = when {
+        detailColor == Color(0xFFAAAAAA) && isLight -> Color(0xFF424E5C)
+        detailColor == outlineColor && isLight -> resolvedOutline
+        else -> detailColor
+    }
+    val idleStroke = if (isLight) Color(0xFFCBD5E1) else ModelCardIdleStroke
+    val chipBg = if (isLight) Color(0xFFE8EEF5) else Color(0xFF2C323D)
+    val chipBorder = if (isLight) Color(0xFF94A3B8) else Color(0xFF3F4756)
+    val chipText = if (isLight) Color(0xFF1E293B) else Color(0xFFB0BEC5)
+    val tierBg = if (isLight) Color(0xFFE8EEF5) else Color(0xFF252A34)
+    val tierBorder = if (isLight) Color(0xFF94A3B8) else Color(0xFF3D4452)
+    val tierText = if (isLight) Color(0xFF1E293B) else Color(0xFF90A4AE)
+    val stroke = strokeColor ?: if (selected) resolvedOutline else idleStroke
+    val effectiveStrokeWidth = if (isLight && selected && strokeWidth == 1.dp) 1.5.dp else strokeWidth
     var showFormatInfo by remember { mutableStateOf(false) }
     var showTierInfo by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = resolvedContainerColor),
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(strokeWidth, stroke),
+        border = BorderStroke(effectiveStrokeWidth, stroke),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
@@ -304,6 +332,9 @@ fun ModelTierBars(
     activeColor: Color = Color.White,
     inactiveColor: Color = Color(0xFF546E7A),
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val resolvedActive = if (isLight && activeColor == Color.White) Color(0xFF1E293B) else activeColor
+    val resolvedInactive = if (isLight && inactiveColor == Color(0xFF546E7A)) Color(0xFF94A3B8) else inactiveColor
     val level = modelTierLevel(tier)
     Canvas(modifier = modifier.size(width = 8.dp, height = 9.dp)) {
         val barCount = 4
@@ -317,7 +348,7 @@ fun ModelTierBars(
             val filled = barIndexFromBottom < level
             val y = startY + i * (barHeight + spacing)
             drawRoundRect(
-                color = if (filled) activeColor else inactiveColor,
+                color = if (filled) resolvedActive else resolvedInactive,
                 topLeft = Offset(0f, y),
                 size = Size(size.width, barHeight),
                 cornerRadius = cornerRadius,

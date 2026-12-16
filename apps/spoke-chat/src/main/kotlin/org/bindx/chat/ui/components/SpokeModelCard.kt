@@ -102,7 +102,7 @@ fun SpokeModelCard(
                         Icon(
                             Icons.Default.Info,
                             contentDescription = "Platform privacy info",
-                            tint = Color(0xFFFFB74D),
+                            tint = LocalSpokeColors.current.accentAmber,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -140,19 +140,30 @@ fun SpokeModelCard(
 
     val cloudBadgeContent: (@Composable () -> Unit)? = if (model.isCloud) {
         {
-            val (text, color) = resolveSpokeCloudBadge(model)
+            val spoke = LocalSpokeColors.current
+            val (text, darkColor) = resolveSpokeCloudBadge(model)
             val isConnected = model.isAvailable && model.classificationError == null
+            val (badgeBg, badgeBorder, badgeInk) = if (spoke.isDark) {
+                Triple(
+                    if (isConnected) spoke.accentBlueContainer else darkColor.copy(alpha = 0.15f),
+                    darkColor.copy(alpha = 0.5f),
+                    darkColor,
+                )
+            } else {
+                val style = lightTintedBadgeStyle(darkColor)
+                Triple(style.bg, style.border, style.ink)
+            }
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = if (isConnected) LocalSpokeColors.current.accentBlueContainer else color.copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
+                color = badgeBg,
+                border = BorderStroke(1.dp, badgeBorder),
                 modifier = Modifier.clickable { showCloudErrorTooltip = true },
             ) {
                 Text(
                     text = text,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = color,
+                    color = badgeInk,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                 )
             }
@@ -306,6 +317,30 @@ private fun contextSuffix(model: ModelOption): String {
     return " • $formatted ctx"
 }
 
+private data class LightBadgeStyle(val bg: Color, val border: Color, val ink: Color)
+
+private fun lightTintedBadgeStyle(color: Color): LightBadgeStyle = when (color) {
+    Color(0xFFF59E0B), Color(0xFFFFB74D) -> LightBadgeStyle(Color(0xFFFEF3C7), Color(0xFFF59E0B), Color(0xFF92400E))
+    Color(0xFF8B5CF6), Color(0xFFB39DDB) -> LightBadgeStyle(Color(0xFFEDE9FE), Color(0xFFA78BFA), Color(0xFF5B21B6))
+    Color(0xFF3B82F6), Color(0xFF64B5F6) -> LightBadgeStyle(Color(0xFFDBEAFE), Color(0xFF60A5FA), Color(0xFF1E40AF))
+    Color(0xFF10B981), Color(0xFF4DD0A7) -> LightBadgeStyle(Color(0xFFD1FAE5), Color(0xFF34D399), Color(0xFF065F46))
+    Color(0xFFEC4899), Color(0xFFF06292) -> LightBadgeStyle(Color(0xFFFCE7F3), Color(0xFFF472B6), Color(0xFF9D174D))
+    Color(0xFFF97316), Color(0xFFFF8A65) -> LightBadgeStyle(Color(0xFFFFEDD5), Color(0xFFFB923C), Color(0xFF9A3412))
+    Color(0xFF80D8FF), Color(0xFF38BDF8) -> LightBadgeStyle(Color(0xFFE0F2FE), Color(0xFF38BDF8), Color(0xFF075985))
+    Color(0xFFFF5252) -> LightBadgeStyle(Color(0xFFFEE2E2), Color(0xFFF87171), Color(0xFF991B1B))
+    else -> LightBadgeStyle(Color(0xFFE8EEF5), Color(0xFF94A3B8), Color(0xFF1E293B))
+}
+
+private fun vividLightSpokeJewel(color: Color): Color = when (color) {
+    Color(0xFFF59E0B) -> Color(0xFFD97706)
+    Color(0xFF8B5CF6) -> Color(0xFF7C3AED)
+    Color(0xFFEC4899) -> Color(0xFFDB2777)
+    Color(0xFF10B981) -> Color(0xFF059669)
+    Color(0xFF3B82F6) -> Color(0xFF2563EB)
+    Color(0xFFF97316) -> Color(0xFFEA580C)
+    else -> Color(0xFF475569)
+}
+
 @Composable
 private fun SpokeModalityBadge(
     title: String,
@@ -315,12 +350,29 @@ private fun SpokeModalityBadge(
     activeModalities: Set<org.bindx.chat.ui.statuschrome.ParkingModality>? = null,
     callsTools: Boolean = false,
 ) {
+    val spoke = LocalSpokeColors.current
     val multimodal = tags.size > 1
     var showModalityInfo by remember { mutableStateOf(false) }
+    val lightStyle = if (!spoke.isDark && !multimodal) lightTintedBadgeStyle(color) else null
+    val pillBg = when {
+        spoke.isDark -> color.copy(alpha = 0.18f)
+        multimodal -> Color(0xFFE8EEF5)
+        else -> lightStyle!!.bg
+    }
+    val pillBorder = when {
+        spoke.isDark -> BorderStroke(1.dp, color.copy(alpha = 0.45f))
+        multimodal -> BorderStroke(1.dp, Color(0xFF64748B))
+        else -> BorderStroke(1.dp, lightStyle!!.border)
+    }
+    val labelColor = when {
+        spoke.isDark -> color
+        multimodal -> Color(0xFF0F172A)
+        else -> lightStyle!!.ink
+    }
     Surface(
         shape = RoundedCornerShape(4.dp),
-        color = color.copy(alpha = 0.18f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+        color = pillBg,
+        border = pillBorder,
         modifier = Modifier.clickable { showModalityInfo = true },
     ) {
         Row(
@@ -331,7 +383,7 @@ private fun SpokeModalityBadge(
                 Icon(
                     painter = painterResource(id = resolveSpokeModalityIcon(title)),
                     contentDescription = null,
-                    tint = color,
+                    tint = labelColor,
                     modifier = Modifier.size(11.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -340,14 +392,15 @@ private fun SpokeModalityBadge(
                 text = title,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = color,
+                color = labelColor,
             )
             if (multimodal) {
                 // One icon per modality. When activeModality is routed, inactive icons are greyed out.
                 Spacer(modifier = Modifier.width(3.dp))
                 tags.forEach { tag ->
                     val (t, c) = spokeSingleBadge(tag)
-                    val iconColor = resolveSpokeTagIconColor(tag, c, activeModality, activeModalities)
+                    val naturalTint = if (spoke.isDark) c else vividLightSpokeJewel(c)
+                    val iconColor = resolveSpokeTagIconColor(tag, naturalTint, activeModality, activeModalities)
                     Icon(
                         painter = painterResource(id = resolveSpokeModalityIcon(t)),
                         contentDescription = t,
@@ -358,7 +411,7 @@ private fun SpokeModalityBadge(
             }
             if (callsTools) {
                 Spacer(modifier = Modifier.width(3.dp))
-                ToolCapabilityGlyph()
+                ToolCapabilityGlyph(tint = if (!spoke.isDark && !multimodal) labelColor else null)
             }
         }
     }

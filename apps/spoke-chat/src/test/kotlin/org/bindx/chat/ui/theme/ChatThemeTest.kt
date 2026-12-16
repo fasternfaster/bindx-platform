@@ -25,10 +25,10 @@ class ChatThemeTest {
 
     @Test
     fun allElevenPresetsAreDefinedWithExactIdsAndColors() {
-        assertEquals(11, ChatThemes.all.size)
-        assertEquals(11, ChatThemes.all.map { it.id }.distinct().size)
-        assertEquals(3, ChatThemes.all.count { it.isDark })
-        assertEquals(8, ChatThemes.all.count { !it.isDark })
+        assertEquals(27, ChatThemes.all.size)
+        assertEquals(27, ChatThemes.all.map { it.id }.distinct().size)
+        assertEquals(11, ChatThemes.all.count { it.isDark })
+        assertEquals(16, ChatThemes.all.count { !it.isDark })
 
         assertEquals(Color(0xFFC5D8EC), ChatThemes.Daybreak.topColor)
         assertEquals(Color(0xFFECEEF1), ChatThemes.Daybreak.bottomColor)
@@ -42,12 +42,26 @@ class ChatThemeTest {
         assertEquals(Color(0xFFF7F2E6), ChatThemes.Studio.glowColor)
         assertFalse(ChatThemes.Studio.isDark)
 
-        assertEquals(1, ChatThemes.all.count { it.midColor != null })
+        assertEquals(9, ChatThemes.all.count { it.midColor != null })
 
         assertEquals(Color(0xFF0E1118), ChatThemes.Abyss.topColor)
         assertEquals(Color(0xFF525866), ChatThemes.Abyss.bottomColor)
         assertEquals(Color(0xFF2A3344), ChatThemes.Abyss.glowColor)
         assertTrue(ChatThemes.Abyss.isDark)
+
+        val addedIds = listOf(
+            "linen", "seafoam", "rosewater", "terracotta", "glacier",
+            "pine", "nebula", "ember", "trench", "plum",
+            "solstice", "borealis", "twilight", "horizon", "meadow", "citrine",
+        )
+        for (id in addedIds) {
+            assertNotNull("Expected theme $id to be registered", ChatThemes.byId(id))
+        }
+
+        val firstLightIndex = ChatThemes.all.indexOfFirst { !it.isDark }
+        assertTrue(firstLightIndex > 0)
+        assertTrue(ChatThemes.all.subList(0, firstLightIndex).all { it.isDark })
+        assertTrue(ChatThemes.all.subList(firstLightIndex, ChatThemes.all.size).none { it.isDark })
     }
 
     @Test

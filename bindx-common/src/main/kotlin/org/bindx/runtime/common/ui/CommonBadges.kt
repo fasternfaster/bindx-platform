@@ -87,13 +87,45 @@ fun gatedModelExplainer(hasToken: Boolean): Pair<String, String> = if (hasToken)
     "Gated Model (Access Token Required)" to "This model is gated by its authors on Hugging Face. You must accept the model's agreement on Hugging Face and provide an access token to download it."
 }
 
+private data class CommonLightBadgeStyle(val bg: Color, val border: Color, val ink: Color)
+
+private fun commonLightTintedStyle(color: Color): CommonLightBadgeStyle = when (color) {
+    Color(0xFFF59E0B), Color(0xFFFFB74D) -> CommonLightBadgeStyle(Color(0xFFFEF3C7), Color(0xFFF59E0B), Color(0xFF92400E))
+    Color(0xFF8B5CF6), Color(0xFFB39DDB) -> CommonLightBadgeStyle(Color(0xFFEDE9FE), Color(0xFFA78BFA), Color(0xFF5B21B6))
+    Color(0xFF3B82F6), Color(0xFF64B5F6) -> CommonLightBadgeStyle(Color(0xFFDBEAFE), Color(0xFF60A5FA), Color(0xFF1E40AF))
+    Color(0xFF10B981), Color(0xFF4DD0A7) -> CommonLightBadgeStyle(Color(0xFFD1FAE5), Color(0xFF34D399), Color(0xFF065F46))
+    Color(0xFFEC4899), Color(0xFFF06292) -> CommonLightBadgeStyle(Color(0xFFFCE7F3), Color(0xFFF472B6), Color(0xFF9D174D))
+    Color(0xFFF97316), Color(0xFFFF8A65) -> CommonLightBadgeStyle(Color(0xFFFFEDD5), Color(0xFFFB923C), Color(0xFF9A3412))
+    Color(0xFF80D8FF), Color(0xFF38BDF8) -> CommonLightBadgeStyle(Color(0xFFE0F2FE), Color(0xFF38BDF8), Color(0xFF075985))
+    Color(0xFFFF5252) -> CommonLightBadgeStyle(Color(0xFFFEE2E2), Color(0xFFF87171), Color(0xFF991B1B))
+    else -> CommonLightBadgeStyle(Color(0xFFE8EEF5), Color(0xFF94A3B8), Color(0xFF1E293B))
+}
+
+private fun vividLightJewel(color: Color): Color = when (color) {
+    Color(0xFFF59E0B), Color(0xFFFFB74D) -> Color(0xFFD97706)
+    Color(0xFF8B5CF6), Color(0xFFB39DDB) -> Color(0xFF7C3AED)
+    Color(0xFF3B82F6), Color(0xFF64B5F6) -> Color(0xFF2563EB)
+    Color(0xFF10B981), Color(0xFF4DD0A7) -> Color(0xFF059669)
+    Color(0xFFEC4899), Color(0xFFF06292) -> Color(0xFFDB2777)
+    Color(0xFFF97316), Color(0xFFFF8A65) -> Color(0xFFEA580C)
+    Color(0xFF80D8FF), Color(0xFF38BDF8) -> Color(0xFF0284C7)
+    Color(0xFFFF5252) -> Color(0xFFDC2626)
+    else -> if (color.luminance() > 0.45f) {
+        Color(color.red * 0.58f, color.green * 0.58f, color.blue * 0.58f, 1f)
+    } else {
+        color
+    }
+}
+
 /** The tools glyph. Not a modality the pipeline can load. */
 @Composable
-fun ToolCapabilityGlyph(modifier: Modifier = Modifier, size: Dp = 11.dp) {
+fun ToolCapabilityGlyph(modifier: Modifier = Modifier, size: Dp = 11.dp, tint: Color? = null) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val resolvedTint = tint ?: if (isLight) Color(0xFF0284C7) else Color(0xFF80D8FF)
     Icon(
         painter = painterResource(id = R.drawable.ic_task_tools),
         contentDescription = "Tools",
-        tint = Color(0xFF80D8FF),
+        tint = resolvedTint,
         modifier = modifier.size(size),
     )
 }
@@ -115,6 +147,7 @@ fun CommonModalityBadge(
     callsTools: Boolean = false,
     compact: Boolean = false,
 ) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val tags = ModalityTags.of(modalityCode, modalitiesCsv)
     val isMulti = tags.size > 1
     var showDialog by remember { mutableStateOf(false) }
@@ -133,8 +166,8 @@ fun CommonModalityBadge(
     if (isMulti) {
         Surface(
             shape = badgeShape,
-            color = MultimodalWhite.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, MultimodalWhite.copy(alpha = 0.85f)),
+            color = if (isLight) Color(0xFFE8EEF5) else MultimodalWhite.copy(alpha = 0.10f),
+            border = BorderStroke(1.dp, if (isLight) Color(0xFF64748B) else MultimodalWhite.copy(alpha = 0.85f)),
             modifier = modifier
                 .height(badgeHeight)
                 .clickable {
@@ -148,7 +181,7 @@ fun CommonModalityBadge(
                 if (!compact) {
                     Text(
                         text = "Multimodal",
-                        color = MultimodalWhite,
+                        color = if (isLight) Color(0xFF0F172A) else MultimodalWhite,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
@@ -160,6 +193,7 @@ fun CommonModalityBadge(
                 val statuses = ModalityTags.statuses(modalityCode, modalitiesCsv)
                 tags.forEach { tag ->
                     val status = statuses[tag] ?: ModalityTags.ModalityStatus.CONFIRMED
+                    val tagColor = commonModalityColor(tag)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 1.dp),
@@ -167,14 +201,14 @@ fun CommonModalityBadge(
                         Icon(
                             painter = painterResource(id = commonModalityIcon(tag)),
                             contentDescription = null,
-                            tint = commonModalityColor(tag),
+                            tint = if (isLight) vividLightJewel(tagColor) else tagColor,
                             modifier = Modifier.size(iconSize),
                         )
                         when (status) {
                             ModalityTags.ModalityStatus.UNCONFIRMED -> {
                                 Text(
                                     text = "?",
-                                    color = Color(0xFFFFD54F),
+                                    color = if (isLight) Color(0xFFD97706) else Color(0xFFFFD54F),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(start = 1.dp),
@@ -184,7 +218,7 @@ fun CommonModalityBadge(
                             ModalityTags.ModalityStatus.FAILED -> {
                                 Text(
                                     text = "✗",
-                                    color = Color(0xFFEF5350),
+                                    color = if (isLight) Color(0xFFDC2626) else Color(0xFFEF5350),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(start = 1.dp),
@@ -203,6 +237,10 @@ fun CommonModalityBadge(
         }
     } else {
         val effectiveColor = if (taskColor != MultimodalWhite) taskColor else commonModalityColor(modalityCode)
+        val lightStyle = if (isLight) commonLightTintedStyle(effectiveColor) else null
+        val pillFill = if (isLight) lightStyle!!.bg else effectiveColor.copy(alpha = 0.18f)
+        val pillBorder = if (isLight) lightStyle!!.border else effectiveColor.copy(alpha = 0.45f)
+        val pillContent = if (isLight) lightStyle!!.ink else effectiveColor
         val statuses = ModalityTags.statuses(modalityCode, modalitiesCsv)
         val singleStatus = statuses[modalityCode] ?: ModalityTags.statusOf(modalityCode)
         val statusSuffix = when (singleStatus) {
@@ -222,8 +260,8 @@ fun CommonModalityBadge(
         }
         Surface(
             shape = badgeShape,
-            color = effectiveColor.copy(alpha = 0.18f),
-            border = BorderStroke(1.dp, effectiveColor.copy(alpha = 0.45f)),
+            color = pillFill,
+            border = BorderStroke(1.dp, pillBorder),
             modifier = modifier
                 .height(badgeHeight)
                 .clickable {
@@ -237,13 +275,13 @@ fun CommonModalityBadge(
                 Icon(
                     painter = painterResource(id = commonModalityIcon(modalityCode)),
                     contentDescription = null,
-                    tint = effectiveColor,
+                    tint = pillContent,
                     modifier = Modifier.size(iconSize),
                 )
                 Spacer(modifier = Modifier.width(if (compact) 2.dp else 3.dp))
                 Text(
                     text = displayLabel + statusSuffix,
-                    color = effectiveColor,
+                    color = pillContent,
                     fontWeight = FontWeight.Bold,
                     fontSize = if (compact) 9.sp else 10.sp,
                     lineHeight = if (compact) 11.sp else 12.sp,
@@ -252,7 +290,7 @@ fun CommonModalityBadge(
                 )
                 if (callsTools) {
                     Spacer(modifier = Modifier.width(3.dp))
-                    ToolCapabilityGlyph()
+                    ToolCapabilityGlyph(tint = if (isLight) pillContent else null)
                 }
             }
         }
@@ -288,9 +326,9 @@ fun CommonFormatBadge(
 ) {
     var showDialog by remember { mutableStateOf(false) }
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val pillBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF2C323D)
-    val pillBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF3F4756)
-    val pillContent = if (isLight) Color(0xFF424E5C) else Color(0xFFB0BEC5)
+    val pillBg = if (isLight) Color(0xFFE8EEF5) else Color(0xFF2C323D)
+    val pillBorder = if (isLight) Color(0xFF94A3B8) else Color(0xFF3F4756)
+    val pillContent = if (isLight) Color(0xFF1E293B) else Color(0xFFB0BEC5)
 
     Surface(
         shape = RoundedCornerShape(4.dp),
@@ -338,9 +376,9 @@ fun CommonTierBadge(
 ) {
     var showDialog by remember { mutableStateOf(false) }
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val pillBg = if (isLight) Color(0xFFEFF2F6) else Color(0xFF252A34)
-    val pillBorder = if (isLight) Color(0xFFD0D7DE) else Color(0xFF3D4452)
-    val pillContent = if (isLight) Color(0xFF424E5C) else Color(0xFF90A4AE)
+    val pillBg = if (isLight) Color(0xFFE8EEF5) else Color(0xFF252A34)
+    val pillBorder = if (isLight) Color(0xFF94A3B8) else Color(0xFF3D4452)
+    val pillContent = if (isLight) Color(0xFF1E293B) else Color(0xFF90A4AE)
 
     Surface(
         shape = RoundedCornerShape(6.dp),
