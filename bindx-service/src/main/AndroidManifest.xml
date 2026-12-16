@@ -94,6 +94,12 @@
             android:exported="true"
             android:permission="org.bindx.permission.READ_MODEL_FOLDER" />
 
+        <provider
+            android:name=".service.LocalApiClientsProvider"
+            android:authorities="org.bindx.runtime.localapiclients"
+            android:exported="true"
+            android:permission="org.bindx.manager.permission.BIND_CLOUD" />
+
         <!-- System Consent Dialog invoked when unapproved app binds -->
         <activity
             android:name=".ui.ConsentActivity"

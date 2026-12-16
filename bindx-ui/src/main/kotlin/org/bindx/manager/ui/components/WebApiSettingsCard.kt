@@ -27,6 +27,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.cloud.*
+import org.bindx.manager.server.LocalApiServerPrefs
+import org.bindx.manager.server.LocalApiServerStateHolder
+import org.bindx.manager.server.LoopbackCheckResult
+import org.bindx.manager.server.SelfLoopbackGuard
 import org.bindx.runtime.common.ui.InfoTooltipDialog
 import org.bindx.runtime.common.ui.ModelNameSearchField
 import org.bindx.runtime.common.ui.formatModelListCount
@@ -332,6 +336,26 @@ fun WebApiSettingsCard(
                             successMessage = null
                             isLoading = true
                             scope.launch {
+                                val serverPrefs = LocalApiServerPrefs(app)
+                                val localInstanceId = serverPrefs.getOrCreateServerInstanceId()
+                                val activePort = LocalApiServerStateHolder.status.value.let { st ->
+                                    if (st.running) st.port else serverPrefs.loadConfig().port
+                                }
+                                val loopbackBlock = withContext(Dispatchers.IO) {
+                                    val staticCheck = SelfLoopbackGuard.checkStatic(baseUrl, activePort)
+                                    if (staticCheck is LoopbackCheckResult.Blocked) {
+                                        staticCheck.reason
+                                    } else {
+                                        val activeCheck = SelfLoopbackGuard.probeActiveEndpoint(baseUrl, localInstanceId)
+                                        (activeCheck as? LoopbackCheckResult.Blocked)?.reason
+                                    }
+                                }
+                                if (loopbackBlock != null) {
+                                    isLoading = false
+                                    errorMessage = loopbackBlock
+                                    return@launch
+                                }
+
                                 val res = fetcher.fetchModels(
                                     baseUrl = baseUrl,
                                     modelsPath = modelsPath,

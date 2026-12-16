@@ -297,7 +297,7 @@ BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(
 *   **Loopback & LAN Bind Modes:** Configurable port and bind scope:
     *   **Loopback (`127.0.0.1:<port>`):** Default mode for local on-device processes and apps. Supports both `https://` and plaintext `http://`.
     *   **LAN (`0.0.0.0:<port>` / active LAN IP):** Allows other devices on the local network or Tailnet to reach BindX. Enforces **HTTPS/TLS** by default using a locally generated self-signed X.509 certificate stored in app-private Keystore storage (with SAN entries covering `localhost`, `127.0.0.1`, and active LAN interface IPs, plus certificate fingerprint display and `.crt` export for client trust).
-*   **One-Tap URL Copy:** BindX Manager surfaces the full base URL (`https://<host>:<port>/v1` or `http://127.0.0.1:<port>/v1`) with a prominent one-tap copy button on both the server status card and the client creation sheet.
+*   **One-Tap URL Copy & Endpoint Info:** BindX Manager surfaces the base server origin URL (`https://<host>:<port>` or `http://127.0.0.1:<port>`, without `/v1`, since most OpenAI-compatible apps append `/v1/...` automatically) with a prominent one-tap copy button on both the server status card and the client creation sheet, alongside an info tooltip listing the full URLs for every modality endpoint (`models`, `chat/completions`, `responses`, `audio/transcriptions`, `audio/speech`, `images/generations`, and `health`).
 
 ### SEC-08.2 Named Web Client Provisioning, API Key Management & BindX Consent Handshake
 ###### req-sec-08-2

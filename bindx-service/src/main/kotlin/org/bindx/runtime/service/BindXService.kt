@@ -215,15 +215,7 @@ class BindXService : Service() {
                     all
                 } else {
                     all.filter { m ->
-                        val isTextRequest = target in listOf(Modality.TEXT_LLM, "TEXT")
-                        val hasTextCapability = m.modality.contains("TEXT", ignoreCase = true) ||
-                            m.modalitiesCsv.split(',', ';', '|').any { tag ->
-                                val clean = tag.trim()
-                                clean.equals(Modality.TEXT_LLM, ignoreCase = true) || clean.equals("TEXT", ignoreCase = true)
-                            }
-                        m.modality.equals(modality, ignoreCase = true) ||
-                            (isTextRequest && hasTextCapability) ||
-                            m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
+                        ModelAssignmentResolver.matchesModality(m, target)
                     }
                 }
             }
@@ -1029,7 +1021,24 @@ class BindXService : Service() {
 
         var handed = false
         try {
-            val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = effectiveRequest.modality)
+            val rawSession = effectiveRequest.sessionId
+            val isVirtualWebApi = rawSession?.startsWith(org.bindx.runtime.data.db.WEB_API_CLIENT_PACKAGE_PREFIX) == true
+            val virtualPkg = if (isVirtualWebApi) rawSession!!.substringBefore("|") else null
+            val requestForExecution = if (isVirtualWebApi) {
+                val inner = rawSession!!.substringAfter("|", "")
+                effectiveRequest.copy(sessionId = inner.ifBlank { null })
+            } else {
+                effectiveRequest
+            }
+            val authResult = if (virtualPkg != null) {
+                app.appAuthenticator.authenticateVirtualWebApiClient(
+                    callingUid = callingUid,
+                    virtualPackageName = virtualPkg,
+                    requiredModality = requestForExecution.modality,
+                )
+            } else {
+                app.appAuthenticator.authenticateCaller(callingUid, requiredModality = requestForExecution.modality)
+            }
             when (authResult) {
                 is AppAuthenticator.AuthResult.RequiresConsent -> {
                     // Escalate dynamically for the requested modality; include remembered session modalities
@@ -1106,7 +1115,7 @@ class BindXService : Service() {
                     val canonicalRequest = CanonicalSessionId.apply(
                         callingUid = callingUid,
                         packageName = authResult.app.packageName,
-                        request = effectiveRequest,
+                        request = requestForExecution,
                     )
                     inferencePipeline.executeApprovedInference(
                         appInfo = authResult.app,

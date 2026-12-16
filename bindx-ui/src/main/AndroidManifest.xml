@@ -5,13 +5,17 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="org.bindx.runtime.permission.BIND_AI_SERVICE" />
     <uses-permission android:name="org.bindx.permission.READ_MODEL_FOLDER" />
+    <uses-permission android:name="org.bindx.manager.permission.BIND_CLOUD" />
 
     <queries>
         <package android:name="org.bindx.runtime" />
         <provider android:authorities="org.bindx.runtime.modelfolder" />
+        <provider android:authorities="org.bindx.runtime.localapiclients" />
         <intent>
             <action android:name="org.bindx.runtime.service.BIND" />
         </intent>
@@ -94,6 +98,16 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
+
+        <!-- Local & LAN OpenAI-Compatible API Server FGS (SEC-08.1) -->
+        <service
+            android:name=".server.LocalApiServerService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Hosts a user-started local/LAN OpenAI-compatible HTTP(S) gateway inside BindX Manager so local tools and LAN devices can invoke on-device BindX inference while keeping the inference daemon completely offline." />
+        </service>
 
         <!-- Protected Cloud Bridge AIDL Service (Invoked exclusively by BindX) -->
         <service

@@ -8,6 +8,8 @@ import java.security.MessageDigest
 import org.bindx.core.BindXError
 import org.bindx.runtime.data.db.AppDatabase
 import org.bindx.runtime.data.db.AuthorizedApp
+import org.bindx.runtime.data.db.WEB_API_CLIENT_CERT_HASH
+import org.bindx.runtime.data.db.WEB_API_CLIENT_PACKAGE_PREFIX
 
 class AppAuthenticator(
     private val context: Context,
@@ -15,6 +17,44 @@ class AppAuthenticator(
 ) {
     companion object {
         const val APPROVED_REFERRER_CERT_HASH = "APPROVED_REFERRER"
+        private const val MANAGER_PACKAGE = "org.bindx.manager"
+    }
+
+    /**
+     * Authenticates a virtual named Web API client (SEC-08.2) brokered by signature-verified
+     * BindX Manager (org.bindx.manager). Enforces revocation, expiration, quota, and modality grants.
+     */
+    suspend fun authenticateVirtualWebApiClient(
+        callingUid: Int,
+        virtualPackageName: String,
+        requiredModality: String? = null,
+    ): AuthResult {
+        val pm = context.packageManager
+        val packages = pm.getPackagesForUid(callingUid)
+            ?: return AuthResult.Denied("Unknown caller UID: $callingUid", BindXError.ERROR_UNAUTHORIZED)
+        if (MANAGER_PACKAGE !in packages) {
+            return AuthResult.Denied("Only BindX Manager may broker virtual Web API clients", BindXError.ERROR_FORBIDDEN)
+        }
+        val sigMatch = pm.checkSignatures(context.packageName, MANAGER_PACKAGE) == PackageManager.SIGNATURE_MATCH
+        if (!sigMatch) {
+            return AuthResult.Denied("Signature mismatch for BindX Manager", BindXError.ERROR_FORBIDDEN)
+        }
+        if (!virtualPackageName.startsWith(WEB_API_CLIENT_PACKAGE_PREFIX)) {
+            return AuthResult.Denied("Invalid virtual Web API client id", BindXError.ERROR_FORBIDDEN)
+        }
+
+        val app = db.authorizedAppDao().getApp(virtualPackageName, WEB_API_CLIENT_CERT_HASH)
+            ?: return AuthResult.Denied("Web API client not authorized in BindX", BindXError.ERROR_UNAUTHORIZED)
+
+        return when {
+            app.isBlocked -> AuthResult.Denied("Web API client revoked by user", BindXError.ERROR_FORBIDDEN)
+            app.isExpired() -> AuthResult.Denied("Web API client authorization expired", BindXError.ERROR_UNAUTHORIZED)
+            app.isThrottled() -> AuthResult.Denied("Daily token quota exceeded", BindXError.ERROR_QUOTA_EXCEEDED)
+            requiredModality != null && !app.allowsModality(requiredModality) -> {
+                AuthResult.Denied("Modality $requiredModality not granted for ${app.appName}", BindXError.ERROR_FORBIDDEN)
+            }
+            else -> AuthResult.Approved(app)
+        }
     }
 
     sealed class AuthResult {

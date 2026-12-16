@@ -441,36 +441,46 @@ internal fun formatVoiceTurnDockMetrics(chunks: List<InferenceAuditLog>): String
 internal fun formatTurnDockMetrics(log: InferenceAuditLog): String {
     val isImageTurn = log.modality.trim().equals("IMAGE", ignoreCase = true) ||
         log.modality.trim().equals("IMAGE_GEN", ignoreCase = true)
-    val applied = try {
-        log.appliedParamsJson?.let { org.json.JSONObject(it) }
-    } catch (_: Exception) {
-        null
-    }
-    val loadMs = applied?.optLong("loadDurationMs", 0L) ?: 0L
-    val apiTimings = applied?.optBoolean("apiTimings", false) == true
-    val ttftMs = applied?.optLong("ttftMs", 0L) ?: 0L
-    val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
-        String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
+    val metrics = org.bindx.runtime.engine.ModelPerfLog.parseTurnMetrics(log)
+    val genTps = if (!isImageTurn && metrics.genTokensPerSec > 0f) {
+        String.format(Locale.US, "%.1f t/s", metrics.genTokensPerSec)
     } else {
         null
     }
     return buildString {
-        if (apiTimings && ttftMs > 0L) {
-            val ttftSec = ttftMs / 1000.0
-            val genSec = log.durationMs / 1000.0
-            append(String.format(Locale.US, "TTFT %.1fs · Gen %.1fs", ttftSec, genSec))
-        } else if (loadMs > 0L) {
-            val loadSec = loadMs / 1000.0
-            val genSec = log.durationMs / 1000.0
-            append(String.format(Locale.US, "Load %.1fs · Gen %.1fs", loadSec, genSec))
+        if (isImageTurn) {
+            if (metrics.loadMs > 0L) {
+                append(String.format(Locale.US, "Load %.1fs · ", metrics.loadMs / 1000.0))
+            }
+            append(String.format(Locale.US, "Gen %.1fs · Image", log.durationMs / 1000.0))
         } else {
-            append("Gen ${log.durationMs}ms")
-        }
-        if (tokensPerSec != null) append(" · ⚡$tokensPerSec")
-        if (!isImageTurn) {
+            if (metrics.apiTimings && metrics.ttftMs > 0L) {
+                append(String.format(Locale.US, "TTFT %.1fs · ", metrics.ttftMs / 1000.0))
+            } else if (metrics.loadMs > 0L) {
+                append(String.format(Locale.US, "Load %.1fs · ", metrics.loadMs / 1000.0))
+            }
+            if (metrics.readMs > 0L) {
+                val readTps = if (metrics.readTokensPerSec > 0f) {
+                    String.format(Locale.US, " (%.0f t/s)", metrics.readTokensPerSec)
+                } else {
+                    ""
+                }
+                append(String.format(Locale.US, "Read %.1fs%s · ", metrics.readMs / 1000.0, readTps))
+            }
+            if (metrics.genMs >= 1000L) {
+                append(String.format(Locale.US, "Gen %.1fs", metrics.genMs / 1000.0))
+            } else {
+                append("Gen ${metrics.genMs}ms")
+            }
+            if (genTps != null) append(" · ⚡$genTps")
             append(" · ${log.promptTokens} in / ${log.completionTokens} out")
-        } else {
-            append(" · Image")
+            if (metrics.contextTokens > 0) {
+                if (metrics.contextCapacity > 0) {
+                    append(" · Ctx ${metrics.contextTokens}/${metrics.contextCapacity}")
+                } else {
+                    append(" · Ctx ${metrics.contextTokens}")
+                }
+            }
         }
     }
 }

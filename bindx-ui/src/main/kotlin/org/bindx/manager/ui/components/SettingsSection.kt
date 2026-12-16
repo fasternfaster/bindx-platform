@@ -56,6 +56,9 @@ fun SettingsSection(
     onNavigateToApiTab: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Local & LAN OpenAI-Compatible API Server Card (SEC-08)
+        LocalApiServerCard(app = app)
+
         // Web API Endpoint Configuration Card (AST-05.10.1)
         WebApiSettingsCard(
             app = app,

@@ -631,6 +631,10 @@ internal class TextInferencePath(
                         thoughtBudget = maxThoughtTokens,
                         thoughtAppOverride = isThoughtAppOverride,
                         apiTimings = reported.apiTimings,
+                        prefillMs = reported.prefillMs,
+                        decodeMs = generationMs,
+                        contextTokens = reportedContext,
+                        contextCapacity = nCtx,
                     )
                     val auditLog = InferenceAuditLog(
                         requestId = request.requestId,
@@ -1686,6 +1690,12 @@ internal class TextInferencePath(
                             prefillMs = prefillMs,
                         ),
                     )
+                    val decodeMs = when {
+                        prefillMs > 0L && outcome.durationMs > prefillMs -> outcome.durationMs - prefillMs
+                        ttftMs > 0L && outcome.durationMs > ttftMs -> outcome.durationMs - ttftMs
+                        else -> outcome.durationMs
+                    }
+                    val peakRssMb = audit?.optLong("peakRssMb") ?: 0L
                     writeAudit(
                         request = request,
                         appInfo = appInfo,
@@ -1706,6 +1716,19 @@ internal class TextInferencePath(
                             thoughtTier = appliedThoughtTier,
                             thoughtBudget = maxThoughtTokens,
                             thoughtAppOverride = isThoughtAppOverride,
+                            prefillMs = prefillMs,
+                            decodeMs = decodeMs,
+                            contextTokens = contextTokens,
+                            contextCapacity = nCtx,
+                            imageCount = imageCount,
+                            imageTokens = imageTokens,
+                            imagePreprocessMs = imagePreprocessMs,
+                            imageEncodeMs = imageEncodeMs,
+                            audioCount = audioCount,
+                            audioMs = audioMs,
+                            audioTokens = audioTokens,
+                            audioEncodeMs = audioEncodeMs,
+                            peakRssMb = peakRssMb,
                         ),
                         attachmentUris = cachedAttachmentUris,
                         speechIn = speechInAudit,
