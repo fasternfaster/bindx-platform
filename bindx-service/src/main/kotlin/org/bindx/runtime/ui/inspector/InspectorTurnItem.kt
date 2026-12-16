@@ -587,7 +587,7 @@ fun NormalChatTurnItem(
                     HorizontalDivider(color = Color(0xFF1E3024))
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // durationMs is generation-only (excludes model load). tok/s must use gen time.
+                    // Reconstruct TurnMetrics (same phase split as Spoke Chat & BindX Manager: Load, Read, Gen).
                     val appliedJsonObj = remember(log.appliedParamsJson) {
                         try {
                             log.appliedParamsJson?.let { org.json.JSONObject(it) }
@@ -595,27 +595,41 @@ fun NormalChatTurnItem(
                             null
                         }
                     }
-                    val loadMs = appliedJsonObj?.optLong("loadDurationMs", 0L) ?: 0L
-                    val apiTimings = appliedJsonObj?.optBoolean("apiTimings", false) == true
-                    val ttftMs = appliedJsonObj?.optLong("ttftMs", 0L) ?: 0L
+                    val metrics = remember(log.id, log.appliedParamsJson, log.durationMs, log.promptTokens, log.completionTokens) {
+                        org.bindx.runtime.engine.ModelPerfLog.parseTurnMetrics(log)
+                    }
                     val thoughtTier = if (appliedJsonObj != null && appliedJsonObj.has("thoughtTier")) appliedJsonObj.optString("thoughtTier") else null
                     val thoughtBudget = appliedJsonObj?.optInt("thoughtBudget", 0) ?: 0
                     val isThoughtOverride = appliedJsonObj?.optBoolean("thoughtAppOverride", false) == true
-                    val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
-                        String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
+                    val genTps = if (!isImageTurn && metrics.genTokensPerSec > 0f) {
+                        String.format(Locale.US, "%.1f t/s", metrics.genTokensPerSec)
                     } else {
                         null
                     }
                     val timingLabel = buildString {
-                        if (apiTimings) {
-                            if (ttftMs > 0L) append("TTFT: ${ttftMs}ms • ")
-                            append("Gen: ${log.durationMs}ms")
-                        } else if (loadMs > 0L) {
-                            append("Load: ${loadMs}ms • Gen: ${log.durationMs}ms")
-                        } else {
+                        if (isImageTurn) {
+                            if (metrics.loadMs > 0L) append("Load: ${metrics.loadMs}ms • ")
                             append("⏱️ ${log.durationMs}ms")
+                        } else {
+                            if (metrics.apiTimings && metrics.ttftMs > 0L) {
+                                append("TTFT: ${metrics.ttftMs}ms • ")
+                            } else if (metrics.loadMs > 0L) {
+                                append("Load: ${metrics.loadMs}ms • ")
+                            }
+                            if (metrics.readMs > 0L) {
+                                val readTps = if (metrics.readTokensPerSec > 0f) {
+                                    String.format(Locale.US, " (%.1f t/s)", metrics.readTokensPerSec)
+                                } else {
+                                    ""
+                                }
+                                append("Read: ${metrics.readMs}ms$readTps • ")
+                            }
+                            append("Gen: ${metrics.genMs}ms")
+                            if (genTps != null) append(" • ⚡ $genTps")
                         }
-                        if (tokensPerSec != null) append(" • ⚡ $tokensPerSec")
+                    }
+                    val metricLines = remember(metrics, isImageTurn) {
+                        if (isImageTurn) emptyList() else metrics.lines()
                     }
 
                     DisableSelection {
@@ -717,6 +731,18 @@ fun NormalChatTurnItem(
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isRawMode) Color(0xFFFFB74D) else Color(0xFF80D8FF),
+                                        )
+                                    }
+                                }
+                            }
+                            if (metricLines.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    metricLines.forEach { line ->
+                                        Text(
+                                            text = line,
+                                            fontSize = 9.sp,
+                                            color = Color(0xFF90A4AE),
                                         )
                                     }
                                 }
