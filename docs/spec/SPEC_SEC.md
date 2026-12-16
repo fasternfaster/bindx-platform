@@ -278,6 +278,88 @@ Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IM
 
 ---
 
+## SEC-08 Local & LAN OpenAI-Compatible API Server (`llama-router` Gateway)
+###### req-sec-08
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Hosted in `org.bindx.manager` (`:bindx-ui`) FGS; preserves `SEC-01` zero-internet daemon boundary. Supports loopback and LAN with HTTPS/TLS, per-client API keys (viewable/copyable from the client card) with BindX consent, all OpenAI modality endpoints, opt-in audit-only Web API proxy, and self-loopback rejection.
+**Summary:** Local & LAN OpenAI-Compatible API Server (BindX Manager Gateway)
+BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(S) router (`llama-router` semantics: dynamic on-demand model loading/eviction by `model` ID) so local tools and third-party apps that do not integrate the `bindx-open` SDK can consume BindX safely without granting network permissions to `:bindx-service` ([`SEC-01`](#req-sec-01)).
+
+### SEC-08.1 Server Lifecycle, FGS Hosting, Bind Modes & HTTPS/TLS Transport
+###### req-sec-08-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** User-started FGS in `:bindx-ui` (`FOREGROUND_SERVICE_SPECIAL_USE`); loopback (`127.0.0.1`) or LAN (`0.0.0.0`) with HTTPS/TLS and 1-tap URL copy.
+**Summary:** OpenAI Server FGS Lifecycle, Loopback/LAN Bind & HTTPS/TLS
+*   **Manager-Only Hosting (`SEC-01` Safe):** The HTTP(S) server runs exclusively inside `org.bindx.manager` (`:bindx-ui`) and brokers requests to `org.bindx.runtime` (`:bindx-service`) over signature-verified AIDL. `:bindx-service` retains zero `INTERNET` permission.
+*   **User-Started Foreground Service:** The server is OFF by default. Users start it explicitly in BindX Manager; while running, a dedicated Foreground Service (`FOREGROUND_SERVICE_SPECIAL_USE`, optional `WAKE_LOCK`) keeps the listener alive with a persistent notification displaying the active bind address/port, connected client count, and a **Stop** action.
+*   **Loopback & LAN Bind Modes:** Configurable port and bind scope:
+    *   **Loopback (`127.0.0.1:<port>`):** Default mode for local on-device processes and apps. Supports both `https://` and plaintext `http://`.
+    *   **LAN (`0.0.0.0:<port>` / active LAN IP):** Allows other devices on the local network or Tailnet to reach BindX. Enforces **HTTPS/TLS** by default using a locally generated self-signed X.509 certificate stored in app-private Keystore storage (with SAN entries covering `localhost`, `127.0.0.1`, and active LAN interface IPs, plus certificate fingerprint display and `.crt` export for client trust).
+*   **One-Tap URL Copy:** BindX Manager surfaces the full base URL (`https://<host>:<port>/v1` or `http://127.0.0.1:<port>/v1`) with a prominent one-tap copy button on both the server status card and the client creation sheet.
+
+### SEC-08.2 Named Web Client Provisioning, API Key Management & BindX Consent Handshake
+###### req-sec-08-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Form with unique App Name + modalities; triggers BindX `ConsentActivity`; `bx_...` key stored encrypted in Keystore vault and viewable/copyable from the client card; duplicate name prompts Revoke/Renew.
+**Summary:** Named Web Client Provisioning, API Key View/Copy & Consent
+*   **Add Client Form (BindX Manager):** Users add a new API client by filling out a form with a unique **App Name** and selecting the **Requested Modalities** (`TEXT_LLM`, `VISION`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IMAGE`).
+*   **BindX Authorization Handshake:** Submitting the form triggers a BindX authorization request (`ConsentActivity` / [`SEC-03`](#req-sec-03)) over the signature-protected bridge for that named client and requested modalities. Once approved, the client appears in BindX's Connected Apps (distinguished with a Web API Client badge rather than a kernel-verified Android package UID) with full per-modality switches, access duration, and instant revocation.
+*   **API Key Issuance & Card View/Copy:** A cryptographically random bearer token (`bx_<random>`) is generated upon initial authorization (or explicit key renewal) and stored encrypted in the hardware-backed Keystore vault ([`SEC-04.6`](#req-sec-04-6)). Upon creation, BindX Manager presents copy buttons for both the API key and the full server URL/port. Afterward, the client's app card in BindX / BindX Manager keeps the key masked by default and provides **View** (reveal) and **Copy** controls alongside URL copy so users can reuse the key without being forced to revoke or renew it.
+*   **Duplicate App Name Handling (Revoke / Renew Prompt):** Submitting an App Name that already exists does not create a duplicate client; instead, BindX Manager prompts the user to **Revoke** or **Renew** the existing client's API key (renewing immediately invalidates the old token and replaces it with a new encrypted key).
+*   **Per-Client Attribution & Enforcement:** Every incoming HTTP request requires `Authorization: Bearer <key>` (401 on missing/invalid/revoked key; 403 on ungranted modality). Inference turns are recorded in BindX's `InferenceAuditLog` attributed to that named client.
+
+### SEC-08.3 Opt-In Audit Proxy Toggle & Self-Loopback Detection
+###### req-sec-08-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** On-device models only by default; opt-in toggle for auditing external Web APIs; active + static self-loopback guard (including Tailnet/proxies).
+**Summary:** Audit-Only Upstream Proxy Toggle & Self-Loopback Prevention
+*   **On-Device Models Only by Default:** Registered external Web API models ([`SEC-04`](#req-sec-04)) are excluded from `GET /v1/models` and rejected by the local OpenAI server by default (`allowUpstreamWebApiProxy = false`).
+*   **Opt-In Audit Proxy Toggle:** An explicit, default-off toggle allows proxying registered external Web API models through BindX's OpenAI server. Both the UI helper text and specification note that **centralized BindX auditing/logging is the sole intended use case**—otherwise proxying remote APIs through the device adds unnecessary latency and processing overhead.
+*   **Self-Loopback Detection & Blocking (Loopback, LAN, Tailnet & Proxy Hops):** BindX must never allow adding its own OpenAI API server as an external Web API endpoint ([`SEC-04`](#req-sec-04)), even when addressed via a Tailscale/Tailnet IP, LAN IP, `.local` mDNS hostname, port-forward, or reverse proxy that loops back to the same device:
+    *   *Static Local Address Check:* Rejects URLs whose host matches any local `NetworkInterface` IP (`127.0.0.1`, `::1`, LAN IPv4/IPv6, `tun`/`tailscale` interface IPs) on the active server port.
+    *   *Active Instance Probe & Hop Header:* Each BindX Manager install persists a random `serverInstanceId` (UUID). The OpenAI server responds to `GET /health` and `GET /v1/models` with `X-BindX-Instance-Id: <serverInstanceId>` (and echoes any `X-BindX-Probe-Nonce` header). When adding or testing an external Web API endpoint—and on every outbound `CloudGatewayService` call via `X-BindX-Origin-Instance`—any match against the local `serverInstanceId` (or recursive origin hop) is rejected immediately with a clear self-loopback error.
+
+### SEC-08.4 OpenAI Text & Vision Endpoints (`models`, `chat/completions`, `responses`)
+###### req-sec-08-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses` for `TEXT_LLM` and `VISION` (base64 `image_url` / `input_image`).
+**Summary:** OpenAI Text & Vision Router Endpoints
+*   **`GET /v1/models`:** Returns OpenAI `list` envelope containing BindX models permitted for the authenticated API key's granted modalities (and respecting the [`SEC-08.3`](#req-sec-08-3) proxy toggle).
+*   **`POST /v1/chat/completions` (`TEXT_LLM`, `VISION`):** Supports streaming SSE (`stream: true`, `data: [DONE]`) and non-streaming JSON; structured `messages`, sampling (`temperature`, `top_p`, `max_tokens`, `stop`), tool calling (`tools`, `tool_choice`, `tool_calls`), thinking/reasoning (`reasoning_content` / `<think>`), and `usage` stats. Multimodal `image_url` base64 data URIs require `VISION` grant and are decoded onto Lane 3 SharedMemory (`IPC-03`).
+*   **`POST /v1/responses` (`TEXT_LLM`, `VISION`):** Supports `instructions`, structured `input` (text + `input_image`), `max_output_tokens`, `reasoning.effort`, tool calling, and streaming SSE (`response.output_text.delta`, `response.completed`).
+*   **`llama-router` Model Switching:** Routes each request by `model` ID through `IBindXService`, leveraging BindX's on-demand model loading, KV cache, and additive residency/eviction (`ENG-07`). Client disconnects propagate `cancelInference`.
+
+### SEC-08.5 OpenAI Speech-to-Text Endpoint (`POST /v1/audio/transcriptions`)
+###### req-sec-08-5
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Gated on `SPEECH_TO_TEXT`; multipart audio upload decoded to 16 kHz mono PCM and routed through BindX STT.
+**Summary:** OpenAI Audio Transcriptions Endpoint (STT)
+*   **`POST /v1/audio/transcriptions` (`SPEECH_TO_TEXT`):** Accepts OpenAI Whisper-compatible `multipart/form-data` (`file`, `model`, optional `language`, `response_format`: `json` / `text` / `verbose_json`). Decodes uploaded audio to 16 kHz 16-bit mono PCM, routes through BindX's STT pipeline (`STT-02` / `STT-05`), and returns the transcript in the requested format.
+
+### SEC-08.6 OpenAI Text-to-Speech Endpoint (`POST /v1/audio/speech`)
+###### req-sec-08-6
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Gated on `TEXT_TO_SPEECH`; JSON request routed through Piper/Phonon returning WAV or raw PCM audio bytes.
+**Summary:** OpenAI Audio Speech Endpoint (TTS)
+*   **`POST /v1/audio/speech` (`TEXT_TO_SPEECH`):** Accepts OpenAI-compatible JSON (`model`, `input`, optional `voice`, `response_format`: `wav` / `pcm`, `speed`). Routes through BindX's TTS engines (`TTS-03` Piper / `TTS-06` Phonon) and streams or returns audio bytes with matching `Content-Type` (`audio/wav`, `audio/pcm`).
+
+### SEC-08.7 OpenAI Image Generation Endpoint (`POST /v1/images/generations`)
+###### req-sec-08-7
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Gated on `TEXT_TO_IMAGE`; JSON prompt routed through BindX diffusion returning `b64_json` PNG data.
+**Summary:** OpenAI Images Generations Endpoint (Image Gen)
+*   **`POST /v1/images/generations` (`TEXT_TO_IMAGE`):** Accepts OpenAI-compatible JSON (`model`, `prompt`, optional `size`, `n`, `response_format`: `b64_json`). Routes through BindX's on-device diffusion pipeline (`IMG-01`) and returns standard OpenAI `{ "created": <unix>, "data": [{ "b64_json": "<png-base64>" }] }` responses.
+
+---
+
 ## Architectural Invariant: Strict Single-Hub Routing
 
 A core architectural law of the BindX platform:

@@ -40,6 +40,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-SEC-004`** | Cloud Bridge Perm | Ensure signature isolation on cloud gateway. | Bind from differently signed APK; assert bind rejection. |
 | **`TC-SEC-005`** | Modality Defaults | Verify grant-all vs ask-each modality toggle. | Toggle `consent_default_grant_all`; assert modal defaults. |
 | **`TC-SEC-006`** | Web Route Adapters | Map BindX prompt to web chat API without giving daemon internet sockets. | See [Detailed Specification](#tc-sec-006-web-route-adapters--socketless-daemon-boundary) below. |
+| **`TC-SEC-009`** | Local OpenAI Server | Verify Manager-hosted OpenAI API router, HTTPS/TLS, client API key view/copy + consent, all modality endpoints, audit proxy toggle, and self-loopback blocking (including Tailnet/LAN hops). | JVM unit tests (Keystore-backed auth, view/copy, duplicate renew, self-loopback probe & hop header, OpenAI JSON/SSE serialization) + device/emulator curl verification across all endpoints + `aapt dump permissions bindx-service.apk` confirming zero `INTERNET`. |
 
 #### TC-SEC-006: Web Route Adapters & Socketless Daemon Boundary
 * **Target Requirements:** `SEC-04.1`, `SEC-04.2`, `SEC-04.3`, `SEC-04.4`, `AST-05.10`
