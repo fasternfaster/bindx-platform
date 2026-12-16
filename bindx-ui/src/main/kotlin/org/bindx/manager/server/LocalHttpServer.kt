@@ -210,27 +210,44 @@ class LocalHttpServer(
             val request = readHttpRequest(input) ?: return
 
             val startedMs = System.currentTimeMillis()
-            val result = handleBuiltInOrRoute(request)
+            val result = try {
+                handleBuiltInOrRoute(request)
+            } catch (t: Throwable) {
+                HttpResult.Buffered.openAiError(
+                    statusCode = 500,
+                    message = t.message ?: t.javaClass.simpleName,
+                    type = "server_error",
+                )
+            }
             val statusCode = when (result) {
                 is HttpResult.Buffered -> result.statusCode
                 is HttpResult.Streaming -> result.statusCode
             }
             val detail = when (result) {
                 is HttpResult.Buffered -> if (result.statusCode >= 400) {
-                    result.body.toString(Charsets.UTF_8).take(160)
+                    result.body.toString(Charsets.UTF_8).take(180)
                 } else {
                     null
                 }
                 is HttpResult.Streaming -> "stream"
             }
+            var streamErr: String? = null
             try {
                 writeHttpResult(output, request, result)
+            } catch (io: IOException) {
+                streamErr = io.message
+                throw io
+            } catch (t: Throwable) {
+                streamErr = t.message ?: t.javaClass.simpleName
             } finally {
                 val elapsed = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
-                onRequestCompleted(request.method, request.path, statusCode, elapsed, detail)
+                val finalStatus = if (streamErr != null && statusCode < 400) 500 else statusCode
+                onRequestCompleted(request.method, request.path, finalStatus, elapsed, streamErr ?: detail)
             }
         } catch (_: IOException) {
             // Client disconnected or socket closed during read/write
+        } catch (_: Throwable) {
+            // Never crash the server process on a malformed request or handler exception
         } finally {
             runCatching { socket.close() }
             val remaining = activeConnections.decrementAndGet().coerceAtLeast(0)

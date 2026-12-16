@@ -265,6 +265,13 @@ class OpenAiRouter(
 
                             is InferenceEvent.Error -> {
                                 finishReason = "error"
+                                LocalApiServerStateHolder.recordRequest(
+                                    method = "STREAM",
+                                    path = request.path,
+                                    statusCode = 500,
+                                    clientName = auth.client.appName,
+                                    detail = event.message,
+                                )
                             }
 
                             else -> Unit

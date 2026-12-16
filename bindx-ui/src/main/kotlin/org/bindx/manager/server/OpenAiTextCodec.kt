@@ -83,27 +83,39 @@ object OpenAiTextCodec {
         var systemPrompt: String? = null
         val flattened = StringBuilder()
         val imageDataUris = mutableListOf<String>()
+        val normalizedMessages = JSONArray()
 
         for (i in 0 until messages.length()) {
             val msg = messages.getJSONObject(i)
-            val role = msg.optString("role", "user")
+            val rawRole = msg.optString("role", "user")
+            val role = if (rawRole == "developer") "system" else rawRole
             val textPart = extractContentTextAndImages(msg.opt("content"), imageDataUris)
-            if (role == "system" || role == "developer") {
+            if (role == "system") {
                 systemPrompt = if (systemPrompt == null) textPart else "$systemPrompt\n$textPart"
-            } else {
+            } else if (textPart.isNotEmpty()) {
                 if (flattened.isNotEmpty()) flattened.append('\n')
                 flattened.append(textPart)
             }
+            // Build normalized message with string content so GGUF Jinja chat templates don't choke on
+            // array-part content or `developer` roles or `content: null`.
+            val normMsg = JSONObject().apply {
+                put("role", role)
+                put("content", textPart)
+                msg.optJSONArray("tool_calls")?.let { put("tool_calls", it) }
+                msg.optString("tool_call_id").takeIf { it.isNotBlank() }?.let { put("tool_call_id", it) }
+                msg.optString("name").takeIf { it.isNotBlank() }?.let { put("name", it) }
+            }
+            normalizedMessages.put(normMsg)
         }
 
-        val toolsJson = obj.optJSONArray("tools")?.toString()
+        val toolsJson = obj.optJSONArray("tools")?.takeIf { it.length() > 0 }?.toString()
 
         return ParsedChatCompletionRequest(
             model = model,
             stream = stream,
             prompt = flattened.toString().ifBlank { " " },
             systemPrompt = systemPrompt,
-            chatMessagesJson = messages.toString(),
+            chatMessagesJson = normalizedMessages.toString(),
             toolsJson = toolsJson,
             temperature = temperature,
             topP = topP,
@@ -380,6 +392,7 @@ object OpenAiTextCodec {
             sb.toString()
         }
 
-        else -> content?.toString().orEmpty()
+        null, JSONObject.NULL -> ""
+        else -> content.toString()
     }
 }

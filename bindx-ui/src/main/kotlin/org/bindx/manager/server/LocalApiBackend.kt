@@ -9,6 +9,7 @@ import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
@@ -220,7 +221,7 @@ class BindXLocalApiBackend(
             maxTokens = request.maxTokens ?: 1024,
         )
         val attributedSession = "${request.virtualPackageName}|openai-${UUID.randomUUID()}"
-        val baseRequest = InferenceRequest(
+        var baseRequest = InferenceRequest(
             requestId = request.requestId,
             prompt = request.prompt,
             systemPrompt = request.systemPrompt,
@@ -235,6 +236,18 @@ class BindXLocalApiBackend(
             chatMessagesJson = request.chatMessagesJson,
             toolsJson = request.toolsJson,
         )
+        // Pipe large prompts / chatMessagesJson (e.g. Hermes system prompt + tools) to avoid Binder limits
+        val chatJsonLen = request.chatMessagesJson?.length ?: 0
+        if (chatJsonLen > 64 * 1024) {
+            baseRequest = TextPipeHelper.createPipedRequest(
+                baseRequest.copy(
+                    prompt = request.chatMessagesJson!!,
+                    chatMessagesJson = InferenceRequest.CHAT_MESSAGES_IN_PROMPT,
+                ),
+            )
+        } else if (request.prompt.length > 64 * 1024) {
+            baseRequest = TextPipeHelper.createPipedRequest(baseRequest)
+        }
         val inferenceRequest = if (request.visionImages.isNotEmpty()) {
             val frameInputs = request.visionImages.map { img ->
                 FrameMemoryHelper.FrameInput(
@@ -249,11 +262,16 @@ class BindXLocalApiBackend(
             baseRequest
         }
         emitAll(
-            c.streamEvents(inferenceRequest).onCompletion { cause ->
-                if (cause != null) {
-                    Log.d(TAG, "Stream ${request.requestId} ended with ${cause.javaClass.simpleName}")
+            c.streamEvents(inferenceRequest)
+                .catch { cause ->
+                    Log.w(TAG, "Stream ${request.requestId} error: ${cause.message}")
+                    emit(InferenceEvent.Error(BindXError.ERROR_INTERNAL, cause.message ?: "Inference failed"))
                 }
-            },
+                .onCompletion { cause ->
+                    if (cause != null) {
+                        Log.d(TAG, "Stream ${request.requestId} ended with ${cause.javaClass.simpleName}")
+                    }
+                },
         )
     }
 
@@ -277,7 +295,9 @@ class BindXLocalApiBackend(
         }
         val transcript = StringBuilder()
         var errMsg: String? = null
-        c.streamEvents(sttReq).collect { event ->
+        c.streamEvents(sttReq)
+            .catch { cause -> errMsg = cause.message ?: "STT failed" }
+            .collect { event ->
             when (event) {
                 is InferenceEvent.Token -> transcript.append(event.text)
                 is InferenceEvent.Error -> errMsg = event.message
@@ -306,7 +326,9 @@ class BindXLocalApiBackend(
         val b64Out = StringBuilder()
         var sampleRate = 24_000
         var errMsg: String? = null
-        c.streamEvents(ttsReq).collect { event ->
+        c.streamEvents(ttsReq)
+            .catch { cause -> errMsg = cause.message ?: "TTS failed" }
+            .collect { event ->
             when (event) {
                 is InferenceEvent.AudioChunk -> {
                     sampleRate = event.sampleRate
@@ -367,7 +389,9 @@ class BindXLocalApiBackend(
             )
             var imageBytes: ByteArray? = null
             var errMsg: String? = null
-            c.streamEvents(imgReq).collect { event ->
+            c.streamEvents(imgReq)
+                .catch { cause -> errMsg = cause.message ?: "Image generation failed" }
+                .collect { event ->
                 when (event) {
                     is InferenceEvent.ImageReady -> {
                         val pfd = event.image.imageFd
