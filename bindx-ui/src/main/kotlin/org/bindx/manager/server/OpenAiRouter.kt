@@ -1,9 +1,11 @@
 package org.bindx.manager.server
 
 import java.io.IOException
+import java.util.Base64
 import java.util.UUID
 import org.bindx.client.InferenceEvent
 import org.bindx.runtime.common.WebApiModelIds
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -58,6 +60,7 @@ class OpenAiRouter(
             "/v1/responses" -> handleResponses(request, authorized, allowProxy)
             "/v1/audio/transcriptions" -> handleAudioTranscriptions(request, authorized, allowProxy)
             "/v1/audio/speech" -> handleAudioSpeech(request, authorized, allowProxy)
+            "/v1/images/generations" -> handleImagesGenerations(request, authorized, allowProxy)
             else -> HttpResult.Buffered.openAiError(
                 501,
                 "Endpoint ${request.path} not yet implemented",
@@ -587,6 +590,67 @@ class OpenAiRouter(
                 )
             }
         }
+    }
+
+    private suspend fun handleImagesGenerations(
+        request: HttpRequest,
+        auth: BearerAuthResult.Authorized,
+        allowProxy: Boolean,
+    ): HttpResult {
+        val obj = try {
+            JSONObject(request.body.toString(Charsets.UTF_8))
+        } catch (e: Exception) {
+            return HttpResult.Buffered.openAiError(400, "Invalid images/generations JSON: ${e.message}")
+        }
+
+        val prompt = obj.optString("prompt").trim()
+        if (prompt.isEmpty()) {
+            return HttpResult.Buffered.openAiError(400, "Missing required field: prompt")
+        }
+        val model = obj.optString("model").takeIf { it.isNotBlank() }
+        val size = obj.optString("size").takeIf { it.isNotBlank() }
+        val n = obj.optInt("n", 1).coerceIn(1, 4)
+        val responseFormat = obj.optString("response_format", "b64_json").trim().lowercase()
+        if (responseFormat != "b64_json") {
+            return HttpResult.Buffered.openAiError(
+                400,
+                "Unsupported response_format \"$responseFormat\". BindX supports response_format: \"b64_json\".",
+            )
+        }
+
+        if (model != null && WebApiModelIds.isWebApiUri(model) && !allowProxy) {
+            return HttpResult.Buffered.openAiError(
+                403,
+                "External Web API model \"$model\" is blocked because Proxy External Web APIs (Auditing Only) is OFF.",
+                type = "permission_error",
+                code = "upstream_proxy_disabled",
+            )
+        }
+
+        val imgReq = LocalApiImageRequest(
+            requestId = "img-${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            virtualPackageName = auth.client.virtualPackageName,
+            modelId = model,
+            prompt = prompt,
+            size = size,
+            count = n,
+            allowWebApi = allowProxy,
+        )
+        val result = backend.generateImages(imgReq)
+        if (result.error != null) {
+            return HttpResult.Buffered.openAiError(500, result.error, type = "server_error")
+        }
+
+        val dataArr = JSONArray()
+        for (png in result.pngImages) {
+            val b64 = Base64.getEncoder().encodeToString(png)
+            dataArr.put(JSONObject().put("b64_json", b64))
+        }
+        val responseJson = JSONObject().apply {
+            put("created", System.currentTimeMillis() / 1000L)
+            put("data", dataArr)
+        }.toString()
+        return HttpResult.Buffered.json(200, responseJson)
     }
 
     private fun hasVisionGrant(auth: BearerAuthResult.Authorized): Boolean =

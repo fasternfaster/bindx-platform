@@ -2,6 +2,7 @@ package org.bindx.manager.server
 
 import android.content.Context
 import android.content.ServiceConnection
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.util.Base64
@@ -17,6 +18,7 @@ import org.bindx.client.InferenceEvent
 import org.bindx.core.BindXError
 import org.bindx.core.ExecutionMode
 import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
@@ -79,6 +81,21 @@ data class LocalApiTtsResult(
     val error: String? = null,
 )
 
+data class LocalApiImageRequest(
+    val requestId: String,
+    val virtualPackageName: String,
+    val modelId: String?,
+    val prompt: String,
+    val size: String?,
+    val count: Int = 1,
+    val allowWebApi: Boolean,
+)
+
+data class LocalApiImageResult(
+    val pngImages: List<ByteArray>,
+    val error: String? = null,
+)
+
 /**
  * Abstraction over BindX IPC so OpenAI HTTP endpoints can be unit-tested on JVM
  * and wired to BindXClient inside LocalApiServerService.
@@ -96,6 +113,9 @@ interface LocalApiBackend {
 
     suspend fun synthesizeSpeech(request: LocalApiTtsRequest): LocalApiTtsResult =
         LocalApiTtsResult(pcm16Mono = ByteArray(0), error = "TTS backend not configured")
+
+    suspend fun generateImages(request: LocalApiImageRequest): LocalApiImageResult =
+        LocalApiImageResult(pngImages = emptyList(), error = "Image generation backend not configured")
 
     fun cancel(requestId: String)
 }
@@ -323,6 +343,54 @@ class BindXLocalApiBackend(
             }
         }
         return LocalApiTtsResult(ByteArray(0), sampleRate, error = "TTS engine produced no audio bytes")
+    }
+
+    override suspend fun generateImages(request: LocalApiImageRequest): LocalApiImageResult {
+        val c = ensureConnected()
+            ?: return LocalApiImageResult(emptyList(), error = "BindX runtime service is not connected")
+        val results = mutableListOf<ByteArray>()
+        val count = request.count.coerceIn(1, 4)
+        for (i in 0 until count) {
+            val attributedSession = "${request.virtualPackageName}|img-${UUID.randomUUID()}"
+            val imgReq = InferenceRequest(
+                requestId = "${request.requestId}-$i",
+                prompt = request.prompt,
+                modality = Modality.TEXT_TO_IMAGE,
+                preferredModelId = request.modelId?.takeIf { it.isNotBlank() },
+                executionMode = ExecutionMode.INTERACTIVE,
+                allowWebApi = request.allowWebApi,
+                sessionId = attributedSession,
+                imageParams = ImageGenerationParams(seedRandom = true),
+            )
+            var imageBytes: ByteArray? = null
+            var errMsg: String? = null
+            c.streamEvents(imgReq).collect { event ->
+                when (event) {
+                    is InferenceEvent.ImageReady -> {
+                        val pfd = event.image.imageFd
+                        if (pfd != null) {
+                            imageBytes = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+                        }
+                    }
+
+                    is InferenceEvent.Error -> {
+                        errMsg = event.message
+                    }
+
+                    else -> Unit
+                }
+            }
+            if (errMsg != null) {
+                return LocalApiImageResult(emptyList(), error = errMsg)
+            }
+            if (imageBytes != null && imageBytes!!.isNotEmpty()) {
+                results.add(imageBytes!!)
+            }
+        }
+        if (results.isEmpty()) {
+            return LocalApiImageResult(emptyList(), error = "Diffusion engine produced no image")
+        }
+        return LocalApiImageResult(results)
     }
 
     override fun cancel(requestId: String) {
