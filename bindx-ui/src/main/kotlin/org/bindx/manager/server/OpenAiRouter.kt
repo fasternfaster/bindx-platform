@@ -24,6 +24,7 @@ class OpenAiRouter(
         val normalizedPath = normalizeApiPath(request.path)
         val requiredModality = when {
             normalizedPath == "/v1/models" && request.method == "GET" -> null
+            normalizedPath == "/v1/props" && request.method == "GET" -> null
             normalizedPath == "/v1/chat/completions" && request.method == "POST" -> "TEXT_LLM"
             normalizedPath == "/v1/responses" && request.method == "POST" -> "TEXT_LLM"
             normalizedPath == "/v1/audio/transcriptions" && request.method == "POST" -> "SPEECH_TO_TEXT"
@@ -57,6 +58,7 @@ class OpenAiRouter(
 
         return when (normalizedPath) {
             "/v1/models" -> handleModels(authorized, allowProxy)
+            "/v1/props" -> handleProps(request, authorized, allowProxy)
             "/v1/chat/completions" -> handleChatCompletions(request, authorized, allowProxy)
             "/v1/responses" -> handleResponses(request, authorized, allowProxy)
             "/v1/audio/transcriptions" -> handleAudioTranscriptions(request, authorized, allowProxy)
@@ -80,6 +82,38 @@ class OpenAiRouter(
             allowUpstreamWebApiProxy = allowProxy,
         ).filter { LocalApiClientStore.normalizeModalityAlias(it.modality) in normalizedGrants }
         return HttpResult.Buffered.json(200, OpenAiTextCodec.encodeModelsList(models))
+    }
+
+    private suspend fun handleProps(
+        request: HttpRequest,
+        auth: BearerAuthResult.Authorized,
+        allowProxy: Boolean,
+    ): HttpResult {
+        val normalizedGrants = auth.grantedModalities.map { LocalApiClientStore.normalizeModalityAlias(it) }.toSet()
+        val models = backend.listModels(
+            grantedModalities = auth.grantedModalities,
+            allowUpstreamWebApiProxy = allowProxy,
+        ).filter { LocalApiClientStore.normalizeModalityAlias(it.modality) in normalizedGrants }
+
+        val requestedModel = request.query
+            ?.split('&')
+            ?.map { it.split('=', limit = 2) }
+            ?.firstOrNull { it.size == 2 && it[0] == "model" }
+            ?.get(1)
+            ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+
+        val target = models.firstOrNull { !requestedModel.isNullOrBlank() && it.id == requestedModel }
+            ?: models.firstOrNull { it.isResident }
+            ?: models.firstOrNull { LocalApiClientStore.normalizeModalityAlias(it.modality) == "TEXT_LLM" }
+            ?: models.firstOrNull()
+
+        val json = OpenAiTextCodec.encodeLlamaRouterProps(
+            modelId = target?.id,
+            contextWindow = target?.contextWindow ?: 8192,
+            hasVisionGrant = "VISION" in normalizedGrants,
+            hasAudioGrant = "SPEECH_TO_TEXT" in normalizedGrants || "TEXT_TO_SPEECH" in normalizedGrants,
+        )
+        return HttpResult.Buffered.json(200, json)
     }
 
     private suspend fun handleChatCompletions(
@@ -678,6 +712,7 @@ class OpenAiRouter(
             }
             return when (p) {
                 "/models" -> "/v1/models"
+                "/props" -> "/v1/props"
                 "/chat/completions" -> "/v1/chat/completions"
                 "/responses" -> "/v1/responses"
                 "/audio/transcriptions" -> "/v1/audio/transcriptions"

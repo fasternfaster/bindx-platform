@@ -33,6 +33,8 @@ data class LocalApiModelEntry(
     val ownedBy: String,
     val modality: String,
     val isCloud: Boolean,
+    val contextWindow: Int = 8192,
+    val isResident: Boolean = false,
     val createdEpochSec: Long = System.currentTimeMillis() / 1000L,
 )
 
@@ -201,6 +203,8 @@ class BindXLocalApiBackend(
                             ownedBy = owner,
                             modality = modelModality,
                             isCloud = isCloud,
+                            contextWindow = obj.optInt("contextWindow", 8192).takeIf { it > 0 } ?: 8192,
+                            isResident = obj.optBoolean("isResident", false),
                         ),
                     )
                 }

@@ -237,6 +237,8 @@ class OpenAiTextEndpointsTest {
     fun `normalizes paths with or without v1 prefix and double v1`() {
         assertEquals("/v1/models", OpenAiRouter.normalizeApiPath("/models"))
         assertEquals("/v1/models", OpenAiRouter.normalizeApiPath("/v1/models/"))
+        assertEquals("/v1/props", OpenAiRouter.normalizeApiPath("/props"))
+        assertEquals("/v1/props", OpenAiRouter.normalizeApiPath("/v1/props"))
         assertEquals("/v1/chat/completions", OpenAiRouter.normalizeApiPath("/chat/completions"))
         assertEquals("/v1/chat/completions", OpenAiRouter.normalizeApiPath("/v1/v1/chat/completions"))
         assertEquals("/v1/responses", OpenAiRouter.normalizeApiPath("/responses"))

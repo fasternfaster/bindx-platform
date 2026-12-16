@@ -46,6 +46,7 @@ object OpenAiTextCodec {
                     put("object", "model")
                     put("created", m.createdEpochSec)
                     put("owned_by", m.ownedBy)
+                    put("context_length", m.contextWindow)
                 },
             )
         }
@@ -54,6 +55,40 @@ object OpenAiTextCodec {
             put("data", data)
         }.toString()
     }
+
+    fun encodeLlamaRouterProps(
+        modelId: String?,
+        contextWindow: Int,
+        hasVisionGrant: Boolean,
+        hasAudioGrant: Boolean,
+    ): String = JSONObject().apply {
+        put(
+            "default_generation_settings",
+            JSONObject().apply {
+                put("n_ctx", contextWindow)
+                put(
+                    "params",
+                    JSONObject().apply {
+                        put("n_predict", 1024)
+                        put("temperature", 0.7)
+                        put("top_p", 0.9)
+                    },
+                )
+            },
+        )
+        put("total_slots", 1)
+        if (!modelId.isNullOrBlank()) {
+            put("model_alias", modelId)
+        }
+        put(
+            "modalities",
+            JSONObject().apply {
+                put("vision", hasVisionGrant)
+                put("audio", hasAudioGrant)
+            },
+        )
+        put("server", "bindx-llama-router")
+    }.toString()
 
     fun parseChatCompletionRequest(bodyText: String): ParsedChatCompletionRequest {
         val obj = JSONObject(bodyText)
