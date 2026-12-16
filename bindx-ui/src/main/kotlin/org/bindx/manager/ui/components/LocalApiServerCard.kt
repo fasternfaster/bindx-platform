@@ -322,6 +322,33 @@ fun LocalApiServerCard(
                     )
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Opt-in Audit-Only Upstream Web API Proxy toggle (SEC-08.3)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Proxy External Web APIs (Auditing Only)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "Off by default (on-device models only). Centralized BindX auditing is the sole intended use case—proxying external Web APIs through this device otherwise adds unnecessary latency and processing overhead.",
+                            fontSize = 11.sp,
+                            color = Color(0xFFAAAAAA),
+                        )
+                    }
+                    CompactSwitch(
+                        checked = config.allowUpstreamWebApiProxy,
+                        onCheckedChange = { saveAndApply(config.copy(allowUpstreamWebApiProxy = it)) },
+                    )
+                }
+
                 // TLS Fingerprint + .crt Export
                 if (config.useHttps) {
                     Spacer(modifier = Modifier.height(10.dp))

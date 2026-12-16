@@ -38,6 +38,9 @@ import org.bindx.manager.cloud.WebApiAudioStream
 import org.bindx.manager.cloud.WebApiEndpoint
 import org.bindx.manager.cloud.WebApiModelFetcher
 import org.bindx.manager.cloud.WebApiRepository
+import org.bindx.manager.server.LocalApiServerPrefs
+import org.bindx.manager.server.LocalApiServerStateHolder
+import org.bindx.manager.server.SelfLoopbackGuard
 import org.bindx.runtime.common.ReasoningEffortSupport
 import org.bindx.manager.cloud.wantsPromptProgress
 import org.bindx.manager.cloud.WebApiTools
@@ -45,11 +48,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class CloudGatewayService : Service() {
+    private val serverPrefs by lazy { LocalApiServerPrefs(this) }
+
     private val httpClient by lazy {
         OkHttpClient
             .Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
+            .addInterceptor(
+                SelfLoopbackGuard.createOutboundLoopbackInterceptor(
+                    localInstanceIdProvider = { serverPrefs.getOrCreateServerInstanceId() },
+                    activePortProvider = {
+                        val st = LocalApiServerStateHolder.status.value
+                        if (st.running) st.port else serverPrefs.loadConfig().port
+                    },
+                ),
+            )
             .build()
     }
 

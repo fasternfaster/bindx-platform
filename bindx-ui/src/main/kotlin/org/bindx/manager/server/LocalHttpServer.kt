@@ -245,6 +245,16 @@ class LocalHttpServer(
             )
         }
 
+        val originInstance = request.header(HEADER_ORIGIN_INSTANCE)
+        if (!originInstance.isNullOrBlank() && originInstance == serverInstanceId) {
+            return HttpResult.Buffered.openAiError(
+                statusCode = 400,
+                message = "Self-loopback blocked: request originated from this BindX instance.",
+                type = "invalid_request_error",
+                code = "self_loopback_detected",
+            ).copy(extraHeaders = instanceHeaders)
+        }
+
         val routed = router.route(request)
         return when (routed) {
             is HttpResult.Buffered -> routed.copy(extraHeaders = instanceHeaders + routed.extraHeaders)
