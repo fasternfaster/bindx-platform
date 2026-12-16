@@ -94,6 +94,24 @@ class OpenAiRouter(
             )
         }
 
+        val visionImages = if (parsed.hasImages) {
+            if (!hasVisionGrant(auth)) {
+                return HttpResult.Buffered.openAiError(
+                    403,
+                    "Client \"${auth.client.appName}\" does not have VISION modality permission for image inputs.",
+                    type = "permission_error",
+                    code = "modality_not_granted",
+                )
+            }
+            try {
+                parsed.imageDataUris.map { OpenAiVisionDecoder.decodeDataUri(it) }
+            } catch (e: Exception) {
+                return HttpResult.Buffered.openAiError(400, "Invalid image_url payload: ${e.message}")
+            }
+        } else {
+            emptyList()
+        }
+
         val requestId = "chatcmpl-${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val created = System.currentTimeMillis() / 1000L
         val modelLabel = parsed.model ?: "bindx-default"
@@ -110,6 +128,7 @@ class OpenAiRouter(
             maxTokens = parsed.maxTokens,
             maxThoughtTokens = parsed.maxThoughtTokens,
             allowWebApi = allowProxy,
+            visionImages = visionImages,
         )
 
         return if (parsed.stream) {
@@ -320,6 +339,24 @@ class OpenAiRouter(
             )
         }
 
+        val visionImages = if (parsed.hasImages) {
+            if (!hasVisionGrant(auth)) {
+                return HttpResult.Buffered.openAiError(
+                    403,
+                    "Client \"${auth.client.appName}\" does not have VISION modality permission for image inputs.",
+                    type = "permission_error",
+                    code = "modality_not_granted",
+                )
+            }
+            try {
+                parsed.imageDataUris.map { OpenAiVisionDecoder.decodeDataUri(it) }
+            } catch (e: Exception) {
+                return HttpResult.Buffered.openAiError(400, "Invalid input_image payload: ${e.message}")
+            }
+        } else {
+            emptyList()
+        }
+
         val responseId = "resp_${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val created = System.currentTimeMillis() / 1000L
         val modelLabel = parsed.model ?: "bindx-default"
@@ -336,6 +373,7 @@ class OpenAiRouter(
             maxTokens = parsed.maxOutputTokens,
             maxThoughtTokens = parsed.maxThoughtTokens,
             allowWebApi = allowProxy,
+            visionImages = visionImages,
         )
 
         return if (parsed.stream) {
@@ -414,4 +452,7 @@ class OpenAiRouter(
             HttpResult.Buffered.json(200, json)
         }
     }
+
+    private fun hasVisionGrant(auth: BearerAuthResult.Authorized): Boolean =
+        auth.grantedModalities.any { LocalApiClientStore.normalizeModalityAlias(it) == "VISION" }
 }

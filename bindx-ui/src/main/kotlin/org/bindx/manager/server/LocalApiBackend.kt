@@ -14,6 +14,7 @@ import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.BindXError
 import org.bindx.core.ExecutionMode
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
@@ -41,7 +42,7 @@ data class LocalApiTextRequest(
     val maxTokens: Int?,
     val maxThoughtTokens: Int?,
     val allowWebApi: Boolean,
-    val imageDataList: List<ByteArray> = emptyList(),
+    val visionImages: List<DecodedVisionImage> = emptyList(),
 )
 
 /**
@@ -156,11 +157,11 @@ class BindXLocalApiBackend(
             maxTokens = request.maxTokens ?: 1024,
         )
         val attributedSession = "${request.virtualPackageName}|openai-${UUID.randomUUID()}"
-        val inferenceRequest = InferenceRequest(
+        val baseRequest = InferenceRequest(
             requestId = request.requestId,
             prompt = request.prompt,
             systemPrompt = request.systemPrompt,
-            modality = if (request.imageDataList.isNotEmpty()) Modality.VISION else Modality.TEXT_LLM,
+            modality = if (request.visionImages.isNotEmpty()) Modality.VISION else Modality.TEXT_LLM,
             preferredModelId = request.modelId?.takeIf { it.isNotBlank() },
             executionMode = ExecutionMode.INTERACTIVE,
             allowWebApi = request.allowWebApi,
@@ -171,6 +172,19 @@ class BindXLocalApiBackend(
             chatMessagesJson = request.chatMessagesJson,
             toolsJson = request.toolsJson,
         )
+        val inferenceRequest = if (request.visionImages.isNotEmpty()) {
+            val frameInputs = request.visionImages.map { img ->
+                FrameMemoryHelper.FrameInput(
+                    bytes = img.bytes,
+                    width = img.width,
+                    height = img.height,
+                    format = img.format,
+                )
+            }
+            FrameMemoryHelper.attachFrames(baseRequest, frameInputs)
+        } else {
+            baseRequest
+        }
         emitAll(
             c.streamEvents(inferenceRequest).onCompletion { cause ->
                 if (cause != null) {
