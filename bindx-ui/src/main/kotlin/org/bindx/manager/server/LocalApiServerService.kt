@@ -86,6 +86,9 @@ class LocalApiServerService : Service() {
                 port = config.port,
                 sslContext = tlsMaterial?.sslContext,
                 serverInstanceId = instanceId,
+                router = HttpRouter { request ->
+                    routeAuthenticatedRequest(app, request)
+                },
                 onActiveConnectionsChanged = { count ->
                     LocalApiServerStateHolder.update { it.copy(activeClientCount = count) }
                     updateNotification(LocalApiServerStateHolder.status.value)
@@ -121,6 +124,54 @@ class LocalApiServerService : Service() {
                 ),
             )
             stopServerAndSelf()
+        }
+    }
+
+    private fun routeAuthenticatedRequest(
+        app: ModelManagerApp,
+        request: HttpRequest,
+    ): HttpResult {
+        val requiredModality = when {
+            request.path == "/v1/models" && request.method == "GET" -> null
+            request.path == "/v1/chat/completions" && request.method == "POST" -> "TEXT_LLM"
+            request.path == "/v1/responses" && request.method == "POST" -> "TEXT_LLM"
+            request.path == "/v1/audio/transcriptions" && request.method == "POST" -> "SPEECH_TO_TEXT"
+            request.path == "/v1/audio/speech" && request.method == "POST" -> "TEXT_TO_SPEECH"
+            request.path == "/v1/images/generations" && request.method == "POST" -> "TEXT_TO_IMAGE"
+            else -> return HttpResult.Buffered.openAiError(404, "Unknown endpoint: ${request.path}", type = "not_found_error")
+        }
+
+        val auth = app.localApiClientStore.authorizeRequest(
+            authorizationHeader = request.header("authorization"),
+            requiredModality = requiredModality,
+            hubGrantLookup = { virtualPkg -> HubClientConsentBridge.queryClientGrant(this, virtualPkg) },
+        )
+        return when (auth) {
+            is BearerAuthResult.Unauthorized -> {
+                HttpResult.Buffered.openAiError(
+                    statusCode = 401,
+                    message = auth.reason,
+                    type = "authentication_error",
+                    code = "invalid_api_key",
+                )
+            }
+
+            is BearerAuthResult.Forbidden -> {
+                HttpResult.Buffered.openAiError(
+                    statusCode = 403,
+                    message = auth.reason,
+                    type = "permission_error",
+                    code = "modality_not_granted",
+                )
+            }
+
+            is BearerAuthResult.Authorized -> {
+                HttpResult.Buffered.openAiError(
+                    statusCode = 501,
+                    message = "Endpoint ${request.path} authorized for ${auth.client.appName} (implementation pending Phase 4)",
+                    type = "not_implemented_error",
+                )
+            }
         }
     }
 

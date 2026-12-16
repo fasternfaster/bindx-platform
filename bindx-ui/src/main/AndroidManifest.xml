@@ -14,6 +14,7 @@
     <queries>
         <package android:name="org.bindx.runtime" />
         <provider android:authorities="org.bindx.runtime.modelfolder" />
+        <provider android:authorities="org.bindx.runtime.localapiclients" />
         <intent>
             <action android:name="org.bindx.runtime.service.BIND" />
         </intent>

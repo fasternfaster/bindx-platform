@@ -1029,7 +1029,24 @@ class BindXService : Service() {
 
         var handed = false
         try {
-            val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = effectiveRequest.modality)
+            val rawSession = effectiveRequest.sessionId
+            val isVirtualWebApi = rawSession?.startsWith(org.bindx.runtime.data.db.WEB_API_CLIENT_PACKAGE_PREFIX) == true
+            val virtualPkg = if (isVirtualWebApi) rawSession!!.substringBefore("|") else null
+            val requestForExecution = if (isVirtualWebApi) {
+                val inner = rawSession!!.substringAfter("|", "")
+                effectiveRequest.copy(sessionId = inner.ifBlank { null })
+            } else {
+                effectiveRequest
+            }
+            val authResult = if (virtualPkg != null) {
+                app.appAuthenticator.authenticateVirtualWebApiClient(
+                    callingUid = callingUid,
+                    virtualPackageName = virtualPkg,
+                    requiredModality = requestForExecution.modality,
+                )
+            } else {
+                app.appAuthenticator.authenticateCaller(callingUid, requiredModality = requestForExecution.modality)
+            }
             when (authResult) {
                 is AppAuthenticator.AuthResult.RequiresConsent -> {
                     // Escalate dynamically for the requested modality; include remembered session modalities
@@ -1106,7 +1123,7 @@ class BindXService : Service() {
                     val canonicalRequest = CanonicalSessionId.apply(
                         callingUid = callingUid,
                         packageName = authResult.app.packageName,
-                        request = effectiveRequest,
+                        request = requestForExecution,
                     )
                     inferencePipeline.executeApprovedInference(
                         appInfo = authResult.app,

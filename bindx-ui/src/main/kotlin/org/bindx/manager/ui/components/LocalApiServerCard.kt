@@ -377,6 +377,8 @@ fun LocalApiServerCard(
                     }
                 }
 
+                LocalApiClientsSection(app = app, baseUrl = displayBaseUrl)
+
                 extraContent()
             }
         }

@@ -13,6 +13,7 @@ import org.bindx.manager.cloud.EndpointLivenessChecker
 import org.bindx.manager.cloud.KeyStoreVault
 import org.bindx.manager.cloud.SearchProviderRepository
 import org.bindx.manager.cloud.WebApiRepository
+import org.bindx.manager.server.LocalApiClientStore
 import org.bindx.manager.ui.components.playground.PlaygroundChatMessage
 
 class ModelManagerApp : Application() {
@@ -20,6 +21,7 @@ class ModelManagerApp : Application() {
     val vault by lazy { KeyStoreVault(this) }
     val webApiRepo by lazy { WebApiRepository(this, vault) }
     val searchProviderRepo by lazy { SearchProviderRepository(this, vault) }
+    val localApiClientStore by lazy { LocalApiClientStore(this) }
     val livenessChecker by lazy { EndpointLivenessChecker(webApiRepo, vault, this) }
     val playgroundChatMessages = mutableStateListOf<PlaygroundChatMessage>()
     val playgroundVisionMessages = mutableStateListOf<PlaygroundChatMessage>()
