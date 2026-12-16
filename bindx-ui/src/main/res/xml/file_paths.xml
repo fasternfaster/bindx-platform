@@ -2,5 +2,6 @@
 <paths>
     <cache-path name="shared_images" path="images/" />
     <cache-path name="diffusion_previews" path="diffusion_previews/" />
+    <cache-path name="server_certs" path="server_certs/" />
     <files-path name="generated_images" path="generated_images/" />
 </paths>
