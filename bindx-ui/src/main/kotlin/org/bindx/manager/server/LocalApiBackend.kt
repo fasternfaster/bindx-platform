@@ -18,7 +18,9 @@ import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
+import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.common.WebApiModelIds
+import org.bindx.runtime.common.audio.AudioDecoder
 import org.json.JSONArray
 
 data class LocalApiModelEntry(
@@ -45,6 +47,20 @@ data class LocalApiTextRequest(
     val visionImages: List<DecodedVisionImage> = emptyList(),
 )
 
+data class LocalApiSttRequest(
+    val requestId: String,
+    val virtualPackageName: String,
+    val modelId: String?,
+    val wav16kMonoBytes: ByteArray,
+    val language: String?,
+    val allowWebApi: Boolean,
+)
+
+data class LocalApiSttResult(
+    val text: String,
+    val error: String? = null,
+)
+
 /**
  * Abstraction over BindX IPC so OpenAI HTTP endpoints can be unit-tested on JVM
  * and wired to BindXClient inside LocalApiServerService.
@@ -56,6 +72,9 @@ interface LocalApiBackend {
     ): List<LocalApiModelEntry>
 
     fun streamText(request: LocalApiTextRequest): Flow<InferenceEvent>
+
+    suspend fun transcribeAudio(request: LocalApiSttRequest): LocalApiSttResult =
+        LocalApiSttResult(text = "", error = "STT backend not configured")
 
     fun cancel(requestId: String)
 }
@@ -192,6 +211,36 @@ class BindXLocalApiBackend(
                 }
             },
         )
+    }
+
+    override suspend fun transcribeAudio(request: LocalApiSttRequest): LocalApiSttResult {
+        val c = ensureConnected()
+            ?: return LocalApiSttResult(text = "", error = "BindX runtime service is not connected")
+        val dataUri = AudioDecoder.encodeWavToDataUri(request.wav16kMonoBytes)
+        val attributedSession = "${request.virtualPackageName}|stt-${UUID.randomUUID()}"
+        var sttReq = InferenceRequest(
+            requestId = request.requestId,
+            prompt = dataUri,
+            modality = Modality.STT,
+            preferredModelId = request.modelId?.takeIf { it.isNotBlank() },
+            executionMode = ExecutionMode.INTERACTIVE,
+            allowWebApi = request.allowWebApi,
+            sessionId = attributedSession,
+            textParams = TextGenerationParams(maxTokens = 1024),
+        )
+        if (dataUri.length > 64 * 1024) {
+            sttReq = TextPipeHelper.createPipedRequest(sttReq)
+        }
+        val transcript = StringBuilder()
+        var errMsg: String? = null
+        c.streamEvents(sttReq).collect { event ->
+            when (event) {
+                is InferenceEvent.Token -> transcript.append(event.text)
+                is InferenceEvent.Error -> errMsg = event.message
+                else -> Unit
+            }
+        }
+        return LocalApiSttResult(text = transcript.toString().trim(), error = errMsg)
     }
 
     override fun cancel(requestId: String) {

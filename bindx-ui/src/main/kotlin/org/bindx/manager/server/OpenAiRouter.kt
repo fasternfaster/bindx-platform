@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.UUID
 import org.bindx.client.InferenceEvent
 import org.bindx.runtime.common.WebApiModelIds
+import org.json.JSONObject
 
 /**
  * OpenAI-compatible HTTP router (SEC-08.4 – SEC-08.7).
@@ -55,6 +56,7 @@ class OpenAiRouter(
             "/v1/models" -> handleModels(authorized, allowProxy)
             "/v1/chat/completions" -> handleChatCompletions(request, authorized, allowProxy)
             "/v1/responses" -> handleResponses(request, authorized, allowProxy)
+            "/v1/audio/transcriptions" -> handleAudioTranscriptions(request, authorized, allowProxy)
             else -> HttpResult.Buffered.openAiError(
                 501,
                 "Endpoint ${request.path} not yet implemented",
@@ -450,6 +452,70 @@ class OpenAiRouter(
                 completionTokens = completionTokens,
             )
             HttpResult.Buffered.json(200, json)
+        }
+    }
+
+    private suspend fun handleAudioTranscriptions(
+        request: HttpRequest,
+        auth: BearerAuthResult.Authorized,
+        allowProxy: Boolean,
+    ): HttpResult {
+        val parts = try {
+            OpenAiAudioCodec.parseMultipartFormData(request.header("content-type"), request.body)
+        } catch (e: Exception) {
+            return HttpResult.Buffered.openAiError(400, "Invalid multipart/form-data: ${e.message}")
+        }
+
+        val filePart = parts["file"]
+            ?: return HttpResult.Buffered.openAiError(400, "Missing required multipart field: file")
+        val model = parts["model"]?.textUtf8()?.trim()?.takeIf { it.isNotEmpty() }
+        val language = parts["language"]?.textUtf8()?.trim()?.takeIf { it.isNotEmpty() }
+        val responseFormat = parts["response_format"]?.textUtf8()?.trim()?.lowercase().orEmpty().ifEmpty { "json" }
+
+        if (model != null && WebApiModelIds.isWebApiUri(model) && !allowProxy) {
+            return HttpResult.Buffered.openAiError(
+                403,
+                "External Web API model \"$model\" is blocked because Proxy External Web APIs (Auditing Only) is OFF.",
+                type = "permission_error",
+                code = "upstream_proxy_disabled",
+            )
+        }
+
+        val normalized = try {
+            OpenAiAudioCodec.normalizeTo16kMonoWav(filePart.bytes)
+        } catch (e: Exception) {
+            return HttpResult.Buffered.openAiError(400, "Failed to decode audio file: ${e.message}")
+        }
+
+        val sttReq = LocalApiSttRequest(
+            requestId = "stt-${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            virtualPackageName = auth.client.virtualPackageName,
+            modelId = model,
+            wav16kMonoBytes = normalized.wav16kMono,
+            language = language,
+            allowWebApi = allowProxy,
+        )
+        val result = backend.transcribeAudio(sttReq)
+        if (result.error != null) {
+            return HttpResult.Buffered.openAiError(500, result.error, type = "server_error")
+        }
+
+        return when (responseFormat) {
+            "text" -> HttpResult.Buffered.text(200, result.text)
+            "verbose_json" -> {
+                val json = JSONObject().apply {
+                    put("task", "transcribe")
+                    put("language", language ?: "en")
+                    put("duration", normalized.durationSec)
+                    put("text", result.text)
+                }.toString()
+                HttpResult.Buffered.json(200, json)
+            }
+
+            else -> {
+                val json = JSONObject().put("text", result.text).toString()
+                HttpResult.Buffered.json(200, json)
+            }
         }
     }
 
