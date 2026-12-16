@@ -140,6 +140,8 @@ class LocalHttpServer(
         HttpResult.Buffered.openAiError(404, "Not found: ${it.path}", type = "not_found_error")
     },
     private val onActiveConnectionsChanged: (Int) -> Unit = {},
+    private val onRequestCompleted: (method: String, path: String, statusCode: Int, durationMs: Long, detail: String?) -> Unit =
+        { _, _, _, _, _ -> },
 ) {
     private var serverSocket: ServerSocket? = null
     private var scope: CoroutineScope? = null
@@ -207,8 +209,26 @@ class LocalHttpServer(
             val output = BufferedOutputStream(socket.getOutputStream())
             val request = readHttpRequest(input) ?: return
 
+            val startedMs = System.currentTimeMillis()
             val result = handleBuiltInOrRoute(request)
-            writeHttpResult(output, request, result)
+            val statusCode = when (result) {
+                is HttpResult.Buffered -> result.statusCode
+                is HttpResult.Streaming -> result.statusCode
+            }
+            val detail = when (result) {
+                is HttpResult.Buffered -> if (result.statusCode >= 400) {
+                    result.body.toString(Charsets.UTF_8).take(160)
+                } else {
+                    null
+                }
+                is HttpResult.Streaming -> "stream"
+            }
+            try {
+                writeHttpResult(output, request, result)
+            } finally {
+                val elapsed = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
+                onRequestCompleted(request.method, request.path, statusCode, elapsed, detail)
+            }
         } catch (_: IOException) {
             // Client disconnected or socket closed during read/write
         } finally {

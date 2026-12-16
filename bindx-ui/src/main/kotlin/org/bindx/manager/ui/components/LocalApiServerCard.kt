@@ -29,6 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +61,7 @@ fun LocalApiServerCard(
     var expanded by remember { mutableStateOf(false) }
 
     val status by LocalApiServerStateHolder.status.collectAsState()
+    val recentRequests by LocalApiServerStateHolder.recentRequests.collectAsState()
     val previewHost = remember(config.bindScope, status.running, status.hostDisplay) {
         if (status.running) status.hostDisplay else NetworkAddressResolver.getDisplayHostForScope(config.bindScope)
     }
@@ -431,6 +435,107 @@ fun LocalApiServerCard(
                 }
 
                 LocalApiClientsSection(app = app, baseUrl = displayBaseUrl)
+
+                // Live Recent Requests Log
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = Color(0xFF2B2B2B))
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Recent Requests (${recentRequests.size})",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    if (recentRequests.isNotEmpty()) {
+                        TextButton(
+                            onClick = { LocalApiServerStateHolder.clearRecentRequests() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text("Clear", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                        }
+                    }
+                }
+                if (recentRequests.isEmpty()) {
+                    Text(
+                        text = "No requests received yet.",
+                        fontSize = 11.sp,
+                        color = Color(0xFF888888),
+                    )
+                } else {
+                    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        recentRequests.take(10).forEach { entry ->
+                            val statusBg = when {
+                                entry.statusCode in 200..299 -> Color(0xFF0E3A24)
+                                entry.statusCode in 400..499 -> Color(0xFF3E2D12)
+                                else -> Color(0xFF421D1D)
+                            }
+                            val statusFg = when {
+                                entry.statusCode in 200..299 -> Color(0xFF00E676)
+                                entry.statusCode in 400..499 -> Color(0xFFFFD54F)
+                                else -> Color(0xFFFF8A80)
+                            }
+                            Surface(
+                                color = Color(0xFF141414),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Surface(color = statusBg, shape = RoundedCornerShape(4.dp)) {
+                                                Text(
+                                                    text = entry.statusCode.toString(),
+                                                    color = statusFg,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = "${entry.method} ${entry.path}",
+                                                color = Color.White,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            text = "${timeFmt.format(Date(entry.timestampMs))} • ${entry.durationMs}ms",
+                                            color = Color(0xFF888888),
+                                            fontSize = 10.sp,
+                                        )
+                                    }
+                                    entry.detail?.takeIf { it.isNotBlank() }?.let { d ->
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = d,
+                                            color = if (entry.statusCode >= 400) Color(0xFFFF8A80) else Color(0xFF80D8FF),
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 extraContent()
             }

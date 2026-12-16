@@ -41,9 +41,26 @@ data class LocalApiServerStatus(
     val healthUrl: String get() = "$originUrl/health"
 }
 
+data class LocalApiRequestLogEntry(
+    val id: Long,
+    val timestampMs: Long,
+    val method: String,
+    val path: String,
+    val statusCode: Int,
+    val clientName: String? = null,
+    val detail: String? = null,
+    val durationMs: Long = 0L,
+)
+
 object LocalApiServerStateHolder {
+    private const val MAX_LOG_ENTRIES = 25
+    private val nextLogId = java.util.concurrent.atomic.AtomicLong(1L)
+
     private val _status = MutableStateFlow(LocalApiServerStatus())
     val status: StateFlow<LocalApiServerStatus> = _status.asStateFlow()
+
+    private val _recentRequests = MutableStateFlow<List<LocalApiRequestLogEntry>>(emptyList())
+    val recentRequests: StateFlow<List<LocalApiRequestLogEntry>> = _recentRequests.asStateFlow()
 
     fun update(transform: (LocalApiServerStatus) -> LocalApiServerStatus) {
         _status.value = transform(_status.value)
@@ -51,6 +68,31 @@ object LocalApiServerStateHolder {
 
     fun set(newStatus: LocalApiServerStatus) {
         _status.value = newStatus
+    }
+
+    fun recordRequest(
+        method: String,
+        path: String,
+        statusCode: Int,
+        clientName: String? = null,
+        detail: String? = null,
+        durationMs: Long = 0L,
+    ) {
+        val entry = LocalApiRequestLogEntry(
+            id = nextLogId.getAndIncrement(),
+            timestampMs = System.currentTimeMillis(),
+            method = method,
+            path = path,
+            statusCode = statusCode,
+            clientName = clientName,
+            detail = detail,
+            durationMs = durationMs,
+        )
+        _recentRequests.value = (listOf(entry) + _recentRequests.value).take(MAX_LOG_ENTRIES)
+    }
+
+    fun clearRecentRequests() {
+        _recentRequests.value = emptyList()
     }
 }
 

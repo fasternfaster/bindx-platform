@@ -101,6 +101,16 @@ class LocalApiServerService : Service() {
                     LocalApiServerStateHolder.update { it.copy(activeClientCount = count) }
                     updateNotification(LocalApiServerStateHolder.status.value)
                 },
+                onRequestCompleted = { method, path, statusCode, durationMs, detail ->
+                    LocalApiServerStateHolder.recordRequest(
+                        method = method,
+                        path = path,
+                        statusCode = statusCode,
+                        detail = detail,
+                        durationMs = durationMs,
+                    )
+                    Log.i(TAG, "HTTP $method $path -> $statusCode (${durationMs}ms)${detail?.let { " | $it" }.orEmpty()}")
+                },
             )
             server.start()
             httpServer = server

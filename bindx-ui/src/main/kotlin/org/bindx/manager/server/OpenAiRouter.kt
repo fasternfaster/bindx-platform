@@ -21,13 +21,14 @@ class OpenAiRouter(
 ) : HttpRouter {
 
     override suspend fun route(request: HttpRequest): HttpResult {
+        val normalizedPath = normalizeApiPath(request.path)
         val requiredModality = when {
-            request.path == "/v1/models" && request.method == "GET" -> null
-            request.path == "/v1/chat/completions" && request.method == "POST" -> "TEXT_LLM"
-            request.path == "/v1/responses" && request.method == "POST" -> "TEXT_LLM"
-            request.path == "/v1/audio/transcriptions" && request.method == "POST" -> "SPEECH_TO_TEXT"
-            request.path == "/v1/audio/speech" && request.method == "POST" -> "TEXT_TO_SPEECH"
-            request.path == "/v1/images/generations" && request.method == "POST" -> "TEXT_TO_IMAGE"
+            normalizedPath == "/v1/models" && request.method == "GET" -> null
+            normalizedPath == "/v1/chat/completions" && request.method == "POST" -> "TEXT_LLM"
+            normalizedPath == "/v1/responses" && request.method == "POST" -> "TEXT_LLM"
+            normalizedPath == "/v1/audio/transcriptions" && request.method == "POST" -> "SPEECH_TO_TEXT"
+            normalizedPath == "/v1/audio/speech" && request.method == "POST" -> "TEXT_TO_SPEECH"
+            normalizedPath == "/v1/images/generations" && request.method == "POST" -> "TEXT_TO_IMAGE"
             else -> return HttpResult.Buffered.openAiError(
                 404,
                 "Unknown endpoint: ${request.method} ${request.path}",
@@ -54,7 +55,7 @@ class OpenAiRouter(
 
         val allowProxy = allowUpstreamWebApiProxyProvider()
 
-        return when (request.path) {
+        return when (normalizedPath) {
             "/v1/models" -> handleModels(authorized, allowProxy)
             "/v1/chat/completions" -> handleChatCompletions(request, authorized, allowProxy)
             "/v1/responses" -> handleResponses(request, authorized, allowProxy)
@@ -656,4 +657,27 @@ class OpenAiRouter(
 
     private fun hasVisionGrant(auth: BearerAuthResult.Authorized): Boolean =
         auth.grantedModalities.any { LocalApiClientStore.normalizeModalityAlias(it) == "VISION" }
+
+    companion object {
+        /**
+         * Normalizes OpenAI paths so clients configured with either `http://host:port` or
+         * `http://host:port/v1` (or accidental `/v1/v1/...` or trailing `/`) all route cleanly.
+         */
+        internal fun normalizeApiPath(rawPath: String): String {
+            var p = rawPath.trim().replace(Regex("/{2,}"), "/").trimEnd('/')
+            if (p.isEmpty()) return "/"
+            while (p.startsWith("/v1/v1/")) {
+                p = p.removePrefix("/v1")
+            }
+            return when (p) {
+                "/models" -> "/v1/models"
+                "/chat/completions" -> "/v1/chat/completions"
+                "/responses" -> "/v1/responses"
+                "/audio/transcriptions" -> "/v1/audio/transcriptions"
+                "/audio/speech" -> "/v1/audio/speech"
+                "/images/generations" -> "/v1/images/generations"
+                else -> p
+            }
+        }
+    }
 }
