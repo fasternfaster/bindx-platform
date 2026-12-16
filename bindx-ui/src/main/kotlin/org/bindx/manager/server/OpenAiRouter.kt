@@ -154,6 +154,19 @@ class OpenAiRouter(
             emptyList()
         }
 
+        val requestChars = (parsed.chatMessagesJson.length) + (parsed.toolsJson?.length ?: 0)
+        val estimatedTokens = (requestChars / 3.5).toInt()
+        val targetModelMeta = resolveModelMeta(parsed.model, auth, allowProxy)
+        if (targetModelMeta != null && targetModelMeta.contextWindow > 0 && estimatedTokens >= targetModelMeta.contextWindow) {
+            val kb = "%.1f".format(request.body.size / 1024.0)
+            return HttpResult.Buffered.openAiError(
+                statusCode = 400,
+                message = "Prompt (~$estimatedTokens tokens, $kb KB) exceeds the context window (${targetModelMeta.contextWindow} tokens) configured for \"${targetModelMeta.id}\". Increase this model's context length in BindX -> Models -> Tuning, or reduce prompt/tools size.",
+                type = "invalid_request_error",
+                code = "context_length_exceeded",
+            )
+        }
+
         val requestId = "chatcmpl-${UUID.randomUUID().toString().replace("-", "").take(20)}"
         val created = System.currentTimeMillis() / 1000L
         val modelLabel = parsed.model ?: "bindx-default"
@@ -302,12 +315,19 @@ class OpenAiRouter(
 
                             is InferenceEvent.Error -> {
                                 finishReason = "error"
+                                val enriched = enrichEngineError(
+                                    rawMessage = event.message,
+                                    modelId = modelLabel,
+                                    contextWindow = targetModelMeta?.contextWindow,
+                                    requestBytes = request.body.size,
+                                    estimatedTokens = estimatedTokens,
+                                )
                                 LocalApiServerStateHolder.recordRequest(
                                     method = "STREAM",
                                     path = request.path,
                                     statusCode = 500,
                                     clientName = auth.client.appName,
-                                    detail = event.message,
+                                    detail = enriched,
                                 )
                             }
 
@@ -353,7 +373,14 @@ class OpenAiRouter(
             }
 
             if (errorMessage != null) {
-                return HttpResult.Buffered.openAiError(500, errorMessage!!, type = "server_error")
+                val enriched = enrichEngineError(
+                    rawMessage = errorMessage!!,
+                    modelId = modelLabel,
+                    contextWindow = targetModelMeta?.contextWindow,
+                    requestBytes = request.body.size,
+                    estimatedTokens = estimatedTokens,
+                )
+                return HttpResult.Buffered.openAiError(500, enriched, type = "server_error")
             }
 
             val (reasoning, content) = OpenAiTextCodec.splitThinkingAndContent(rawOut.toString())
@@ -407,6 +434,19 @@ class OpenAiRouter(
             }
         } else {
             emptyList()
+        }
+
+        val requestChars = (parsed.chatMessagesJson?.length ?: parsed.prompt.length) + (parsed.toolsJson?.length ?: 0)
+        val estimatedTokens = (requestChars / 3.5).toInt()
+        val targetModelMeta = resolveModelMeta(parsed.model, auth, allowProxy)
+        if (targetModelMeta != null && targetModelMeta.contextWindow > 0 && estimatedTokens >= targetModelMeta.contextWindow) {
+            val kb = "%.1f".format(request.body.size / 1024.0)
+            return HttpResult.Buffered.openAiError(
+                statusCode = 400,
+                message = "Prompt (~$estimatedTokens tokens, $kb KB) exceeds the context window (${targetModelMeta.contextWindow} tokens) configured for \"${targetModelMeta.id}\". Increase this model's context length in BindX -> Models -> Tuning, or reduce prompt/tools size.",
+                type = "invalid_request_error",
+                code = "context_length_exceeded",
+            )
         }
 
         val responseId = "resp_${UUID.randomUUID().toString().replace("-", "").take(20)}"
@@ -491,7 +531,14 @@ class OpenAiRouter(
                 }
             }
             if (errorMessage != null) {
-                return HttpResult.Buffered.openAiError(500, errorMessage!!, type = "server_error")
+                val enriched = enrichEngineError(
+                    rawMessage = errorMessage!!,
+                    modelId = modelLabel,
+                    contextWindow = targetModelMeta?.contextWindow,
+                    requestBytes = request.body.size,
+                    estimatedTokens = estimatedTokens,
+                )
+                return HttpResult.Buffered.openAiError(500, enriched, type = "server_error")
             }
             val (reasoning, content) = OpenAiTextCodec.splitThinkingAndContent(rawOut.toString())
             val json = OpenAiTextCodec.encodeResponsesJson(
@@ -715,6 +762,39 @@ class OpenAiRouter(
             put("data", dataArr)
         }.toString()
         return HttpResult.Buffered.json(200, responseJson)
+    }
+
+    private suspend fun resolveModelMeta(
+        requestedModelId: String?,
+        auth: BearerAuthResult.Authorized,
+        allowProxy: Boolean,
+    ): LocalApiModelEntry? {
+        val models = runCatching {
+            backend.listModels(
+                grantedModalities = auth.grantedModalities,
+                allowUpstreamWebApiProxy = allowProxy,
+            )
+        }.getOrNull().orEmpty()
+        if (models.isEmpty()) return null
+        return models.firstOrNull { !requestedModelId.isNullOrBlank() && it.id == requestedModelId }
+            ?: models.firstOrNull { it.isResident }
+            ?: models.firstOrNull { LocalApiClientStore.normalizeModalityAlias(it.modality) == "TEXT_LLM" }
+    }
+
+    private fun enrichEngineError(
+        rawMessage: String,
+        modelId: String,
+        contextWindow: Int?,
+        requestBytes: Int,
+        estimatedTokens: Int,
+    ): String {
+        if (!rawMessage.contains("failed to produce tokens", ignoreCase = true)) {
+            return rawMessage
+        }
+        val kb = "%.1f".format(requestBytes / 1024.0)
+        val ctxPart = contextWindow?.let { "model \"$modelId\" n_ctx=$it" } ?: "model \"$modelId\""
+        return "Context window likely exceeded or prompt rejected ($kb KB, ~$estimatedTokens est. tokens; $ctxPart). " +
+            "Increase this model's context length in BindX -> Models -> Tuning or reduce prompt/tools size."
     }
 
     private fun hasVisionGrant(auth: BearerAuthResult.Authorized): Boolean =

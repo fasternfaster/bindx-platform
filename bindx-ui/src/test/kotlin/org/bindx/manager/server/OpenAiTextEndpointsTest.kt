@@ -234,6 +234,50 @@ class OpenAiTextEndpointsTest {
     }
 
     @Test
+    fun `returns 400 context_length_exceeded when prompt exceeds model contextWindow`() {
+        val store = LocalApiClientStore(InMemoryBackingStore())
+        val key = store.createClient("Hermes", listOf("TEXT_LLM")).apiKey
+        val backend = FakeBackend(
+            models = listOf(
+                LocalApiModelEntry("small-ctx-model.gguf", "bindx-local", "TEXT_LLM", isCloud = false, contextWindow = 100),
+            ),
+        )
+
+        val server = LocalHttpServer(
+            bindAddress = "127.0.0.1",
+            port = 0,
+            sslContext = null,
+            serverInstanceId = "inst-ctx",
+            router = OpenAiRouter(store, backend, allowUpstreamWebApiProxyProvider = { false }),
+        )
+        server.start()
+        try {
+            val http = OkHttpClient()
+            val hugePrompt = "word ".repeat(300) // ~1500 chars (~428 est tokens > 100 n_ctx)
+            val body = """
+                {
+                  "model": "small-ctx-model.gguf",
+                  "messages": [{"role": "user", "content": "$hugePrompt"}]
+                }
+            """.trimIndent()
+            val req = Request.Builder()
+                .url("http://127.0.0.1:${server.actualPort}/v1/chat/completions")
+                .header("Authorization", "Bearer $key")
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                assertEquals(400, resp.code)
+                val errBody = resp.body!!.string()
+                assertTrue(errBody.contains("context_length_exceeded"))
+                assertTrue(errBody.contains("100 tokens"))
+                assertTrue(errBody.contains("BindX -> Models -> Tuning"))
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun `normalizes paths with or without v1 prefix and double v1`() {
         assertEquals("/v1/models", OpenAiRouter.normalizeApiPath("/models"))
         assertEquals("/v1/models", OpenAiRouter.normalizeApiPath("/v1/models/"))
