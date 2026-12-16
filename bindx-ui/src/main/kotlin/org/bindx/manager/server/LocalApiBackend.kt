@@ -1,0 +1,201 @@
+package org.bindx.manager.server
+
+import android.content.Context
+import android.content.ServiceConnection
+import android.util.Log
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.withTimeoutOrNull
+import org.bindx.client.BindXClient
+import org.bindx.client.InferenceEvent
+import org.bindx.core.BindXError
+import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
+import org.bindx.runtime.common.WebApiModelIds
+import org.json.JSONArray
+
+data class LocalApiModelEntry(
+    val id: String,
+    val ownedBy: String,
+    val modality: String,
+    val isCloud: Boolean,
+    val createdEpochSec: Long = System.currentTimeMillis() / 1000L,
+)
+
+data class LocalApiTextRequest(
+    val requestId: String,
+    val virtualPackageName: String,
+    val modelId: String?,
+    val prompt: String,
+    val systemPrompt: String?,
+    val chatMessagesJson: String?,
+    val toolsJson: String?,
+    val temperature: Float?,
+    val topP: Float?,
+    val maxTokens: Int?,
+    val maxThoughtTokens: Int?,
+    val allowWebApi: Boolean,
+    val imageDataList: List<ByteArray> = emptyList(),
+)
+
+/**
+ * Abstraction over BindX IPC so OpenAI HTTP endpoints can be unit-tested on JVM
+ * and wired to BindXClient inside LocalApiServerService.
+ */
+interface LocalApiBackend {
+    suspend fun listModels(
+        grantedModalities: Set<String>,
+        allowUpstreamWebApiProxy: Boolean,
+    ): List<LocalApiModelEntry>
+
+    fun streamText(request: LocalApiTextRequest): Flow<InferenceEvent>
+
+    fun cancel(requestId: String)
+}
+
+/**
+ * Production implementation backed by org.bindx.client.BindXClient over signature-verified AIDL.
+ */
+class BindXLocalApiBackend(
+    private val context: Context,
+) : LocalApiBackend {
+
+    @Volatile
+    private var client: BindXClient? = null
+
+    @Volatile
+    private var connection: ServiceConnection? = null
+
+    private suspend fun ensureConnected(): BindXClient? {
+        val existing = client
+        if (existing != null) return existing
+        val deferred = CompletableDeferred<BindXClient?>()
+        val conn = BindXClient.connect(
+            context = context,
+            requestedModalities = setOf(
+                Modality.TEXT_LLM,
+                Modality.VISION,
+                Modality.STT,
+                Modality.TTS,
+                Modality.TEXT_TO_IMAGE,
+            ),
+            onReady = { readyClient ->
+                client = readyClient
+                if (!deferred.isCompleted) deferred.complete(readyClient)
+            },
+            onError = { err ->
+                Log.w(TAG, "BindXClient connect error: ${err.message}")
+                if (!deferred.isCompleted) deferred.complete(null)
+            },
+        )
+        connection = conn
+        return withTimeoutOrNull(8_000L) { deferred.await() }
+    }
+
+    override suspend fun listModels(
+        grantedModalities: Set<String>,
+        allowUpstreamWebApiProxy: Boolean,
+    ): List<LocalApiModelEntry> {
+        val c = ensureConnected() ?: return emptyList()
+        val normalizedGrants = grantedModalities.map { LocalApiClientStore.normalizeModalityAlias(it) }.toSet()
+        val hubModalities = buildList {
+            if ("TEXT_LLM" in normalizedGrants) add(Modality.TEXT_LLM)
+            if ("VISION" in normalizedGrants) add(Modality.VISION)
+            if ("SPEECH_TO_TEXT" in normalizedGrants) add(Modality.STT)
+            if ("TEXT_TO_SPEECH" in normalizedGrants) add(Modality.TTS)
+            if ("TEXT_TO_IMAGE" in normalizedGrants) add(Modality.TEXT_TO_IMAGE)
+        }.ifEmpty { listOf(Modality.TEXT_LLM) }
+
+        val seen = linkedMapOf<String, LocalApiModelEntry>()
+        for (mod in hubModalities) {
+            val rawJson = runCatching { c.getAvailableModelsJson(mod) }.getOrNull().orEmpty()
+            if (rawJson.isBlank()) continue
+            runCatching {
+                val arr = JSONArray(rawJson)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val id = obj.optString("modelId").ifBlank { obj.optString("id") }
+                    if (id.isBlank()) continue
+                    val isCloud = obj.optBoolean("isCloud", false) || WebApiModelIds.isWebApiUri(id)
+                    if (isCloud && !allowUpstreamWebApiProxy) continue
+                    val owner = if (isCloud) {
+                        obj.optString("providerName").ifBlank { "bindx-web-api" }
+                    } else {
+                        "bindx-local"
+                    }
+                    seen.putIfAbsent(
+                        id,
+                        LocalApiModelEntry(
+                            id = id,
+                            ownedBy = owner,
+                            modality = obj.optString("modality", mod),
+                            isCloud = isCloud,
+                        ),
+                    )
+                }
+            }
+        }
+        return seen.values.toList()
+    }
+
+    override fun streamText(request: LocalApiTextRequest): Flow<InferenceEvent> = flow {
+        val c = ensureConnected()
+        if (c == null) {
+            emit(InferenceEvent.Error(BindXError.ERROR_INTERNAL, "BindX runtime service is not connected"))
+            return@flow
+        }
+        val textParams = TextGenerationParams(
+            temperature = request.temperature ?: 0.7f,
+            topP = request.topP ?: 0.9f,
+            maxTokens = request.maxTokens ?: 1024,
+        )
+        val attributedSession = "${request.virtualPackageName}|openai-${UUID.randomUUID()}"
+        val inferenceRequest = InferenceRequest(
+            requestId = request.requestId,
+            prompt = request.prompt,
+            systemPrompt = request.systemPrompt,
+            modality = if (request.imageDataList.isNotEmpty()) Modality.VISION else Modality.TEXT_LLM,
+            preferredModelId = request.modelId?.takeIf { it.isNotBlank() },
+            executionMode = ExecutionMode.INTERACTIVE,
+            allowWebApi = request.allowWebApi,
+            sessionId = attributedSession,
+            textParams = textParams,
+            maxThoughtTokens = request.maxThoughtTokens,
+            historyInPrompt = true,
+            chatMessagesJson = request.chatMessagesJson,
+            toolsJson = request.toolsJson,
+        )
+        emitAll(
+            c.streamEvents(inferenceRequest).onCompletion { cause ->
+                if (cause != null) {
+                    Log.d(TAG, "Stream ${request.requestId} ended with ${cause.javaClass.simpleName}")
+                }
+            },
+        )
+    }
+
+    override fun cancel(requestId: String) {
+        // Cancellation propagates via Flow collection cancellation -> BindXClient.streamEvents awaitClose -> service.cancelInference.
+    }
+
+    fun close() {
+        val conn = connection
+        connection = null
+        client = null
+        if (conn is BindXClient.Companion.ReconnectingServiceConnection) {
+            runCatching { conn.unbind() }
+        } else if (conn != null) {
+            runCatching { context.applicationContext.unbindService(conn) }
+        }
+    }
+
+    companion object {
+        private const val TAG = "BindXLocalApiBackend"
+    }
+}

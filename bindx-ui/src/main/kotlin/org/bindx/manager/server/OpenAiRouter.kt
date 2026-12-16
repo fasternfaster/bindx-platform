@@ -1,0 +1,417 @@
+package org.bindx.manager.server
+
+import java.io.IOException
+import java.util.UUID
+import org.bindx.client.InferenceEvent
+import org.bindx.runtime.common.WebApiModelIds
+
+/**
+ * OpenAI-compatible HTTP router (SEC-08.4 – SEC-08.7).
+ * Handles Bearer authentication, modality authorization, audit-only upstream proxy gating,
+ * SSE streaming with client-disconnect cancellation, and non-streaming JSON envelopes.
+ */
+class OpenAiRouter(
+    private val clientStore: LocalApiClientStore,
+    private val backend: LocalApiBackend,
+    private val allowUpstreamWebApiProxyProvider: () -> Boolean,
+    private val hubGrantLookup: ((String) -> HubClientGrant?)? = null,
+) : HttpRouter {
+
+    override suspend fun route(request: HttpRequest): HttpResult {
+        val requiredModality = when {
+            request.path == "/v1/models" && request.method == "GET" -> null
+            request.path == "/v1/chat/completions" && request.method == "POST" -> "TEXT_LLM"
+            request.path == "/v1/responses" && request.method == "POST" -> "TEXT_LLM"
+            request.path == "/v1/audio/transcriptions" && request.method == "POST" -> "SPEECH_TO_TEXT"
+            request.path == "/v1/audio/speech" && request.method == "POST" -> "TEXT_TO_SPEECH"
+            request.path == "/v1/images/generations" && request.method == "POST" -> "TEXT_TO_IMAGE"
+            else -> return HttpResult.Buffered.openAiError(
+                404,
+                "Unknown endpoint: ${request.method} ${request.path}",
+                type = "not_found_error",
+            )
+        }
+
+        val auth = clientStore.authorizeRequest(
+            authorizationHeader = request.header("authorization"),
+            requiredModality = requiredModality,
+            hubGrantLookup = hubGrantLookup,
+        )
+        val authorized = when (auth) {
+            is BearerAuthResult.Unauthorized -> {
+                return HttpResult.Buffered.openAiError(401, auth.reason, type = "authentication_error", code = "invalid_api_key")
+            }
+
+            is BearerAuthResult.Forbidden -> {
+                return HttpResult.Buffered.openAiError(403, auth.reason, type = "permission_error", code = "modality_not_granted")
+            }
+
+            is BearerAuthResult.Authorized -> auth
+        }
+
+        val allowProxy = allowUpstreamWebApiProxyProvider()
+
+        return when (request.path) {
+            "/v1/models" -> handleModels(authorized, allowProxy)
+            "/v1/chat/completions" -> handleChatCompletions(request, authorized, allowProxy)
+            "/v1/responses" -> handleResponses(request, authorized, allowProxy)
+            else -> HttpResult.Buffered.openAiError(
+                501,
+                "Endpoint ${request.path} not yet implemented",
+                type = "not_implemented_error",
+            )
+        }
+    }
+
+    private suspend fun handleModels(
+        auth: BearerAuthResult.Authorized,
+        allowProxy: Boolean,
+    ): HttpResult {
+        val models = backend.listModels(
+            grantedModalities = auth.grantedModalities,
+            allowUpstreamWebApiProxy = allowProxy,
+        )
+        return HttpResult.Buffered.json(200, OpenAiTextCodec.encodeModelsList(models))
+    }
+
+    private suspend fun handleChatCompletions(
+        request: HttpRequest,
+        auth: BearerAuthResult.Authorized,
+        allowProxy: Boolean,
+    ): HttpResult {
+        val parsed = try {
+            OpenAiTextCodec.parseChatCompletionRequest(request.body.toString(Charsets.UTF_8))
+        } catch (e: Exception) {
+            return HttpResult.Buffered.openAiError(400, "Invalid chat/completions JSON: ${e.message}")
+        }
+
+        if (parsed.model != null && WebApiModelIds.isWebApiUri(parsed.model) && !allowProxy) {
+            return HttpResult.Buffered.openAiError(
+                403,
+                "External Web API model \"${parsed.model}\" is blocked because Proxy External Web APIs (Auditing Only) is OFF.",
+                type = "permission_error",
+                code = "upstream_proxy_disabled",
+            )
+        }
+
+        val requestId = "chatcmpl-${UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val created = System.currentTimeMillis() / 1000L
+        val modelLabel = parsed.model ?: "bindx-default"
+        val textReq = LocalApiTextRequest(
+            requestId = requestId,
+            virtualPackageName = auth.client.virtualPackageName,
+            modelId = parsed.model,
+            prompt = parsed.prompt,
+            systemPrompt = parsed.systemPrompt,
+            chatMessagesJson = parsed.chatMessagesJson,
+            toolsJson = parsed.toolsJson,
+            temperature = parsed.temperature,
+            topP = parsed.topP,
+            maxTokens = parsed.maxTokens,
+            maxThoughtTokens = parsed.maxThoughtTokens,
+            allowWebApi = allowProxy,
+        )
+
+        return if (parsed.stream) {
+            HttpResult.Streaming(contentType = "text/event-stream; charset=utf-8") { writer ->
+                try {
+                    writer.writeSseData(
+                        OpenAiTextCodec.encodeChatCompletionChunkJson(
+                            id = requestId,
+                            createdEpochSec = created,
+                            model = modelLabel,
+                            role = "assistant",
+                        ),
+                    )
+                    var finishReason = "stop"
+                    var inThink = false
+                    backend.streamText(textReq).collect { event ->
+                        when (event) {
+                            is InferenceEvent.Token -> {
+                                val tok = event.text
+                                when {
+                                    tok.contains("<think>") && tok.contains("</think>") -> {
+                                        val before = tok.substringBefore("<think>")
+                                        if (before.isNotEmpty()) {
+                                            writer.writeSseData(
+                                                OpenAiTextCodec.encodeChatCompletionChunkJson(
+                                                    id = requestId,
+                                                    createdEpochSec = created,
+                                                    model = modelLabel,
+                                                    contentDelta = before,
+                                                ),
+                                            )
+                                        }
+                                        val between = tok.substringAfter("<think>").substringBefore("</think>")
+                                        if (between.isNotEmpty()) {
+                                            writer.writeSseData(
+                                                OpenAiTextCodec.encodeChatCompletionChunkJson(
+                                                    id = requestId,
+                                                    createdEpochSec = created,
+                                                    model = modelLabel,
+                                                    reasoningDelta = between,
+                                                ),
+                                            )
+                                        }
+                                        inThink = false
+                                        val after = tok.substringAfter("</think>")
+                                        if (after.isNotEmpty()) {
+                                            writer.writeSseData(
+                                                OpenAiTextCodec.encodeChatCompletionChunkJson(
+                                                    id = requestId,
+                                                    createdEpochSec = created,
+                                                    model = modelLabel,
+                                                    contentDelta = after,
+                                                ),
+                                            )
+                                        }
+                                    }
+
+                                    tok.contains("<think>") -> {
+                                        inThink = true
+                                        val after = tok.substringAfter("<think>")
+                                        if (after.isNotEmpty()) {
+                                            writer.writeSseData(
+                                                OpenAiTextCodec.encodeChatCompletionChunkJson(
+                                                    id = requestId,
+                                                    createdEpochSec = created,
+                                                    model = modelLabel,
+                                                    reasoningDelta = after,
+                                                ),
+                                            )
+                                        }
+                                    }
+
+                                    tok.contains("</think>") -> {
+                                        val before = tok.substringBefore("</think>")
+                                        if (before.isNotEmpty()) {
+                                            writer.writeSseData(
+                                                OpenAiTextCodec.encodeChatCompletionChunkJson(
+                                                    id = requestId,
+                                                    createdEpochSec = created,
+                                                    model = modelLabel,
+                                                    reasoningDelta = before,
+                                                ),
+                                            )
+                                        }
+                                        inThink = false
+                                        val after = tok.substringAfter("</think>")
+                                        if (after.isNotEmpty()) {
+                                            writer.writeSseData(
+                                                OpenAiTextCodec.encodeChatCompletionChunkJson(
+                                                    id = requestId,
+                                                    createdEpochSec = created,
+                                                    model = modelLabel,
+                                                    contentDelta = after,
+                                                ),
+                                            )
+                                        }
+                                    }
+
+                                    inThink -> {
+                                        writer.writeSseData(
+                                            OpenAiTextCodec.encodeChatCompletionChunkJson(
+                                                id = requestId,
+                                                createdEpochSec = created,
+                                                model = modelLabel,
+                                                reasoningDelta = tok,
+                                            ),
+                                        )
+                                    }
+
+                                    else -> {
+                                        writer.writeSseData(
+                                            OpenAiTextCodec.encodeChatCompletionChunkJson(
+                                                id = requestId,
+                                                createdEpochSec = created,
+                                                model = modelLabel,
+                                                contentDelta = tok,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+
+                            is InferenceEvent.Complete -> {
+                                finishReason = event.finishReason.ifBlank { "stop" }
+                            }
+
+                            is InferenceEvent.Error -> {
+                                finishReason = "error"
+                            }
+
+                            else -> Unit
+                        }
+                    }
+                    writer.writeSseData(
+                        OpenAiTextCodec.encodeChatCompletionChunkJson(
+                            id = requestId,
+                            createdEpochSec = created,
+                            model = modelLabel,
+                            finishReason = finishReason,
+                        ),
+                    )
+                    writer.writeSseData("[DONE]")
+                } catch (io: IOException) {
+                    backend.cancel(requestId)
+                    throw io
+                }
+            }
+        } else {
+            val rawOut = StringBuilder()
+            var promptTokens = 0
+            var completionTokens = 0
+            var finishReason = "stop"
+            var errorMessage: String? = null
+
+            backend.streamText(textReq).collect { event ->
+                when (event) {
+                    is InferenceEvent.Token -> rawOut.append(event.text)
+                    is InferenceEvent.Complete -> {
+                        promptTokens = event.promptTokens
+                        completionTokens = event.completionTokens
+                        finishReason = event.finishReason.ifBlank { "stop" }
+                    }
+
+                    is InferenceEvent.Error -> {
+                        errorMessage = event.message
+                    }
+
+                    else -> Unit
+                }
+            }
+
+            if (errorMessage != null) {
+                return HttpResult.Buffered.openAiError(500, errorMessage!!, type = "server_error")
+            }
+
+            val (reasoning, content) = OpenAiTextCodec.splitThinkingAndContent(rawOut.toString())
+            val json = OpenAiTextCodec.encodeChatCompletionJson(
+                id = requestId,
+                createdEpochSec = created,
+                model = modelLabel,
+                content = content,
+                reasoningContent = reasoning,
+                finishReason = finishReason,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+            )
+            HttpResult.Buffered.json(200, json)
+        }
+    }
+
+    private suspend fun handleResponses(
+        request: HttpRequest,
+        auth: BearerAuthResult.Authorized,
+        allowProxy: Boolean,
+    ): HttpResult {
+        val parsed = try {
+            OpenAiTextCodec.parseResponsesRequest(request.body.toString(Charsets.UTF_8))
+        } catch (e: Exception) {
+            return HttpResult.Buffered.openAiError(400, "Invalid responses JSON: ${e.message}")
+        }
+
+        if (parsed.model != null && WebApiModelIds.isWebApiUri(parsed.model) && !allowProxy) {
+            return HttpResult.Buffered.openAiError(
+                403,
+                "External Web API model \"${parsed.model}\" is blocked because Proxy External Web APIs (Auditing Only) is OFF.",
+                type = "permission_error",
+                code = "upstream_proxy_disabled",
+            )
+        }
+
+        val responseId = "resp_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val created = System.currentTimeMillis() / 1000L
+        val modelLabel = parsed.model ?: "bindx-default"
+        val textReq = LocalApiTextRequest(
+            requestId = responseId,
+            virtualPackageName = auth.client.virtualPackageName,
+            modelId = parsed.model,
+            prompt = parsed.prompt,
+            systemPrompt = parsed.instructions,
+            chatMessagesJson = parsed.chatMessagesJson,
+            toolsJson = parsed.toolsJson,
+            temperature = null,
+            topP = null,
+            maxTokens = parsed.maxOutputTokens,
+            maxThoughtTokens = parsed.maxThoughtTokens,
+            allowWebApi = allowProxy,
+        )
+
+        return if (parsed.stream) {
+            HttpResult.Streaming(contentType = "text/event-stream; charset=utf-8") { writer ->
+                try {
+                    val rawOut = StringBuilder()
+                    var promptTokens = 0
+                    var completionTokens = 0
+                    backend.streamText(textReq).collect { event ->
+                        when (event) {
+                            is InferenceEvent.Token -> {
+                                rawOut.append(event.text)
+                                writer.writeSseEvent(
+                                    "response.output_text.delta",
+                                    OpenAiTextCodec.encodeResponsesDeltaEvent(responseId, event.text),
+                                )
+                            }
+
+                            is InferenceEvent.Complete -> {
+                                promptTokens = event.promptTokens
+                                completionTokens = event.completionTokens
+                            }
+
+                            else -> Unit
+                        }
+                    }
+                    val (reasoning, content) = OpenAiTextCodec.splitThinkingAndContent(rawOut.toString())
+                    val finalResp = OpenAiTextCodec.encodeResponsesJson(
+                        id = responseId,
+                        createdEpochSec = created,
+                        model = modelLabel,
+                        outputText = content,
+                        reasoningText = reasoning,
+                        promptTokens = promptTokens,
+                        completionTokens = completionTokens,
+                    )
+                    writer.writeSseEvent(
+                        "response.completed",
+                        OpenAiTextCodec.encodeResponsesCompletedEvent(finalResp),
+                    )
+                } catch (io: IOException) {
+                    backend.cancel(responseId)
+                    throw io
+                }
+            }
+        } else {
+            val rawOut = StringBuilder()
+            var promptTokens = 0
+            var completionTokens = 0
+            var errorMessage: String? = null
+            backend.streamText(textReq).collect { event ->
+                when (event) {
+                    is InferenceEvent.Token -> rawOut.append(event.text)
+                    is InferenceEvent.Complete -> {
+                        promptTokens = event.promptTokens
+                        completionTokens = event.completionTokens
+                    }
+
+                    is InferenceEvent.Error -> errorMessage = event.message
+                    else -> Unit
+                }
+            }
+            if (errorMessage != null) {
+                return HttpResult.Buffered.openAiError(500, errorMessage!!, type = "server_error")
+            }
+            val (reasoning, content) = OpenAiTextCodec.splitThinkingAndContent(rawOut.toString())
+            val json = OpenAiTextCodec.encodeResponsesJson(
+                id = responseId,
+                createdEpochSec = created,
+                model = modelLabel,
+                outputText = content,
+                reasoningText = reasoning,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+            )
+            HttpResult.Buffered.json(200, json)
+        }
+    }
+}
