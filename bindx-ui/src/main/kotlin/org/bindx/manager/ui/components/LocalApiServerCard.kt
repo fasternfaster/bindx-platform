@@ -470,15 +470,24 @@ fun LocalApiServerCard(
                     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         recentRequests.take(10).forEach { entry ->
+                            val isInFlight = entry.statusCode == 0
                             val statusBg = when {
+                                isInFlight -> Color(0xFF1A2F42)
                                 entry.statusCode in 200..299 -> Color(0xFF0E3A24)
                                 entry.statusCode in 400..499 -> Color(0xFF3E2D12)
                                 else -> Color(0xFF421D1D)
                             }
                             val statusFg = when {
+                                isInFlight -> Color(0xFF80D8FF)
                                 entry.statusCode in 200..299 -> Color(0xFF00E676)
                                 entry.statusCode in 400..499 -> Color(0xFFFFD54F)
                                 else -> Color(0xFFFF8A80)
+                            }
+                            val statusText = if (isInFlight) "LIVE" else entry.statusCode.toString()
+                            val sizeLabel = when {
+                                entry.bodyBytes >= 1024 -> " • %.1fKB".format(entry.bodyBytes / 1024.0)
+                                entry.bodyBytes > 0 -> " • ${entry.bodyBytes}B"
+                                else -> ""
                             }
                             Surface(
                                 color = Color(0xFF141414),
@@ -498,7 +507,7 @@ fun LocalApiServerCard(
                                         ) {
                                             Surface(color = statusBg, shape = RoundedCornerShape(4.dp)) {
                                                 Text(
-                                                    text = entry.statusCode.toString(),
+                                                    text = statusText,
                                                     color = statusFg,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -515,7 +524,11 @@ fun LocalApiServerCard(
                                             )
                                         }
                                         Text(
-                                            text = "${timeFmt.format(Date(entry.timestampMs))} • ${entry.durationMs}ms",
+                                            text = if (isInFlight) {
+                                                "${timeFmt.format(Date(entry.timestampMs))}$sizeLabel"
+                                            } else {
+                                                "${timeFmt.format(Date(entry.timestampMs))}$sizeLabel • ${entry.durationMs}ms"
+                                            },
                                             color = Color(0xFF888888),
                                             fontSize = 10.sp,
                                         )

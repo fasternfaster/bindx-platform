@@ -46,7 +46,8 @@ data class LocalApiRequestLogEntry(
     val timestampMs: Long,
     val method: String,
     val path: String,
-    val statusCode: Int,
+    val statusCode: Int, // 0 = in-flight
+    val bodyBytes: Int = 0,
     val clientName: String? = null,
     val detail: String? = null,
     val durationMs: Long = 0L,
@@ -68,6 +69,48 @@ object LocalApiServerStateHolder {
 
     fun set(newStatus: LocalApiServerStatus) {
         _status.value = newStatus
+    }
+
+    fun startRequest(
+        method: String,
+        path: String,
+        bodyBytes: Int = 0,
+        detail: String? = null,
+    ): Long {
+        val id = nextLogId.getAndIncrement()
+        val entry = LocalApiRequestLogEntry(
+            id = id,
+            timestampMs = System.currentTimeMillis(),
+            method = method,
+            path = path,
+            statusCode = 0,
+            bodyBytes = bodyBytes,
+            detail = detail,
+            durationMs = 0L,
+        )
+        _recentRequests.value = (listOf(entry) + _recentRequests.value).take(MAX_LOG_ENTRIES)
+        return id
+    }
+
+    fun completeRequest(
+        id: Long,
+        statusCode: Int,
+        durationMs: Long,
+        detail: String? = null,
+    ) {
+        val current = _recentRequests.value
+        val updated = current.map { entry ->
+            if (entry.id == id) {
+                entry.copy(
+                    statusCode = statusCode,
+                    durationMs = durationMs,
+                    detail = detail ?: entry.detail,
+                )
+            } else {
+                entry
+            }
+        }
+        _recentRequests.value = updated
     }
 
     fun recordRequest(

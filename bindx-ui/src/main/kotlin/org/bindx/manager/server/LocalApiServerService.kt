@@ -101,15 +101,30 @@ class LocalApiServerService : Service() {
                     LocalApiServerStateHolder.update { it.copy(activeClientCount = count) }
                     updateNotification(LocalApiServerStateHolder.status.value)
                 },
-                onRequestCompleted = { method, path, statusCode, durationMs, detail ->
-                    LocalApiServerStateHolder.recordRequest(
+                onRequestStarted = { method, path, bodyBytes ->
+                    val sizeText = if (bodyBytes >= 1024) {
+                        "%.1f KB".format(bodyBytes / 1024.0)
+                    } else if (bodyBytes > 0) {
+                        "$bodyBytes B"
+                    } else {
+                        null
+                    }
+                    Log.i(TAG, "HTTP IN  $method $path${sizeText?.let { " ($it)" }.orEmpty()}")
+                    LocalApiServerStateHolder.startRequest(
                         method = method,
                         path = path,
-                        statusCode = statusCode,
-                        detail = detail,
-                        durationMs = durationMs,
+                        bodyBytes = bodyBytes,
+                        detail = sizeText?.let { "In progress • $it" } ?: "In progress…",
                     )
-                    Log.i(TAG, "HTTP $method $path -> $statusCode (${durationMs}ms)${detail?.let { " | $it" }.orEmpty()}")
+                },
+                onRequestCompleted = { reqLogId, method, path, statusCode, durationMs, detail ->
+                    LocalApiServerStateHolder.completeRequest(
+                        id = reqLogId,
+                        statusCode = statusCode,
+                        durationMs = durationMs,
+                        detail = detail,
+                    )
+                    Log.i(TAG, "HTTP OUT $method $path -> $statusCode (${durationMs}ms)${detail?.let { " | $it" }.orEmpty()}")
                 },
             )
             server.start()
