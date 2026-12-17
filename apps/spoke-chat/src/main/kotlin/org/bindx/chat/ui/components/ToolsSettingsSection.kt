@@ -536,12 +536,16 @@ internal fun ToolsSettingsSection(
 
         val shownGeneralTools = if (isSearching) matches.generalTools else generalTools
         val showDocuments = !isSearching || matches.documents
+        val showCanvas = !isSearching || matches.canvas
         if (!isSearching || matches.generalAny) {
             val generalOnCount = if (effectiveActive) {
                 generalTools.count { masterEffective && SpokeTools.enabledForModel(settings, it.id, localModel) } +
-                    if (masterEffective && SpokeTools.isDocumentsActive(settings, localModel)) 1 else 0
+                    (if (masterEffective && SpokeTools.isDocumentsActive(settings, localModel)) 1 else 0) +
+                    (if (masterEffective && SpokeTools.isCanvasActive(settings, localModel)) 1 else 0)
             } else {
-                generalTools.count { SpokeTools.enabled(settings, it.id) } + if (settings.documents) 1 else 0
+                generalTools.count { SpokeTools.enabled(settings, it.id) } +
+                    (if (settings.documents) 1 else 0) +
+                    (if (settings.canvas) 1 else 0)
             }
             val generalCost = remember(settings, generalTools, effectiveLocalModel, toolsSupported) {
                 if (effectiveActive && !toolsSupported) {
@@ -565,7 +569,7 @@ internal fun ToolsSettingsSection(
                         generalExpanded = !generalExpanded
                     }
                 },
-                summary = "$generalOnCount/${generalTools.size + 1} on",
+                summary = "$generalOnCount/${generalTools.size + 2} on",
                 costSummary = ToolTokenEstimator.formatSectionCost(generalCost),
                 onInfo = { showInfo("General tools", ToolTokenEstimator.GENERAL_SECTION_INFO, null) },
             ) {
@@ -608,8 +612,51 @@ internal fun ToolsSettingsSection(
                         },
                         onShowInfo = showInfo,
                     )
-                    if (tool.id == SpokeToolId.ASK_USER && showDocuments) {
+                    if (tool.id == SpokeToolId.ASK_USER && (showDocuments || showCanvas)) {
                         documentsRendered = true
+                        if (showDocuments) {
+                            DocumentsCatalogRow(
+                                settings = settings,
+                                hasWebApiEndpoints = hasWebApiEndpoints,
+                                toolsSupported = toolsSupported,
+                                modelLoaded = modelLoaded,
+                                contextTokens = contextTokens,
+                                localModel = localModel,
+                                factsInPrompt = factsInPrompt,
+                                pictures = pictures,
+                                documentsInChat = documentsInChat,
+                                searchCaption = if (isSearching) SettingsSearch.documentsSearchCaption() else null,
+                                effectiveActive = effectiveActive,
+                                effectiveGateActive = masterEffective,
+                                onSettingsChange = onSettingsChange,
+                                onShowInfo = showInfo,
+                            )
+                        }
+                        if (showCanvas) {
+                            val canvasMode = SpokeTools.canvasMode(settings)
+                            CanvasRow(
+                                mode = canvasMode,
+                                showThreeState = hasWebApiEndpoints,
+                                enabled = toolsSupported,
+                                searchCaption = if (isSearching) SettingsSearch.canvasSearchCaption() else null,
+                                effectiveState = if (effectiveActive) {
+                                    resolveEffectiveToolState(
+                                        mode = canvasMode,
+                                        localModel = localModel,
+                                        gateActive = masterEffective,
+                                        toolsSupported = toolsSupported,
+                                    )
+                                } else {
+                                    null
+                                },
+                                onModeChange = { onSettingsChange(SpokeTools.withCanvasMode(settings, it)) },
+                                onInfo = { showInfo("Interactive canvas", SpokeTools.CANVAS_INFO, null) },
+                            )
+                        }
+                    }
+                }
+                if ((showDocuments || showCanvas) && !documentsRendered) {
+                    if (showDocuments) {
                         DocumentsCatalogRow(
                             settings = settings,
                             hasWebApiEndpoints = hasWebApiEndpoints,
@@ -627,24 +674,27 @@ internal fun ToolsSettingsSection(
                             onShowInfo = showInfo,
                         )
                     }
-                }
-                if (showDocuments && !documentsRendered) {
-                    DocumentsCatalogRow(
-                        settings = settings,
-                        hasWebApiEndpoints = hasWebApiEndpoints,
-                        toolsSupported = toolsSupported,
-                        modelLoaded = modelLoaded,
-                        contextTokens = contextTokens,
-                        localModel = localModel,
-                        factsInPrompt = factsInPrompt,
-                        pictures = pictures,
-                        documentsInChat = documentsInChat,
-                        searchCaption = if (isSearching) SettingsSearch.documentsSearchCaption() else null,
-                        effectiveActive = effectiveActive,
-                        effectiveGateActive = masterEffective,
-                        onSettingsChange = onSettingsChange,
-                        onShowInfo = showInfo,
-                    )
+                    if (showCanvas) {
+                        val canvasMode = SpokeTools.canvasMode(settings)
+                        CanvasRow(
+                            mode = canvasMode,
+                            showThreeState = hasWebApiEndpoints,
+                            enabled = toolsSupported,
+                            searchCaption = if (isSearching) SettingsSearch.canvasSearchCaption() else null,
+                            effectiveState = if (effectiveActive) {
+                                resolveEffectiveToolState(
+                                    mode = canvasMode,
+                                    localModel = localModel,
+                                    gateActive = masterEffective,
+                                    toolsSupported = toolsSupported,
+                                )
+                            } else {
+                                null
+                            },
+                            onModeChange = { onSettingsChange(SpokeTools.withCanvasMode(settings, it)) },
+                            onInfo = { showInfo("Interactive canvas", SpokeTools.CANVAS_INFO, null) },
+                        )
+                    }
                 }
             }
         }
@@ -1427,24 +1477,6 @@ private fun DocumentsCatalogRow(
             onShowInfo("Documents", body, null)
         },
     )
-    val canvasMode = SpokeTools.canvasMode(settings)
-    CanvasRow(
-        mode = canvasMode,
-        showThreeState = hasWebApiEndpoints,
-        enabled = toolsSupported,
-        effectiveState = if (effectiveActive) {
-            resolveEffectiveToolState(
-                mode = canvasMode,
-                localModel = localModel,
-                gateActive = effectiveGateActive,
-                toolsSupported = toolsSupported,
-            )
-        } else {
-            null
-        },
-        onModeChange = { onSettingsChange(SpokeTools.withCanvasMode(settings, it)) },
-        onInfo = { onShowInfo("Interactive canvas", SpokeTools.CANVAS_INFO, null) },
-    )
 }
 
 @Composable
@@ -1752,6 +1784,7 @@ private fun CanvasRow(
     enabled: Boolean,
     onModeChange: (ApiScopeToggle) -> Unit,
     onInfo: () -> Unit,
+    searchCaption: String? = null,
     effectiveState: EffectiveToolState? = null,
 ) {
     val costText = remember { ToolTokenEstimator.formatTokens(ToolTokenEstimator.canvasToolCost().tokens) }
@@ -1761,6 +1794,16 @@ private fun CanvasRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             InfoLabel("Interactive canvas", "About interactive canvas", onInfo)
+            if (!searchCaption.isNullOrBlank()) {
+                Text(
+                    text = searchCaption,
+                    color = Color(0xFF9E9E9E),
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
         }
         Text(
             text = costText,

@@ -131,6 +131,7 @@ internal object SettingsSearch {
         val maxRounds: Boolean,
         val generalTools: List<SpokeTool>,
         val documents: Boolean,
+        val canvas: Boolean = false,
         val memoryTools: List<SpokeTool>,
         val visionTools: List<SpokeTool>,
         val workspaceFolder: Boolean,
@@ -144,7 +145,7 @@ internal object SettingsSearch {
         val allMcpServersEmpty: Boolean,
     ) {
         val generalAny: Boolean
-            get() = generalTools.isNotEmpty() || documents
+            get() = generalTools.isNotEmpty() || documents || canvas
 
         val memoryAny: Boolean
             get() = memoryTools.isNotEmpty()
@@ -175,6 +176,7 @@ internal object SettingsSearch {
                 (if (maxRounds) 1 else 0) +
                 generalTools.size +
                 (if (documents) 1 else 0) +
+                (if (canvas) 1 else 0) +
                 memoryTools.size +
                 visionTools.size +
                 (if (workspaceFolder) 1 else 0) +
@@ -308,6 +310,22 @@ internal object SettingsSearch {
 
     fun documentsSearchCaption(): String =
         "${SpokeTools.READ_DOCUMENT.functionName}, ${SpokeTools.SEARCH_DOCUMENT.functionName} · ${SpokeTools.DOCUMENTS_INFO}"
+
+    fun matchesCanvasRow(query: String): Boolean = matches(
+        query,
+        "Interactive canvas",
+        "Canvas",
+        "HTML",
+        SpokeTools.CANVAS_INFO,
+        SpokeTools.CANVAS_WRITE.functionName,
+        SpokeTools.CANVAS_EDIT.functionName,
+        SpokeTools.CANVAS_READ.functionName,
+        SpokeTools.CANVAS_SEARCH.functionName,
+        SpokeTools.CANVAS_SNAPSHOT.functionName,
+    )
+
+    fun canvasSearchCaption(): String =
+        "${SpokeTools.CANVAS_WRITE.functionName}, ${SpokeTools.CANVAS_EDIT.functionName} · ${SpokeTools.CANVAS_INFO}"
 
     fun matchesMcpSectionHeader(query: String): Boolean =
         matches(query, "MCP Servers", "Model Context Protocol")
@@ -502,6 +520,7 @@ internal object SettingsSearch {
                 generalCatalog.filter { matchesBuiltInTool(query, it) }
             },
             documents = generalSection || matchesDocumentsRow(query),
+            canvas = generalSection || matchesCanvasRow(query),
             memoryTools = if (memorySection) {
                 memoryCatalog
             } else {

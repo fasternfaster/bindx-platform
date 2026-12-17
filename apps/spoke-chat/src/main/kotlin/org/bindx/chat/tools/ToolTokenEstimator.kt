@@ -199,6 +199,14 @@ internal object ToolTokenEstimator {
         if (includeDocuments && docsActive) {
             totalChars += documentsToolCost().chars
         }
+        val canvasActive = if (localModel != null) {
+            SpokeTools.isCanvasActive(settings, localModel)
+        } else {
+            settings.canvas
+        }
+        if (includeDocuments && canvasActive) {
+            totalChars += canvasToolCost().chars
+        }
         return CostEstimate.fromChars(totalChars)
     }
 
