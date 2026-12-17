@@ -289,7 +289,7 @@ fun CanvasPreviewCard(
                             )
                         }
                         Text(
-                            text = "v${activeRevision.version}/${revisions.size}",
+                            text = "v${selectedIndex + 1}/${revisions.size}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFECEFF1),
@@ -329,7 +329,7 @@ fun CanvasPreviewCard(
                             selected = activeTab == CanvasCardTab.CODE,
                             onClick = { activeTab = CanvasCardTab.CODE },
                         )
-                        if (activeRevision.version > 1 || activeRevision.diffFromPrev.isNotBlank()) {
+                        if (selectedIndex > 0 || activeRevision.diffFromPrev.isNotBlank()) {
                             CanvasTabPill(
                                 label = "Diff",
                                 selected = activeTab == CanvasCardTab.DIFF,
@@ -482,11 +482,14 @@ fun CanvasVersionChip(
     onOpenFullscreen: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val rev = revisions.firstOrNull { it.version == version } ?: return
+    val branchIdx = revisions.indexOfFirst { it.version == version }
+    if (branchIdx < 0) return
+    val rev = revisions[branchIdx]
+    val displayNum = branchIdx + 1
     var expanded by remember(version) { mutableStateOf(false) }
     val chipShape = RoundedCornerShape(8.dp)
     val deltaText = when {
-        rev.version == 1 -> "${rev.lineCount()} lines"
+        displayNum == 1 -> "${rev.lineCount()} lines"
         else -> "+${rev.linesAdded}/-${rev.linesRemoved}"
     }
     val subtitle = if (rev.label.isNotBlank()) "${rev.label} · $deltaText" else deltaText
@@ -509,7 +512,7 @@ fun CanvasVersionChip(
                 modifier = Modifier.size(14.dp),
             )
             Text(
-                text = "Canvas v${rev.version}",
+                text = "Canvas v$displayNum",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF80D8FF),

@@ -10,6 +10,7 @@ import org.json.JSONObject
  */
 data class CanvasRevision(
     val version: Int,
+    val parentVersion: Int = 0,
     val label: String = "",
     val html: String,
     val diffFromPrev: String = "",
@@ -22,6 +23,7 @@ data class CanvasRevision(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", version)
+        put("parentVersion", parentVersion)
         put("label", label)
         put("html", html)
         put("diffFromPrev", diffFromPrev)
@@ -34,6 +36,7 @@ data class CanvasRevision(
     companion object {
         fun fromJson(obj: JSONObject): CanvasRevision = CanvasRevision(
             version = obj.optInt("version", 1),
+            parentVersion = obj.optInt("parentVersion", 0),
             label = obj.optString("label", ""),
             html = obj.optString("html", ""),
             diffFromPrev = obj.optString("diffFromPrev", ""),
@@ -242,22 +245,28 @@ class CanvasSession(
 ) {
     private val revisions = ArrayList<CanvasRevision>(initialRevisions.sortedBy { it.version })
     private var inTurn: Boolean = false
+    private var activeBranchIds: MutableSet<String>? = null
     private var draftHtml: String? = null
     private var draftLabel: String = ""
     private var draftDirty: Boolean = false
     private val turnCommittedVersions = ArrayList<Int>()
 
+    /**
+     * Starts a turn scoped to [branchMessageIds] (ancestor node IDs on the active conversation branch).
+     * Revisions belonging to sibling/other branches are invisible to this turn.
+     */
     @Synchronized
-    fun beginTurn() {
+    fun beginTurn(branchMessageIds: Set<String>? = null) {
         inTurn = true
-        draftHtml = revisions.lastOrNull()?.html
+        activeBranchIds = branchMessageIds?.toMutableSet()
+        draftHtml = visibleRevisions().lastOrNull()?.html
         draftLabel = ""
         draftDirty = false
         turnCommittedVersions.clear()
     }
 
     @Synchronized
-    fun currentHtml(): String? = if (inTurn) draftHtml else revisions.lastOrNull()?.html
+    fun currentHtml(): String? = if (inTurn) draftHtml else visibleRevisions().lastOrNull()?.html
 
     @Synchronized
     fun hasContent(): Boolean = currentHtml() != null
@@ -266,10 +275,24 @@ class CanvasSession(
     fun revisions(): List<CanvasRevision> = revisions.toList()
 
     @Synchronized
-    fun latestRevision(): CanvasRevision? = revisions.lastOrNull()
+    fun revisionsForBranch(branchMessageIds: Set<String>): List<CanvasRevision> =
+        revisions.filter { it.messageId in branchMessageIds }
 
     @Synchronized
-    fun revision(version: Int): CanvasRevision? = revisions.firstOrNull { it.version == version }
+    fun latestRevision(): CanvasRevision? = visibleRevisions().lastOrNull()
+
+    /**
+     * Resolves a 1-based version number within the active branch (if branch-scoped) or global
+     * revisions otherwise.
+     */
+    @Synchronized
+    fun revision(version: Int): CanvasRevision? {
+        val visible = visibleRevisions()
+        if (activeBranchIds != null) {
+            return visible.getOrNull(version - 1) ?: visible.firstOrNull { it.version == version }
+        }
+        return visible.firstOrNull { it.version == version }
+    }
 
     @Synchronized
     fun versionsForMessage(messageId: String): List<CanvasRevision> =
@@ -344,7 +367,7 @@ class CanvasSession(
         val html = draftHtml
             ?: return CanvasSnapshotOutcome.Failed("The canvas is empty. Use canvas_write first.")
         val resetTarget = if (resetToVersion != null) {
-            revisions.firstOrNull { it.version == resetToVersion }
+            revision(resetToVersion)
                 ?: return CanvasSnapshotOutcome.Failed(
                     "Canvas version v$resetToVersion does not exist. Available versions: ${versionRangeLabel()}.",
                 )
@@ -383,12 +406,14 @@ class CanvasSession(
         if (!dirty || html == null) {
             return null
         }
-        val latest = revisions.lastOrNull()
+        val latest = visibleRevisions().lastOrNull()
         if (latest != null && latest.html == html) {
+            activeBranchIds = null
             return null
         }
         val committed = appendRevision(html = html, label = label, messageId = messageId, nowMs = nowMs)
         turnCommittedVersions.add(committed.version)
+        activeBranchIds = null
         return committed
     }
 
@@ -403,11 +428,18 @@ class CanvasSession(
     fun seedFromCodeBlock(
         html: String,
         messageId: String,
+        branchMessageIds: Set<String>? = null,
         label: String = "Opened from code block",
         nowMs: Long = System.currentTimeMillis(),
     ): CanvasRevision {
+        val prevBranch = activeBranchIds
+        if (branchMessageIds != null) {
+            activeBranchIds = branchMessageIds.toMutableSet()
+        }
         val committed = appendRevision(html = html, label = label, messageId = messageId, nowMs = nowMs)
-        if (inTurn) {
+        if (!inTurn) {
+            activeBranchIds = prevBranch
+        } else {
             draftHtml = committed.html
             draftDirty = false
             draftLabel = ""
@@ -420,11 +452,13 @@ class CanvasSession(
      */
     @Synchronized
     fun activeContextLine(): String? {
-        val latest = revisions.lastOrNull() ?: return null
+        val visible = visibleRevisions()
+        val latest = visible.lastOrNull() ?: return null
+        val displayVersion = if (activeBranchIds != null) visible.size else latest.version
         val lines = latest.lineCount()
         val lineWord = if (lines == 1) "line" else "lines"
         val labelPart = if (latest.label.isNotBlank()) " (${latest.label})" else ""
-        return "Active canvas (v${latest.version}$labelPart): index.html ($lines $lineWord). " +
+        return "Active canvas (v$displayVersion$labelPart): index.html ($lines $lineWord). " +
             "Use canvas_read, canvas_search, or canvas_edit to inspect or update."
     }
 
@@ -440,21 +474,27 @@ class CanvasSession(
             .toString()
     }
 
+    private fun visibleRevisions(): List<CanvasRevision> {
+        val branch = activeBranchIds ?: return revisions
+        return revisions.filter { it.messageId in branch }
+    }
+
     private fun appendRevision(
         html: String,
         label: String,
         messageId: String,
         nowMs: Long,
     ): CanvasRevision {
-        val prev = revisions.lastOrNull()
-        val nextVersion = (prev?.version ?: 0) + 1
-        val diff = if (prev == null) {
+        val branchPrev = visibleRevisions().lastOrNull()
+        val nextVersion = (revisions.maxOfOrNull { it.version } ?: 0) + 1
+        val diff = if (branchPrev == null) {
             DiffSummary("", added = CanvasDiff.splitLines(html).size, removed = 0)
         } else {
-            CanvasDiff.diff(prev.html, html)
+            CanvasDiff.diff(branchPrev.html, html)
         }
         val rev = CanvasRevision(
             version = nextVersion,
+            parentVersion = branchPrev?.version ?: 0,
             label = label,
             html = html,
             diffFromPrev = diff.unified,
@@ -464,11 +504,16 @@ class CanvasSession(
             linesRemoved = diff.removed,
         )
         revisions.add(rev)
+        if (messageId.isNotBlank()) {
+            activeBranchIds?.add(messageId)
+        }
         return rev
     }
 
-    private fun versionRangeLabel(): String =
-        if (revisions.isEmpty()) "none" else "v1..v${revisions.last().version}"
+    private fun versionRangeLabel(): String {
+        val visible = visibleRevisions()
+        return if (visible.isEmpty()) "none" else "v1..v${visible.size}"
+    }
 
     private data class MatchedPassage(val old: String, val replacement: String, val count: Int)
 

@@ -1097,6 +1097,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun selectBranch(parentId: String?, branchIndex: Int) {
         if (editingPromptNodeId != null) cancelEditPrompt()
         sessionCoordinator.selectBranch(parentId, branchIndex)
+        refreshCanvasRevisions()
         InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
         liveContextTokens = 0
         requestSuffixCount()
@@ -2132,19 +2133,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun refreshCanvasRevisions() {
         val chatId = sessionCoordinator.conversationTree.sessionId
-        canvasRevisions = canvasStorage.sessionFor(chatId).revisions()
+        val branchIds = sessionCoordinator.displayMessages.map { it.node.id }.toSet()
+        canvasRevisions = canvasStorage.sessionFor(chatId).revisionsForBranch(branchIds)
     }
     fun openCodeBlockInCanvas(html: String, messageId: String) {
         val tree = sessionCoordinator.conversationTree
         val session = canvasStorage.sessionFor(tree.sessionId)
-        val rev = session.seedFromCodeBlock(html = html, messageId = messageId)
+        val rev = session.seedFromCodeBlock(
+            html = html,
+            messageId = messageId,
+            branchMessageIds = tree.ancestorNodeIds(messageId),
+        )
         canvasStorage.save(session)
         tree.nodes[messageId]?.let { node ->
             node.canvasVersions = (node.canvasVersions + rev.version).distinct()
             node.canvasSmokeClean = true
         }
         sessionCoordinator.saveCurrentSession()
-        canvasRevisions = session.revisions()
+        refreshCanvasRevisions()
         sessionCoordinator.refreshDisplayMessages()
     }
     fun updateAutoCompress(enabled: Boolean) {

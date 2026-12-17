@@ -246,7 +246,9 @@ open class InferenceCoordinator(internal val context: Context) {
         val documentStore = DocumentStore(context.filesDir)
         val pageCache = PageCache(context.filesDir)
         val canvasStorage = org.bindx.chat.tools.CanvasStorage(File(context.filesDir, "canvases"))
-        val canvasSession = canvasStorage.sessionFor(conversationTree.sessionId).also { it.beginTurn() }
+        val canvasSession = canvasStorage.sessionFor(conversationTree.sessionId).also {
+            it.beginTurn(conversationTree.ancestorNodeIds(aiNodeId))
+        }
         val toolSettings = SpokeTools.read(spokePrefs)
         val turnSkills = SpokeSkills.read(spokePrefs)
         val skillsMasterMode = SpokeSkills.readMasterMode(spokePrefs)

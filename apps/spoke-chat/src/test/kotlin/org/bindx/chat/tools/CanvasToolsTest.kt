@@ -259,4 +259,65 @@ class CanvasToolsTest {
         )
         assertNull(SpokeTools.byFunction("canvas_unknown"))
     }
+
+    @Test
+    fun editingFirstPromptCreatesIsolatedBranchWithNoCanvasFromFirstBranch() {
+        val session = CanvasSession("chat-branch-1")
+        // Branch 1, Turn 1 creates v1
+        session.beginTurn(branchMessageIds = setOf("user-1a", "ai-1a"))
+        session.writeDraft("<h1>Branch 1</h1>")
+        val v1 = session.commitTurn("ai-1a")!!
+        assertEquals(1, v1.version)
+
+        // User edits first prompt -> Branch 2, Turn 1 has ancestor set {"user-1b", "ai-1b"}
+        session.beginTurn(branchMessageIds = setOf("user-1b", "ai-1b"))
+        assertNull(session.currentHtml())
+        assertNull(session.activeContextLine())
+        val readEmpty = CanvasTools.read(session, "{}")
+        assertTrue(readEmpty.text.contains("canvas is empty"))
+
+        // Branch 2 writes its own fresh canvas; parentVersion must be 0 and diff empty
+        session.writeDraft("<h1>Branch 2</h1>")
+        val v2 = session.commitTurn("ai-1b")!!
+        assertEquals(0, v2.parentVersion)
+        assertEquals("", v2.diffFromPrev)
+
+        assertEquals(listOf(v1), session.revisionsForBranch(setOf("user-1a", "ai-1a")))
+        assertEquals(listOf(v2), session.revisionsForBranch(setOf("user-1b", "ai-1b")))
+    }
+
+    @Test
+    fun branchingMidConversationForksFromBranchAncestorOnly() {
+        val session = CanvasSession("chat-branch-mid")
+        // Shared trunk: Turn 1 -> v1, Turn 2 -> v2
+        session.beginTurn(setOf("u1", "a1"))
+        session.writeDraft("line1\ncolor: red;")
+        val v1 = session.commitTurn("a1")!!
+
+        session.beginTurn(setOf("u1", "a1", "u2", "a2"))
+        session.editDraft("color: red;", "color: blue;", replaceAll = false)
+        val v2 = session.commitTurn("a2")!!
+
+        // Branch A Turn 3 -> v3a (changes blue -> green)
+        session.beginTurn(setOf("u1", "a1", "u2", "a2", "u3a", "a3a"))
+        session.editDraft("color: blue;", "color: green;", replaceAll = false)
+        val v3a = session.commitTurn("a3a")!!
+        assertEquals(v2.version, v3a.parentVersion)
+
+        // Branch B Turn 3 (forked after Turn 2) -> must see v2 ("blue"), NOT v3a ("green")
+        session.beginTurn(setOf("u1", "a1", "u2", "a2", "u3b", "a3b"))
+        assertTrue(session.currentHtml()!!.contains("color: blue;"))
+        assertFalse(session.currentHtml()!!.contains("color: green;"))
+        assertTrue(session.activeContextLine()!!.contains("Active canvas (v2)"))
+
+        session.editDraft("color: blue;", "color: purple;", replaceAll = false)
+        val v3b = session.commitTurn("a3b")!!
+        assertEquals(v2.version, v3b.parentVersion)
+        assertTrue(v3b.diffFromPrev.contains("-color: blue;"))
+        assertTrue(v3b.diffFromPrev.contains("+color: purple;"))
+        assertFalse(v3b.diffFromPrev.contains("green"))
+
+        assertEquals(listOf(v1, v2, v3a), session.revisionsForBranch(setOf("u1", "a1", "u2", "a2", "u3a", "a3a")))
+        assertEquals(listOf(v1, v2, v3b), session.revisionsForBranch(setOf("u1", "a1", "u2", "a2", "u3b", "a3b")))
+    }
 }
