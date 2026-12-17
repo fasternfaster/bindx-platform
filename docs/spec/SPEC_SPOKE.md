@@ -669,6 +669,60 @@ Spoke Chat settings (Chat tab) includes an opt-in background-generation toggle t
 
 ---
 
+## SPOKE-28 Iterative Interactive Code Canvas & Tool-Driven Preview
+###### req-spoke-28
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Decision 2026-12-16: Single-file (`index.html`) v1 with per-turn working-draft versioning, optional `canvas_snapshot` for multi-variation turns, permission-gated headless smoke verification, live drafting visibility, promoted bottom preview card with single-live-WebView policy, earlier-turn version chips, 1-tap "Open in Canvas", and opt-in auto-web preview setting.
+**Summary:** Iterative Interactive Code Canvas & Tool-Driven Preview
+Spoke Chat provides a per-chat, tool-driven interactive code canvas (`index.html` in v1) so models can draft and iteratively patch HTML/CSS/JS demos using familiar file tools without regenerating the full document on every turn, while users inspect live tool drafting, flip through versioned snapshots and diffs, and run previews cleanly in the sandboxed WebView host ([`SPOKE-02.10`](#req-spoke-02-10)).
+
+### SPOKE-28.1 Single-File Canvas Store, Working Draft & Per-Turn Versioning
+###### req-spoke-28-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** App-private chat-scoped single-file (`index.html`) canvas with `canvas_write`, `canvas_edit`, `canvas_read`, `canvas_search`, and `canvas_snapshot`.
+**Summary:** Canvas Store, File Tools & Working-Draft Per-Turn Versioning
+*   **App-Private Single-File Store & Toolset (`SPOKE-28.1`):** Each chat owns an isolated app-private single-file (`index.html`) canvas store backed by immutable revision snapshots (`v1`, `v2`, `v3`, …). Canvas tools use `ApprovalPolicy.AUTO` (no access to SAF/user disk files) and follow the `off / on / api` toolbox/settings pattern ([`SPOKE-19.2`](#req-spoke-19-2)):
+    *   `canvas_write(content, label?)` — creates the initial draft or replaces the working draft.
+    *   `canvas_edit(old_text, new_text, replace_all?)` — applies targeted exact-passage patches reusing `WorkspaceTools` matching semantics and line-numbered mismatch feedback.
+    *   `canvas_read(offset?, limit?)` — returns line-numbered slices of the current canvas.
+    *   `canvas_search(pattern)` — returns line-numbered substring/regex matches inside the canvas.
+    *   `canvas_snapshot(label, reset_to_version?)` — optional mid-turn commit allowing the model to save multiple named variations within a single turn and optionally reset the working draft to an earlier version `vK` before drafting the next variation.
+*   **Working-Draft Per-Turn Versioning:** All `canvas_write` and `canvas_edit` calls within a turn mutate an in-turn working draft; when the turn finishes, if the draft changed relative to the latest committed version, Spoke commits it as a single version increment (`v(N+1)`).
+*   **Compact Context Hygiene:** Tool responses stay compact (line counts and edit delta rather than echoing full files). When a chat has an active canvas, a concise single-line active-canvas header is included in turn context so follow-up turns know the live version and line count without retaining stale full-file drafts in the prompt.
+
+### SPOKE-28.2 Headless Smoke Verification & Permission-Gated External Resource Checks
+###### req-spoke-28-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Auto headless smoke check in sandboxed WebView on write/edit; zero silent external requests—asks user permission before verifying external CDN scripts unless auto-web preview setting is on.
+**Summary:** Headless Canvas Verification & Permission-Gated External Requests
+*   **Self-Healing Headless Verification (`SPOKE-28.2`):** `canvas_write` and `canvas_edit` run a bounded headless smoke check in the sandboxed `HtmlPreviewWebView` (`sandbox="allow-scripts"`) capturing `window.onerror`, `unhandledrejection`, and `console.error`, returning concise diagnostics inside the tool result so the model can patch runtime/syntax errors within the same `ToolLoop` turn before committing the version.
+*   **Permission-Gated External Resources:** Verification never issues silent outbound network requests. By default (`connect-src 'none'`), if external script/resource hosts (e.g. `cdn.jsdelivr.net`) are detected during verification and the user has not enabled auto-web preview (`SPOKE-28.4`), Spoke prompts the user for permission to allow external verification for those hosts (or skips external execution if declined, reporting neutrally that external hosts require user permission rather than flagging them as a code error so the model does not mistakenly strip valid external libraries).
+
+### SPOKE-28.3 Live Drafting View, Promoted Canvas Card, Version Switcher, Diff & Single Live WebView
+###### req-spoke-28-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Live code visibility during tool drafting; promoted bottom card auto-launching on zero errors; `< vN / total >` + Diff tab; earlier-turn `Canvas vK` chips; single active WebView enforcement across chat stream.
+**Summary:** Live Canvas Drafting, Promoted Card, Version/Diff UX & Single-WebView Policy
+*   **In-Progress Drafting Visibility (`SPOKE-28.3`):** While `canvas_write` or `canvas_edit` is streaming/executing during a turn, the user can observe the code/patch being written in real time rather than waiting blindly for tool completion.
+*   **Promoted Bottom Card & Auto-Launch:** At the end of a turn that updated the canvas, the canvas `HtmlPreviewCard` is promoted to the bottom of the assistant's final answer text (following [`SPOKE-02.12.1`](#req-spoke-02-12-1)) and auto-launches directly in **Preview** mode when verification succeeds with zero errors.
+*   **Version Switcher & Diff View:** The canvas card header and `FullscreenHtmlPreviewViewer` provide a `< vN / total >` version switcher (with optional variation labels) and **Preview / Code / Diff** tabs displaying the line diff against the preceding version.
+*   **Earlier-Turn Snapshot Chips & Single Live WebView Policy:** Earlier turns that touched the canvas collapse to a slim `Canvas vK` chip showing what the canvas looked like at that turn; tapping a chip activates that version's preview. Whenever any WebView preview in the chat stream is activated, all other WebView cards in the stream automatically switch back to Code view or a compact card so at most one live WebView is active at a time.
+
+### SPOKE-28.4 "Open in Canvas" Promotion & Preview Auto-Web Setting
+###### req-spoke-28-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** 1-tap "Open in Canvas" on fenced HTML cards; opt-in Display/Preview setting to auto-allow HTTPS subresources in sandboxed code preview without prompting.
+**Summary:** Open in Canvas Action & Opt-In Preview Web Access Setting
+*   **1-Tap "Open in Canvas" (`SPOKE-28.4`):** Standard fenced `html` `HtmlPreviewCard` blocks in chat expose a 1-tap **Open in Canvas** action that seeds `v1` of the chat's canvas from that block so subsequent turns can iterate on it using canvas tools.
+*   **Opt-In Auto-Web Code Preview Setting:** Extends [`SPOKE-02.10`](#req-spoke-02-10) with a Spoke Chat setting (**Allow web in code preview**, default **Off**). When enabled, HTML/canvas previews and verification auto-allow HTTPS-only subresources inside the same `sandbox="allow-scripts"` iframe (opaque origin, no cookies/`localStorage`/parent DOM, top-level navigation still blocked) so CDN-backed animations render immediately without asking.
+
+---
+
 ## 3-Level Conversation Inspector
 
 *Specified in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md#req-insp-01) ([`INSP-01`](SPEC_INSPECTOR.md#req-insp-01)); this section is the Spoke-side summary.*

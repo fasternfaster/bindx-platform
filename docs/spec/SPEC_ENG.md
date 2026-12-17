@@ -307,7 +307,7 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 
 ### ENG-01.10 Universal Stream Loop Guard
 ###### req-eng-01-10
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-10) ![](https://img.shields.io/badge/-Tested-2ea44f)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-10) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`LoopGuardTest`](../../bindx-common/src/test/kotlin/org/bindx/runtime/common/LoopGuardTest.kt)
 *   **Universal Stream Loop Guard ([`ENG-01.10`](#req-eng-01-10)):** Lightweight stream-level repetition detector in `:bindx-common` (`LoopGuard`) active across all text engines (`llama.cpp`, LiteRT, TensorFold), configurable per model under Core Generation Parameters (`Off`, `Balanced` default, `Strict`). Checks exact token-hash suffix periodicity every 16 tokens in `Balanced` (`p = 8..128`, 3 repeats for `< 32` or 2 repeats for `p >= 32`; `Strict`: every 8 tokens, `p = 6..128`, 2 repeats for `p >= 16`) plus periodic fuzzy checks (zlib compression ratio on the last 512 bytes `< 0.22` and 4-gram uniqueness on the last 256 tokens `< 0.30`), and resets its window across `</think>` so drafted answers do not false-positive. When a loop occurs inside `<think>`, TensorFold truncates the repeated cycle, closes `</think>`, and runs a bounded recovery pass to emit a final answer; when a loop occurs in the answer, decoding halts cleanly and records `finishReason = "loop"`.
 
@@ -545,7 +545,7 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 ### ENG-13.7 Single-Model Tuning Sweep
 ###### req-eng-13-7
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-13-7) ![](https://img.shields.io/badge/-Tested-2ea44f)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-13-7) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`BenchmarkTuningSweepTest`](../../bindx-ui/src/test/kotlin/org/bindx/manager/ui/BenchmarkTuningSweepTest.kt)
 *   **Single-Model Tuning Sweep ([`ENG-13.7`](#req-eng-13-7)):** Local text entries in BindX Manager's Benchmark workspace support per-entry tuning overrides (`|tune=...`) alongside acceleration profiles (`|accel=...`), allowing one model to be swept across multiple presets or custom configurations in a single serial run (`Tune:` and `+ Tune` chips). TensorFold entries offer Fast (4-bit) vs Exact (8-bit) dense precision (`TF_VK_Q4`), Expert cache precision (`TF_VK_EXP_BITS`: 4/3/2-bit), MoE cache size (`TF_VK_CACHE_MB`), MTP draft head (`TF_VK_MTP`), Prefill chunk (`TF_VK_PREFILL_CHUNK`), and Thinking overrides; GGUF/LiteRT entries offer Context Length, Thread Count, and Thinking overrides. Each entry sends its overrides to `org.bindx.runtime` via optional fields on `TextGenerationParams` (`contextLength`, `threadCount`, `moeCacheMib`, `tfFastMode`, `tfExpBits`, `tfMtpEnabled`, `tfPrefillChunk`, `thoughtTier`). Changing tuning on an entry that already holds results keeps the previous entry and inserts the new variant right after it.
 

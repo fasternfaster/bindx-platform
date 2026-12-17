@@ -280,7 +280,7 @@ Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IM
 
 ## SEC-08 Local & LAN OpenAI-Compatible API Server (`llama-router` Gateway)
 ###### req-sec-08
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-08) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** Hosted in `org.bindx.manager` (`:bindx-ui`) FGS; preserves `SEC-01` zero-internet daemon boundary. Supports loopback and LAN with HTTPS/TLS, per-client API keys (viewable/copyable from the client card) with BindX consent, all OpenAI modality endpoints, opt-in audit-only Web API proxy, and self-loopback rejection.
 **Summary:** Local & LAN OpenAI-Compatible API Server (BindX Manager Gateway)
@@ -288,7 +288,7 @@ BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(
 
 ### SEC-08.1 Server Lifecycle, FGS Hosting, Bind Modes & HTTPS/TLS Transport
 ###### req-sec-08-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-08-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** User-started FGS in `:bindx-ui` (`FOREGROUND_SERVICE_SPECIAL_USE`); loopback (`127.0.0.1`) or LAN (`0.0.0.0`) with HTTPS/TLS and 1-tap URL copy.
 **Summary:** OpenAI Server FGS Lifecycle, Loopback/LAN Bind & HTTPS/TLS
@@ -301,7 +301,7 @@ BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(
 
 ### SEC-08.2 Named Web Client Provisioning, API Key Management & BindX Consent Handshake
 ###### req-sec-08-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-08-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** Form with unique App Name + modalities; triggers BindX `ConsentActivity`; `bx_...` key stored encrypted in Keystore vault and viewable/copyable from the client card; duplicate name prompts Revoke/Renew.
 **Summary:** Named Web Client Provisioning, API Key View/Copy & Consent
@@ -313,7 +313,7 @@ BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(
 
 ### SEC-08.3 Opt-In Audit Proxy Toggle & Self-Loopback Detection
 ###### req-sec-08-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-08-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** On-device models only by default; opt-in toggle for auditing external Web APIs; active + static self-loopback guard (including Tailnet/proxies).
 **Summary:** Audit-Only Upstream Proxy Toggle & Self-Loopback Prevention
@@ -325,7 +325,7 @@ BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(
 
 ### SEC-08.4 OpenAI Text & Vision Endpoints (`models`, `chat/completions`, `responses`)
 ###### req-sec-08-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-08-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses` for `TEXT_LLM` and `VISION` (base64 `image_url` / `input_image`).
 **Summary:** OpenAI Text & Vision Router Endpoints
@@ -336,7 +336,7 @@ BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(
 
 ### SEC-08.5 OpenAI Speech-to-Text Endpoint (`POST /v1/audio/transcriptions`)
 ###### req-sec-08-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-08-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** Gated on `SPEECH_TO_TEXT`; multipart audio upload decoded to 16 kHz mono PCM and routed through BindX STT.
 **Summary:** OpenAI Audio Transcriptions Endpoint (STT)
@@ -344,7 +344,7 @@ BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(
 
 ### SEC-08.6 OpenAI Text-to-Speech Endpoint (`POST /v1/audio/speech`)
 ###### req-sec-08-6
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-08-6) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** Gated on `TEXT_TO_SPEECH`; JSON request routed through Piper/Phonon returning WAV or raw PCM audio bytes.
 **Summary:** OpenAI Audio Speech Endpoint (TTS)
@@ -352,7 +352,7 @@ BindX exposes on-device multi-modality inference over an OpenAI-compatible HTTP(
 
 ### SEC-08.7 OpenAI Image Generation Endpoint (`POST /v1/images/generations`)
 ###### req-sec-08-7
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-08-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-08-7) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SEC-009`](../TESTING.md#1-security--authentication-test-cases-sec)
 **Notes:** Gated on `TEXT_TO_IMAGE`; JSON prompt routed through BindX diffusion returning `b64_json` PNG data.
 **Summary:** OpenAI Images Generations Endpoint (Image Gen)

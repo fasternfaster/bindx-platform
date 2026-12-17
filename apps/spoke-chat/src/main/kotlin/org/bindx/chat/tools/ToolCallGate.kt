@@ -148,6 +148,16 @@ internal object ToolCallGate {
                 apiScoped = masterIsApi || SpokeTools.documentsMode(settings) == ApiScopeToggle.API,
             )
         }
+        if (callName == "canvas") {
+            return BuiltInMatch(
+                settingKey = "canvas",
+                leavesPhone = false,
+                needsWorkspace = false,
+                isCodeTool = false,
+                enabledInSettings = settings.canvas,
+                apiScoped = masterIsApi || SpokeTools.canvasMode(settings) == ApiScopeToggle.API,
+            )
+        }
         val tool = when (callName) {
             "grep" -> SpokeTools.SEARCH_FILES
             SettingsSkill.SETTING_LOCATION -> SpokeTools.GET_LOCATION
@@ -163,6 +173,16 @@ internal object ToolCallGate {
                 isCodeTool = false,
                 enabledInSettings = settings.documents,
                 apiScoped = masterIsApi || SpokeTools.documentsMode(settings) == ApiScopeToggle.API,
+            )
+        }
+        if (tool.functionName.startsWith("canvas_")) {
+            return BuiltInMatch(
+                settingKey = "canvas",
+                leavesPhone = false,
+                needsWorkspace = false,
+                isCodeTool = false,
+                enabledInSettings = settings.canvas,
+                apiScoped = masterIsApi || SpokeTools.canvasMode(settings) == ApiScopeToggle.API,
             )
         }
 

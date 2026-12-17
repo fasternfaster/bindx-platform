@@ -159,6 +159,10 @@ data class MessageNode(
 ) {
     /** Set while a web tool is running. Saved tool rounds keep the chip after the call. Not persisted. */
     var usedWeb: Boolean = false
+    /** Canvas version numbers (`v1`, `v2`, …) committed during this assistant turn (`SPOKE-28.1`). */
+    var canvasVersions: List<Int> = emptyList()
+    /** True when the latest canvas smoke check on this turn passed with zero errors (`SPOKE-28.3`). */
+    var canvasSmokeClean: Boolean = true
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -203,6 +207,12 @@ data class MessageNode(
             val quoteArr = JSONArray()
             for (q in quotes) quoteArr.put(q.toJson())
             put("quotes", quoteArr)
+        }
+        if (canvasVersions.isNotEmpty()) {
+            val canvasArr = JSONArray()
+            for (v in canvasVersions) canvasArr.put(v)
+            put("canvasVersions", canvasArr)
+            put("canvasSmokeClean", canvasSmokeClean)
         }
     }
 
@@ -255,7 +265,20 @@ data class MessageNode(
                 branchName = if (obj.isNull("branchName")) null else obj.optString("branchName").ifBlank { null },
                 pinned = obj.optBoolean("pinned", false),
                 quotes = readQuotes(obj),
-            )
+            ).apply {
+                canvasVersions = readCanvasVersions(obj)
+                canvasSmokeClean = obj.optBoolean("canvasSmokeClean", true)
+            }
+        }
+
+        private fun readCanvasVersions(obj: JSONObject): List<Int> {
+            val arr = obj.optJSONArray("canvasVersions") ?: return emptyList()
+            val out = ArrayList<Int>(arr.length())
+            for (i in 0 until arr.length()) {
+                val v = arr.optInt(i, 0)
+                if (v > 0) out.add(v)
+            }
+            return out
         }
 
         private fun readQuotes(obj: JSONObject): List<InlineQuote> {

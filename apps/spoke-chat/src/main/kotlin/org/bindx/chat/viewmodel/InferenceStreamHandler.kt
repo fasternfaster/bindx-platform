@@ -84,6 +84,9 @@ internal class InferenceStream(
     val onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
     val onCompleteStats: ((InferenceStats) -> Unit)? = null,
     val executionMode: String = org.bindx.core.ExecutionMode.INTERACTIVE,
+    val canvasSession: org.bindx.chat.tools.CanvasSession? = null,
+    val canvasStorage: org.bindx.chat.tools.CanvasStorage? = null,
+    val onCanvasUpdated: ((List<org.bindx.chat.tools.CanvasRevision>) -> Unit)? = null,
 ) {
     /** The assistant node this stream opened on. A later ask answer continues on a new node. */
     private val openedAiNode = turn.aiNode
@@ -315,6 +318,15 @@ internal class InferenceStream(
         }
         answerClosed = true
         freezeWorkClock()
+        canvasSession?.let { session ->
+            session.commitTurn(aiNode.id)
+            val versions = session.committedVersionsInLastTurn()
+            if (versions.isNotEmpty()) {
+                aiNode.canvasVersions = versions
+                canvasStorage?.save(session)
+                onCanvasUpdated?.invoke(session.revisions())
+            }
+        }
         aiNode.isGenerating = false
         aiNode.isError = false
         setGenerating(false)
@@ -382,7 +394,12 @@ internal class InferenceStream(
         } else {
             ""
         }
-        val modelSystem = listOf(baseModelSystem.trim(), if (!isImageGen) apiOnlyToolsNote.trim() else "")
+        val canvasNote = if (!isImageGen && offeredTools.any { it.functionName == SpokeTools.CANVAS_WRITE.functionName }) {
+            org.bindx.chat.tools.CanvasTools.promptNote(canvasSession)
+        } else {
+            ""
+        }
+        val modelSystem = listOf(baseModelSystem.trim(), if (!isImageGen) apiOnlyToolsNote.trim() else "", canvasNote)
             .filter { it.isNotEmpty() }
             .joinToString("\n")
         val effectiveSystemPrompt = if (isImageGen) {

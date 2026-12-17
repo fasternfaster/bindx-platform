@@ -74,6 +74,9 @@ internal data class ToolTurnContext(
     val webSearchCache: WebSearchCache? = null,
     val allChats: AllChatsSource? = null,
     val phoneData: PhoneDataProviders? = null,
+    val canvas: CanvasSession? = null,
+    val canvasSmokeCheck: CanvasSmokeChecker? = null,
+    val activeMessageId: String = "",
 )
 
 /**
@@ -251,6 +254,21 @@ internal object SpokeToolRunner {
                 context.visionZoom?.zoomTile(arguments) ?: ToolRun("No image is available to zoom.", error = true)
             SpokeTools.PAN_IMAGE.functionName ->
                 context.visionZoom?.pan(arguments) ?: ToolRun("No zoomed view is available to pan.", error = true)
+            SpokeTools.CANVAS_WRITE.functionName ->
+                context.canvas?.let { CanvasTools.write(it, arguments, context.canvasSmokeCheck) }
+                    ?: ToolRun(CanvasTools.NO_SESSION, error = true)
+            SpokeTools.CANVAS_EDIT.functionName ->
+                context.canvas?.let { CanvasTools.edit(it, arguments, context.canvasSmokeCheck) }
+                    ?: ToolRun(CanvasTools.NO_SESSION, error = true)
+            SpokeTools.CANVAS_READ.functionName ->
+                context.canvas?.let { CanvasTools.read(it, arguments, budget) }
+                    ?: ToolRun(CanvasTools.NO_SESSION, error = true)
+            SpokeTools.CANVAS_SEARCH.functionName ->
+                context.canvas?.let { CanvasTools.search(it, arguments, budget) }
+                    ?: ToolRun(CanvasTools.NO_SESSION, error = true)
+            SpokeTools.CANVAS_SNAPSHOT.functionName ->
+                context.canvas?.let { CanvasTools.snapshot(it, arguments, context.activeMessageId) }
+                    ?: ToolRun(CanvasTools.NO_SESSION, error = true)
             else -> ToolRun("Unknown tool: $name", error = true)
         }
 
@@ -585,6 +603,15 @@ internal object ToolRoundText {
         SpokeTools.EDIT_FILE.functionName,
         -> oneLine(WorkspaceTools.pathOf(arguments).ifBlank { arguments })
         SpokeTools.SEARCH_FILES.functionName, "grep" -> oneLine(WorkspaceTools.queryOf(arguments).ifBlank { arguments })
+        SpokeTools.CANVAS_WRITE.functionName ->
+            SpokeToolRunner.stringField(arguments, "label", "summary")?.takeIf { it.isNotBlank() }?.let { oneLine(it) }
+                ?: "index.html"
+        SpokeTools.CANVAS_EDIT.functionName -> "Patched index.html"
+        SpokeTools.CANVAS_READ.functionName -> "Read index.html"
+        SpokeTools.CANVAS_SEARCH.functionName ->
+            oneLine(SpokeToolRunner.stringField(arguments, "pattern", "query").orEmpty().ifBlank { "index.html" })
+        SpokeTools.CANVAS_SNAPSHOT.functionName ->
+            oneLine(SpokeToolRunner.stringField(arguments, "label", "summary").orEmpty().ifBlank { "Saved canvas snapshot" })
         SpokeSkills.GUIDE_FUNCTION_NAME ->
             if (isEmptyArgs(arguments)) "Spoke Chat and BindX guide" else oneLine(arguments)
         SpokeSkills.IMAGE_PROMPT_FUNCTION_NAME -> "Image prompt guide"
@@ -651,6 +678,13 @@ internal object ToolRoundText {
             oneLine("Searching files for: ${target(WorkspaceTools.queryOf(arguments), arguments)}")
         SpokeTools.WRITE_FILE.functionName -> oneLine("Writing file: ${target(WorkspaceTools.pathOf(arguments), arguments)}")
         SpokeTools.EDIT_FILE.functionName -> oneLine("Editing file: ${target(WorkspaceTools.pathOf(arguments), arguments)}")
+        SpokeTools.CANVAS_WRITE.functionName -> "Writing canvas: index.html"
+        SpokeTools.CANVAS_EDIT.functionName -> "Editing canvas: index.html"
+        SpokeTools.CANVAS_READ.functionName -> "Reading canvas: index.html"
+        SpokeTools.CANVAS_SEARCH.functionName ->
+            oneLine("Searching canvas for: ${target(SpokeToolRunner.stringField(arguments, "pattern", "query"), arguments)}")
+        SpokeTools.CANVAS_SNAPSHOT.functionName ->
+            oneLine("Saving canvas snapshot: ${target(SpokeToolRunner.stringField(arguments, "label", "summary"), arguments)}")
         SpokeTools.READ_DOCUMENT.functionName -> oneLine("Reading document: ${target(SpokeToolRunner.stringField(arguments, "doc_id"), arguments)}")
         SpokeTools.SEARCH_DOCUMENT.functionName -> oneLine(
             "Searching document for: ${target(SpokeToolRunner.stringField(arguments, "query"), arguments)}",

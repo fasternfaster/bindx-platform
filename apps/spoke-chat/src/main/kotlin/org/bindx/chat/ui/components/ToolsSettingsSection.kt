@@ -1427,6 +1427,24 @@ private fun DocumentsCatalogRow(
             onShowInfo("Documents", body, null)
         },
     )
+    val canvasMode = SpokeTools.canvasMode(settings)
+    CanvasRow(
+        mode = canvasMode,
+        showThreeState = hasWebApiEndpoints,
+        enabled = toolsSupported,
+        effectiveState = if (effectiveActive) {
+            resolveEffectiveToolState(
+                mode = canvasMode,
+                localModel = localModel,
+                gateActive = effectiveGateActive,
+                toolsSupported = toolsSupported,
+            )
+        } else {
+            null
+        },
+        onModeChange = { onSettingsChange(SpokeTools.withCanvasMode(settings, it)) },
+        onInfo = { onShowInfo("Interactive canvas", SpokeTools.CANVAS_INFO, null) },
+    )
 }
 
 @Composable
@@ -1706,6 +1724,43 @@ private fun DocumentsRow(
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
+        }
+        Text(
+            text = costText,
+            color = Color(0xFF9E9E9E),
+            fontSize = 11.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        if (effectiveState != null) {
+            EffectiveStateBadge(effectiveState)
+        } else {
+            ApiScopeSwitch(
+                value = mode,
+                onValueChange = onModeChange,
+                showThreeState = showThreeState,
+                enabled = enabled,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CanvasRow(
+    mode: ApiScopeToggle,
+    showThreeState: Boolean,
+    enabled: Boolean,
+    onModeChange: (ApiScopeToggle) -> Unit,
+    onInfo: () -> Unit,
+    effectiveState: EffectiveToolState? = null,
+) {
+    val costText = remember { ToolTokenEstimator.formatTokens(ToolTokenEstimator.canvasToolCost().tokens) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            InfoLabel("Interactive canvas", "About interactive canvas", onInfo)
         }
         Text(
             text = costText,

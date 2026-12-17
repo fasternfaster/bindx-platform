@@ -54,6 +54,9 @@ internal object ApiOnlyToolsPrompt {
         if (settings.documents && (masterIsApi || SpokeTools.documentsMode(settings) == ApiScopeToggle.API)) {
             builtInNames.add("documents")
         }
+        if (settings.canvas && (masterIsApi || SpokeTools.canvasMode(settings) == ApiScopeToggle.API)) {
+            builtInNames.add("canvas")
+        }
 
         val mcpNames = LinkedHashSet<String>()
         for (server in mcpServers) {

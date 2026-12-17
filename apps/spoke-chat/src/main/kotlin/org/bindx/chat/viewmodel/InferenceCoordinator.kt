@@ -245,6 +245,8 @@ open class InferenceCoordinator(internal val context: Context) {
         val isTextModelLocal = resolvedTextModel?.isCloud != true
         val documentStore = DocumentStore(context.filesDir)
         val pageCache = PageCache(context.filesDir)
+        val canvasStorage = org.bindx.chat.tools.CanvasStorage(File(context.filesDir, "canvases"))
+        val canvasSession = canvasStorage.sessionFor(conversationTree.sessionId).also { it.beginTurn() }
         val toolSettings = SpokeTools.read(spokePrefs)
         val turnSkills = SpokeSkills.read(spokePrefs)
         val skillsMasterMode = SpokeSkills.readMasterMode(spokePrefs)
@@ -321,6 +323,8 @@ open class InferenceCoordinator(internal val context: Context) {
                     onAudioChunk = onAudioChunk,
                     onCompleteStats = onCompleteStats,
                     executionMode = org.bindx.chat.notifications.resolveExecutionMode(finishInBackground),
+                    canvasSession = canvasSession,
+                    canvasStorage = canvasStorage,
                 )
                 val turnIsLocal = turn.chosenModel?.isCloud != true
                 val turnMasterActive = SpokeTools.isMasterActive(toolSettings, turnIsLocal)
@@ -572,6 +576,8 @@ open class InferenceCoordinator(internal val context: Context) {
                                                             webSearchCache = webSearchCache,
                                                             allChats = runCatching { AndroidAllChatsSource(ChatSessionManager(context)) }.getOrNull(),
                                                             phoneData = runCatching { AndroidPhoneDataProviders.create(context) }.getOrNull(),
+                                                            canvas = canvasSession,
+                                                            activeMessageId = stream.aiNode.id,
                                                         ),
                                                     )
                                                 }
@@ -909,6 +915,8 @@ open class InferenceCoordinator(internal val context: Context) {
                                                                     webSearchCache = webSearchCache,
                                                                     allChats = runCatching { AndroidAllChatsSource(ChatSessionManager(context)) }.getOrNull(),
                                                                     phoneData = runCatching { AndroidPhoneDataProviders.create(context) }.getOrNull(),
+                                                                    canvas = canvasSession,
+                                                                    activeMessageId = stream.aiNode.id,
                                                                 ),
                                                             )
                                                         }
