@@ -19,6 +19,7 @@ internal data class CallSignature(val functionName: String, val canonicalArgs: S
 internal class TurnSecurityState {
     var localSensitiveReadOccurred: Boolean = false
     val deniedCalls: MutableSet<CallSignature> = mutableSetOf()
+    val deniedCanvasHosts: MutableSet<String> = mutableSetOf()
     private val denialPayloads = HashMap<CallSignature, String>()
 
     fun rememberDenial(signature: CallSignature, payload: String) {
@@ -37,11 +38,13 @@ internal class ChatToolTrust {
     val trustedWorkspacePaths: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val trustedHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val visitedHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val trustedCanvasHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun clear() {
         trustedWorkspacePaths.clear()
         trustedHosts.clear()
         visitedHosts.clear()
+        trustedCanvasHosts.clear()
     }
 }
 
