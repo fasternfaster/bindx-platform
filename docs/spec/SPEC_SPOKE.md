@@ -671,15 +671,15 @@ Spoke Chat settings (Chat tab) includes an opt-in background-generation toggle t
 
 ## SPOKE-28 Iterative Interactive Code Canvas & Tool-Driven Preview
 ###### req-spoke-28
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-28) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Decision 2026-12-16: Single-file (`index.html`) v1 with per-turn working-draft versioning, optional `canvas_snapshot` for multi-variation turns, permission-gated headless smoke verification, live drafting visibility, promoted bottom preview card with single-live-WebView policy, earlier-turn version chips, 1-tap "Open in Canvas", and opt-in auto-web preview setting.
+**Notes:** Shipped 2026-12-16. Phone verified (SM_S938U, 2026-12-16). Single-file (`index.html`) v1 with branch-isolated per-turn working-draft versioning, optional `canvas_snapshot` for multi-variation turns, permission-gated headless smoke verification, live drafting code view, promoted bottom preview card with fixed-height Preview/Code/Diff tabs, header `Web: On` pill & Open-in-browser control, fullscreen version/diff viewer, earlier-turn version chips, single-live-WebView policy, 1-tap "Open in Canvas", opt-in auto-web preview setting, and Dark/Light/Background code block theme with VS Code Light+ highlighting.
 **Summary:** Iterative Interactive Code Canvas & Tool-Driven Preview
 Spoke Chat provides a per-chat, tool-driven interactive code canvas (`index.html` in v1) so models can draft and iteratively patch HTML/CSS/JS demos using familiar file tools without regenerating the full document on every turn, while users inspect live tool drafting, flip through versioned snapshots and diffs, and run previews cleanly in the sandboxed WebView host ([`SPOKE-02.10`](#req-spoke-02-10)).
 
 ### SPOKE-28.1 Single-File Canvas Store, Working Draft & Per-Turn Versioning
 ###### req-spoke-28-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-28-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** App-private chat-scoped single-file (`index.html`) canvas with `canvas_write`, `canvas_edit`, `canvas_read`, `canvas_search`, and `canvas_snapshot`.
 **Summary:** Canvas Store, File Tools & Working-Draft Per-Turn Versioning
@@ -694,7 +694,7 @@ Spoke Chat provides a per-chat, tool-driven interactive code canvas (`index.html
 
 ### SPOKE-28.2 Headless Smoke Verification & Permission-Gated External Resource Checks
 ###### req-spoke-28-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-28-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Auto headless smoke check in sandboxed WebView on write/edit; zero silent external requests—asks user permission before verifying external CDN scripts unless auto-web preview setting is on.
 **Summary:** Headless Canvas Verification & Permission-Gated External Requests
@@ -703,7 +703,7 @@ Spoke Chat provides a per-chat, tool-driven interactive code canvas (`index.html
 
 ### SPOKE-28.3 Live Drafting View, Promoted Canvas Card, Version Switcher, Diff & Single Live WebView
 ###### req-spoke-28-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-28-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Live code visibility during tool drafting; promoted bottom card auto-launching on zero errors; `< vN / total >` + Diff tab; earlier-turn `Canvas vK` chips; single active WebView enforcement across chat stream.
 **Summary:** Live Canvas Drafting, Promoted Card, Version/Diff UX & Single-WebView Policy
@@ -714,7 +714,7 @@ Spoke Chat provides a per-chat, tool-driven interactive code canvas (`index.html
 
 ### SPOKE-28.4 "Open in Canvas" Promotion & Preview Auto-Web Setting
 ###### req-spoke-28-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-28-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-28-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** 1-tap "Open in Canvas" on fenced HTML cards; opt-in Display/Preview setting to auto-allow HTTPS subresources in sandboxed code preview without prompting.
 **Summary:** Open in Canvas Action & Opt-In Preview Web Access Setting
