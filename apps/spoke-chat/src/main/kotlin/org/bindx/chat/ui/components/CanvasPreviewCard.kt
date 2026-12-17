@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fullscreen
@@ -108,8 +109,9 @@ fun LiveCanvasDraftCard(
     }
     val isEdit = toolName == SpokeTools.CANVAS_EDIT.functionName
     val lang = if (isEdit) "diff" else "html"
-    val highlighted = remember(previewCode, lang) {
-        if (previewCode.isEmpty()) null else SyntaxHighlighter.highlight(previewCode, lang)
+    val darkCodeTheme = LocalCodeBlockDarkTheme.current
+    val highlighted = remember(previewCode, lang, darkCodeTheme) {
+        if (previewCode.isEmpty()) null else SyntaxHighlighter.highlight(previewCode, lang, darkTheme = darkCodeTheme)
     }
     val lineCount = remember(previewCode) {
         if (previewCode.isEmpty()) 0 else previewCode.count { it == '\n' } + 1
@@ -225,7 +227,10 @@ fun CanvasPreviewCard(
     val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
     val previewController = remember(source) { HtmlPreviewController() }
     val topRequester = remember { BringIntoViewRequester() }
-    val highlightedSource = remember(source) { SyntaxHighlighter.highlight(source, "html") }
+    val darkCodeTheme = LocalCodeBlockDarkTheme.current
+    val highlightedSource = remember(source, darkCodeTheme) {
+        SyntaxHighlighter.highlight(source, "html", darkTheme = darkCodeTheme)
+    }
 
     LaunchedEffect(activeTab, coordinator) {
         if (activeTab == CanvasCardTab.PREVIEW) {
@@ -412,6 +417,17 @@ fun CanvasPreviewCard(
                             }
                         }
                         IconButton(
+                            onClick = { HtmlPreviewBrowserLauncher.openInBrowser(context, source) },
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open in browser",
+                                tint = palette.accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        IconButton(
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("html", source))
@@ -422,7 +438,7 @@ fun CanvasPreviewCard(
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = "Copy HTML",
-                                tint = Color(0xFF80D8FF),
+                                tint = palette.accent,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -444,7 +460,7 @@ fun CanvasPreviewCard(
                                 Icon(
                                     imageVector = Icons.Default.Fullscreen,
                                     contentDescription = "Fullscreen preview",
-                                    tint = Color(0xFF80D8FF),
+                                    tint = palette.accent,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
@@ -126,7 +127,8 @@ fun FullscreenHtmlPreviewViewer(
     BackHandler(onBack = onDismiss)
 
     val context = LocalContext.current
-    val palette = CodeBlockPalette.forDark(LocalCodeBlockDarkTheme.current)
+    val darkCodeTheme = LocalCodeBlockDarkTheme.current
+    val palette = CodeBlockPalette.forDark(darkCodeTheme)
     val defaultAllowWeb = LocalDefaultAllowExternalWebPreview.current
     val trustedHosts = LocalTrustedPreviewHosts.current
     val trustHostsAction = LocalTrustPreviewHostsAction.current
@@ -151,7 +153,9 @@ fun FullscreenHtmlPreviewViewer(
     }
     val previewErrors = remember(activeSource, allowExternalWeb) { mutableStateListOf<String>() }
     val previewController = remember(activeSource) { HtmlPreviewController() }
-    val highlightedSource = remember(activeSource) { SyntaxHighlighter.highlight(activeSource, "html") }
+    val highlightedSource = remember(activeSource, darkCodeTheme) {
+        SyntaxHighlighter.highlight(activeSource, "html", darkTheme = darkCodeTheme)
+    }
 
     Box(
         modifier = Modifier
@@ -340,6 +344,17 @@ fun FullscreenHtmlPreviewViewer(
                             }
                         }
                         IconButton(
+                            onClick = { HtmlPreviewBrowserLauncher.openInBrowser(context, activeSource) },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open in browser",
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        IconButton(
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("html", activeSource))
@@ -350,7 +365,7 @@ fun FullscreenHtmlPreviewViewer(
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = "Copy",
-                                tint = Color(0xFF80D8FF),
+                                tint = palette.accent,
                                 modifier = Modifier.size(16.dp),
                             )
                         }

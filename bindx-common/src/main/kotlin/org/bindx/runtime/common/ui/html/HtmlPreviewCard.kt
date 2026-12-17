@@ -143,10 +143,11 @@ fun HtmlPreviewCard(
     val previewController = remember(source) { HtmlPreviewController() }
     val topRequester = remember { BringIntoViewRequester() }
     val resolvedLang = language.ifBlank { "html" }
-    val highlightedSource = remember(source, resolvedLang) {
-        SyntaxHighlighter.highlight(source, resolvedLang)
+    val darkCodeTheme = LocalCodeBlockDarkTheme.current
+    val palette = CodeBlockPalette.forDark(darkCodeTheme)
+    val highlightedSource = remember(source, resolvedLang, darkCodeTheme) {
+        SyntaxHighlighter.highlight(source, resolvedLang, darkTheme = darkCodeTheme)
     }
-    val palette = CodeBlockPalette.forDark(LocalCodeBlockDarkTheme.current)
     val cardShape = RoundedCornerShape(10.dp)
     val headerShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
 

@@ -86,8 +86,9 @@ fun MarkdownText(
             null
         }
     }
-    val highlightCodeCallback = remember {
-        { code: String, lang: String -> SyntaxHighlighter.highlight(code, lang) }
+    val darkCodeTheme = org.bindx.runtime.common.ui.markdown.LocalCodeBlockDarkTheme.current
+    val highlightCodeCallback = remember(darkCodeTheme) {
+        { code: String, lang: String -> SyntaxHighlighter.highlight(code, lang, darkTheme = darkCodeTheme) }
     }
 
     CommonMarkdownRenderer(
@@ -150,8 +151,9 @@ fun CodeBlockCard(
     bubbleId: String? = null,
     speakerLabel: String? = null,
 ) {
-    val highlightedCode = remember(code, language) {
-        SyntaxHighlighter.highlight(code, language)
+    val darkCodeTheme = org.bindx.runtime.common.ui.markdown.LocalCodeBlockDarkTheme.current
+    val highlightedCode = remember(code, language, darkCodeTheme) {
+        SyntaxHighlighter.highlight(code, language, darkTheme = darkCodeTheme)
     }
     val finalCode = remember(highlightedCode, bubbleId, speakerLabel) {
         if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {

@@ -25,16 +25,23 @@ object SyntaxHighlighter {
     fun highlight(
         code: String,
         language: String,
+        darkTheme: Boolean = true,
     ): AnnotatedString {
         val lang = language.lowercase().trim()
         val tokens = tokenize(code, lang)
+        val baseColor = if (darkTheme) SyntaxHighlightCore.DEFAULT else SyntaxHighlightCore.DEFAULT_LIGHT
 
         return buildAnnotatedString {
             append(code)
-            addStyle(SpanStyle(color = SyntaxHighlightCore.DEFAULT), 0, code.length)
+            addStyle(SpanStyle(color = baseColor), 0, code.length)
             for (token in tokens.sortedBy { it.start }) {
                 if (token.start < code.length && token.end <= code.length) {
-                    addStyle(token.style, token.start, token.end)
+                    val style = if (darkTheme) {
+                        token.style
+                    } else {
+                        token.style.copy(color = SyntaxHighlightCore.mapToLight(token.style.color))
+                    }
+                    addStyle(style, token.start, token.end)
                 }
             }
         }

@@ -96,7 +96,10 @@ fun FullscreenCodeViewer(
 
     val context = LocalContext.current
     val resolvedLang = language.ifBlank { "CODE" }.uppercase()
-    val highlighted = remember(code, language) { SyntaxHighlighter.highlight(code, language) }
+    val darkCodeTheme = LocalCodeBlockDarkTheme.current
+    val highlighted = remember(code, language, darkCodeTheme) {
+        SyntaxHighlighter.highlight(code, language, darkTheme = darkCodeTheme)
+    }
     val wrapDefault = LocalWrapCodeBlocks.current
     var wrapLines by remember(wrapDefault) { mutableStateOf(wrapDefault) }
 

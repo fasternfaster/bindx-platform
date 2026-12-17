@@ -181,9 +181,10 @@ fun CommonMarkdownRenderer(
                                     code = block.code,
                                 )
                             }
-                            val formattedCode = remember(block.code, block.language, highlightCode) {
+                            val darkCodeTheme = LocalCodeBlockDarkTheme.current
+                            val formattedCode = remember(block.code, block.language, highlightCode, darkCodeTheme) {
                                 highlightCode?.invoke(block.code, block.language)
-                                    ?: SyntaxHighlighter.highlight(block.code, block.language)
+                                    ?: SyntaxHighlighter.highlight(block.code, block.language, darkTheme = darkCodeTheme)
                             }
                             val taggedCode = remember(formattedCode, activeQuery, tagText) {
                                 tag(formattedCode)

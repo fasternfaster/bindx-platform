@@ -22,6 +22,24 @@ internal object SyntaxHighlightCore {
     val PUNCTUATION = Color(0xFF808080) // Gray
     val DEFAULT = Color(0xFFD4D4D4) // Default text
 
+    // VS Code Light+ / GitHub Light high-contrast equivalents
+    val DEFAULT_LIGHT = Color(0xFF1F2328)
+    private val LIGHT_MAP = mapOf(
+        KEYWORD to Color(0xFFAF00DB),
+        TYPE to Color(0xFF267F99),
+        STRING to Color(0xFFA31515),
+        NUMBER to Color(0xFF098658),
+        COMMENT to Color(0xFF008000),
+        FUNCTION to Color(0xFF795E26),
+        CONSTANT to Color(0xFF0070C1),
+        PROPERTY to Color(0xFF001080),
+        TAG to Color(0xFF800000),
+        PUNCTUATION to Color(0xFF57606A),
+        DEFAULT to DEFAULT_LIGHT,
+    )
+
+    fun mapToLight(color: Color): Color = LIGHT_MAP[color] ?: color
+
     data class Token(
         val start: Int,
         val end: Int,
