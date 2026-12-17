@@ -298,24 +298,41 @@ internal fun ToolRoundBlock(
                     .then(if (detailHighlighted) Modifier.padding(6.dp) else Modifier),
             ) {
                 if (round.arguments.isNotBlank()) {
-                    val argsText = remember(round.arguments, activeQuery, detailHighlighted) {
-                        if (detailHighlighted && activeQuery != null) {
-                            SearchHighlight.highlight(AnnotatedString(round.arguments), activeQuery)
-                        } else {
-                            AnnotatedString(round.arguments)
+                    if (org.bindx.chat.tools.CanvasStreamExtractor.isCanvasDraftTool(round.name)) {
+                        val extracted = remember(round.name, round.arguments) {
+                            org.bindx.chat.tools.CanvasStreamExtractor.extractCodePreview(round.name, round.arguments)
                         }
+                        val lang = if (round.name == org.bindx.chat.tools.SpokeTools.CANVAS_EDIT.functionName) "diff" else "html"
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        CodeBlockCard(
+                            language = lang,
+                            code = extracted,
+                            onCopy = {
+                                val clipboard = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(lang, extracted))
+                                android.widget.Toast.makeText(ctx, "Code copied", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                    } else {
+                        val argsText = remember(round.arguments, activeQuery, detailHighlighted) {
+                            if (detailHighlighted && activeQuery != null) {
+                                SearchHighlight.highlight(AnnotatedString(round.arguments), activeQuery)
+                            } else {
+                                AnnotatedString(round.arguments)
+                            }
+                        }
+                        Text(
+                            text = argsText,
+                            color = spoke.textSecondary,
+                            fontSize = 12.sp,
+                            onTextLayout = { if (matchTarget == ToolDetailMatchTarget.ARGUMENTS) detailLayout = it },
+                            modifier = if (matchTarget == ToolDetailMatchTarget.ARGUMENTS) {
+                                Modifier.bringIntoViewRequester(detailBring)
+                            } else {
+                                Modifier
+                            },
+                        )
                     }
-                    Text(
-                        text = argsText,
-                        color = spoke.textSecondary,
-                        fontSize = 12.sp,
-                        onTextLayout = { if (matchTarget == ToolDetailMatchTarget.ARGUMENTS) detailLayout = it },
-                        modifier = if (matchTarget == ToolDetailMatchTarget.ARGUMENTS) {
-                            Modifier.bringIntoViewRequester(detailBring)
-                        } else {
-                            Modifier
-                        },
-                    )
                 }
                 val resultText = remember(round.result, activeQuery, detailHighlighted) {
                     if (detailHighlighted && activeQuery != null) {

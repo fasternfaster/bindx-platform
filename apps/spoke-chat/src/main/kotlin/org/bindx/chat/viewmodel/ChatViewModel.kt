@@ -188,6 +188,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             onDisplayRefresh = { onInferenceDisplayRefresh() },
             onSessionSave = {
                 sessionCoordinator.saveCurrentSession()
+                refreshCanvasRevisions()
                 requestSuffixCount()
             },
             onGenerationStateChanged = { generating: Boolean ->

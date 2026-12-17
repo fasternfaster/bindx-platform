@@ -320,4 +320,29 @@ class CanvasToolsTest {
         assertEquals(listOf(v1, v2, v3a), session.revisionsForBranch(setOf("u1", "a1", "u2", "a2", "u3a", "a3a")))
         assertEquals(listOf(v1, v2, v3b), session.revisionsForBranch(setOf("u1", "a1", "u2", "a2", "u3b", "a3b")))
     }
+
+    @Test
+    fun separateStorageInstancesReloadUpdatedFileInsteadOfReturningStaleEmptyCache() {
+        val dir: File = Files.createTempDirectory("canvas-sync-test").toFile()
+        try {
+            val viewModelStorage = CanvasStorage(dir)
+            // ViewModel caches empty session on initial chat load
+            assertTrue(viewModelStorage.sessionFor("chat-sync").revisions().isEmpty())
+
+            // InferenceCoordinator writes v1 via a separate CanvasStorage instance
+            val coordinatorStorage = CanvasStorage(dir)
+            val turnSession = coordinatorStorage.sessionFor("chat-sync")
+            turnSession.beginTurn(setOf("u1", "a1"))
+            turnSession.writeDraft("<h1>Live</h1>")
+            turnSession.commitTurn("a1")
+            coordinatorStorage.save(turnSession)
+
+            // ViewModel's CanvasStorage must detect the updated file and reload v1
+            val refreshed = viewModelStorage.sessionFor("chat-sync").revisionsForBranch(setOf("u1", "a1"))
+            assertEquals(1, refreshed.size)
+            assertEquals("<h1>Live</h1>", refreshed.first().html)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

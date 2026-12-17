@@ -571,19 +571,33 @@ class CanvasSession(
  * App-private file persistence for per-chat [CanvasSession] histories (`filesDir/canvases/`).
  */
 class CanvasStorage(private val rootDir: File) {
-    private val cache = ConcurrentHashMap<String, CanvasSession>()
+    private data class CachedEntry(
+        val lastModified: Long,
+        val length: Long,
+        val session: CanvasSession,
+    )
+
+    private val cache = ConcurrentHashMap<String, CachedEntry>()
 
     fun sessionFor(chatId: String): CanvasSession {
         val key = chatId.ifBlank { "default" }
-        return cache.computeIfAbsent(key) { load(it) }
+        val file = fileFor(key)
+        val mod = if (file.exists()) file.lastModified() else -1L
+        val len = if (file.exists()) file.length() else -1L
+        val cached = cache[key]
+        if (cached != null && cached.lastModified == mod && cached.length == len) {
+            return cached.session
+        }
+        val loaded = load(key)
+        cache[key] = CachedEntry(mod, len, loaded)
+        return loaded
     }
 
     fun save(session: CanvasSession) {
         val key = session.chatId.ifBlank { "default" }
-        cache[key] = session
+        val target = fileFor(key)
         runCatching {
             if (!rootDir.exists()) rootDir.mkdirs()
-            val target = fileFor(key)
             val tmp = File(rootDir, "${target.name}.tmp")
             tmp.writeText(session.toJson(), Charsets.UTF_8)
             if (!tmp.renameTo(target)) {
@@ -591,6 +605,9 @@ class CanvasStorage(private val rootDir: File) {
                 tmp.delete()
             }
         }
+        val mod = if (target.exists()) target.lastModified() else -1L
+        val len = if (target.exists()) target.length() else -1L
+        cache[key] = CachedEntry(mod, len, session)
     }
 
     fun delete(chatId: String) {
