@@ -53,11 +53,15 @@ fun AccessPreviewSetting(
 @Composable
 fun SettingsSection(
     app: ModelManagerApp,
+    expandLocalApiServerNonce: Int = 0,
     onNavigateToApiTab: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Local & LAN OpenAI-Compatible API Server Card (SEC-08)
-        LocalApiServerCard(app = app)
+        LocalApiServerCard(
+            app = app,
+            expandNonce = expandLocalApiServerNonce,
+        )
 
         // Web API Endpoint Configuration Card (AST-05.10.1)
         WebApiSettingsCard(

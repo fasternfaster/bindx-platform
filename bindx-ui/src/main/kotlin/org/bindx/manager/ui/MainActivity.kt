@@ -53,6 +53,8 @@ class MainActivity : ComponentActivity() {
     private val openModelIdState = mutableStateOf<String?>(null)
     private val openModelShaState = mutableStateOf<String?>(null)
     private val openModelFileState = mutableStateOf<String?>(null)
+    private val openDownloadsNonceState = mutableStateOf(0)
+    private val openLocalApiServerNonceState = mutableStateOf(0)
     private val triggerUpdateFromNotifState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -125,6 +127,14 @@ class MainActivity : ComponentActivity() {
                         pendingModelId = openModelIdState.value,
                         pendingModelSha = openModelShaState.value,
                         pendingModelFile = openModelFileState.value,
+                        openDownloadsNonce = openDownloadsNonceState.value,
+                        onOpenDownloadsHandled = {
+                            intent?.removeExtra(DownloadStatusNotifier.EXTRA_OPEN_DOWNLOADS)
+                        },
+                        openLocalApiServerNonce = openLocalApiServerNonceState.value,
+                        onOpenLocalApiServerHandled = {
+                            intent?.removeExtra(org.bindx.manager.server.LocalApiServerService.EXTRA_OPEN_LOCAL_API_SERVER)
+                        },
                         onPendingModelHandled = {
                             openModelIdState.value = null
                             openModelShaState.value = null
@@ -156,6 +166,12 @@ class MainActivity : ComponentActivity() {
 
     private fun readOpenModel(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(org.bindx.manager.server.LocalApiServerService.EXTRA_OPEN_LOCAL_API_SERVER, false)) {
+            openLocalApiServerNonceState.value += 1
+        }
+        if (intent.getBooleanExtra(DownloadStatusNotifier.EXTRA_OPEN_DOWNLOADS, false)) {
+            openDownloadsNonceState.value += 1
+        }
         val hasId = intent.hasExtra(DownloadStatusNotifier.EXTRA_OPEN_MODEL_ID)
         val hasSha = intent.hasExtra(BindXClient.EXTRA_MODEL_SHA256)
         val hasFile = intent.hasExtra(BindXClient.EXTRA_MODEL_FILE)

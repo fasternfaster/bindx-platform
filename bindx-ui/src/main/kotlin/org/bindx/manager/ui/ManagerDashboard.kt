@@ -127,6 +127,10 @@ fun ManagerDashboard(
     pendingModelId: String? = null,
     pendingModelSha: String? = null,
     pendingModelFile: String? = null,
+    openDownloadsNonce: Int = 0,
+    onOpenDownloadsHandled: () -> Unit = {},
+    openLocalApiServerNonce: Int = 0,
+    onOpenLocalApiServerHandled: () -> Unit = {},
     onPendingModelHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -593,14 +597,44 @@ fun ManagerDashboard(
         return null
     }
 
+    LaunchedEffect(openDownloadsNonce) {
+        if (openDownloadsNonce <= 0) return@LaunchedEffect
+        currentTab = ManagerTab.CATALOG
+        catalogBrowse = CatalogBrowse.BINDX
+        openCuratedSet = null
+        openApiModelDetails = null
+        if (pendingModelId.isNullOrBlank()) {
+            openDetailsModel = null
+        }
+        chrome.expand()
+        onOpenDownloadsHandled()
+    }
+
+    LaunchedEffect(openLocalApiServerNonce) {
+        if (openLocalApiServerNonce <= 0) return@LaunchedEffect
+        currentTab = ManagerTab.SETTINGS
+        openCuratedSet = null
+        openDetailsModel = null
+        openApiModelDetails = null
+        chrome.expand()
+        onOpenLocalApiServerHandled()
+    }
+
     var localInstalledIds by remember { mutableStateOf(setOf<String>()) }
     var appliedPending by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pendingModelId, pendingModelSha, pendingModelFile, catalog, liveModels) {
-        if (pendingModelId.isNullOrBlank() && pendingModelSha.isNullOrBlank() && pendingModelFile.isNullOrBlank()) return@LaunchedEffect
-        val token = "${pendingModelId.orEmpty()}|${pendingModelSha.orEmpty()}|${pendingModelFile.orEmpty()}"
+    LaunchedEffect(pendingModelId, pendingModelSha, pendingModelFile, openDownloadsNonce, catalog, liveModels) {
+        if (pendingModelId.isNullOrBlank() && pendingModelSha.isNullOrBlank() && pendingModelFile.isNullOrBlank()) {
+            appliedPending = null
+            return@LaunchedEffect
+        }
+        val token = "$openDownloadsNonce|${pendingModelId.orEmpty()}|${pendingModelSha.orEmpty()}|${pendingModelFile.orEmpty()}"
         if (appliedPending != token) {
             appliedPending = token
             currentTab = ManagerTab.CATALOG
+            catalogBrowse = CatalogBrowse.BINDX
+            openCuratedSet = null
+            openApiModelDetails = null
+            chrome.expand()
         }
         val apiMatch = if (!pendingModelId.isNullOrBlank()) {
             app.webApiRepo.registeredModels.value.firstOrNull { it.modelId == pendingModelId }
@@ -618,6 +652,7 @@ fun ManagerDashboard(
         val catalogMatch = modelByIdentity(pendingModelId, pendingModelSha)
         val model = catalogMatch ?: installedFileCard(pendingModelId, pendingModelFile, pendingModelSha)
         if (model == null) {
+            openDetailsModel = null
             onPendingModelHandled()
             return@LaunchedEffect
         }
@@ -1317,6 +1352,7 @@ fun ManagerDashboard(
                             item {
                                 SettingsSection(
                                     app = app,
+                                    expandLocalApiServerNonce = openLocalApiServerNonce,
                                     onNavigateToApiTab = { currentTab = ManagerTab.API },
                                 )
                             }

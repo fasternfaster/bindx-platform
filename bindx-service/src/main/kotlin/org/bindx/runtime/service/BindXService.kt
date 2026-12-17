@@ -1422,6 +1422,17 @@ class BindXService : Service() {
         keptWarm: Boolean,
     ): Notification {
         val look = callerLook(caller)
+        val openCaller = runCatching {
+            packageManager.getLaunchIntentForPackage(caller.packageName)
+        }.getOrNull()?.let { launchIntent ->
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            PendingIntent.getActivity(
+                this,
+                1,
+                launchIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
         val builder = NotificationCompat.Builder(this, BindXApplication.INFERENCE_CHANNEL_ID)
             .setContentTitle(look?.first ?: caller.appName)
             .setContentText(status)
@@ -1429,6 +1440,7 @@ class BindXService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+        openCaller?.let { builder.setContentIntent(it) }
         look?.second?.let { builder.setLargeIcon(it) }
         if (keptWarm) {
             val unload = PendingIntent.getService(

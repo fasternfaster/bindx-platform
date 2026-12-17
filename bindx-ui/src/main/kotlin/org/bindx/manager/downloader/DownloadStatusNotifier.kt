@@ -9,18 +9,25 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import org.bindx.client.BindXClient
+import org.bindx.manager.ui.MainActivity
 
 /** The one shade entry for a model download. A running download uses the same id from the worker. */
 object DownloadStatusNotifier {
     const val EXTRA_OPEN_MODEL_ID = BindXClient.EXTRA_OPEN_MODEL_ID
+    const val EXTRA_OPEN_DOWNLOADS = "org.bindx.manager.extra.OPEN_DOWNLOADS"
+    private const val ACTION_OPEN_DOWNLOAD = "org.bindx.manager.action.OPEN_DOWNLOAD"
+    private const val REQUEST_CODE_OPEN_DOWNLOAD = 4201
 
-    fun openModelPendingIntent(context: Context, modelId: String): PendingIntent? {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
-        launch.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        if (modelId.isNotBlank()) launch.putExtra(EXTRA_OPEN_MODEL_ID, modelId)
+    fun openModelPendingIntent(context: Context, modelId: String): PendingIntent {
+        val launch = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_DOWNLOAD
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_DOWNLOADS, true)
+            if (modelId.isNotBlank()) putExtra(EXTRA_OPEN_MODEL_ID, modelId)
+        }
         return PendingIntent.getActivity(
             context,
-            0,
+            REQUEST_CODE_OPEN_DOWNLOAD,
             launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

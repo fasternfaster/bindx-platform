@@ -234,17 +234,17 @@ class LocalApiServerService : Service() {
     }
 
     private fun buildNotification(status: LocalApiServerStatus): Notification {
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+        val launchIntent = Intent(this, org.bindx.manager.ui.MainActivity::class.java).apply {
+            action = ACTION_OPEN_LOCAL_API_SERVER
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_LOCAL_API_SERVER, true)
         }
-        val contentPendingIntent = launchIntent?.let {
-            PendingIntent.getActivity(
-                this,
-                0,
-                it,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            this,
+            REQUEST_CODE_OPEN_LOCAL_SERVER,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val stopIntent = Intent(this, LocalApiServerService::class.java).apply {
             action = ACTION_STOP
         }
@@ -274,6 +274,9 @@ class LocalApiServerService : Service() {
         private const val TAG = "LocalApiServerService"
         private const val CHANNEL_ID = "bindx_local_api_server"
         private const val NOTIFICATION_ID = 4301
+        private const val REQUEST_CODE_OPEN_LOCAL_SERVER = 4301
+        const val EXTRA_OPEN_LOCAL_API_SERVER = "org.bindx.manager.extra.OPEN_LOCAL_API_SERVER"
+        private const val ACTION_OPEN_LOCAL_API_SERVER = "org.bindx.manager.server.ACTION_OPEN_UI"
         private const val ACTION_START = "org.bindx.manager.server.ACTION_START"
         private const val ACTION_STOP = "org.bindx.manager.server.ACTION_STOP"
         private const val TLS_PASSWORD_VAULT_KEY = "LOCAL_API_TLS_KEYSTORE_PW"

@@ -51,6 +51,7 @@ import org.bindx.runtime.common.ui.InfoIconButton
 @Composable
 fun LocalApiServerCard(
     app: ModelManagerApp,
+    expandNonce: Int = 0,
     extraContent: @Composable ColumnScope.() -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -58,7 +59,12 @@ fun LocalApiServerCard(
     val prefs = remember(context) { LocalApiServerPrefs(context) }
     var config by remember { mutableStateOf(prefs.loadConfig()) }
     var portInput by remember { mutableStateOf(config.port.toString()) }
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(expandNonce > 0) }
+    LaunchedEffect(expandNonce) {
+        if (expandNonce > 0) {
+            expanded = true
+        }
+    }
 
     val status by LocalApiServerStateHolder.status.collectAsState()
     val recentRequests by LocalApiServerStateHolder.recentRequests.collectAsState()
