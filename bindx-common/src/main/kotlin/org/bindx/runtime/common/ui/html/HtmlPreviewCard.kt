@@ -36,11 +36,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import java.util.UUID
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,12 +53,52 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.markdown.CodeBlockPalette
 import org.bindx.runtime.common.ui.markdown.CollapsibleCodeBody
+import org.bindx.runtime.common.ui.markdown.LocalCodeBlockDarkTheme
 import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
 
 /**
+ * Chat-wide single-live-WebView coordinator (`SPOKE-28.3`).
+ * Whenever one preview card activates its WebView, all other cards in the stream automatically
+ * switch back to Code view or a compact card to bound WebView memory/GPU overhead on Android.
+ */
+class ActiveHtmlPreviewCoordinator {
+    var activePreviewId by mutableStateOf<String?>(null)
+        private set
+
+    fun activate(id: String) {
+        activePreviewId = id
+    }
+
+    fun deactivate(id: String) {
+        if (activePreviewId == id) {
+            activePreviewId = null
+        }
+    }
+}
+
+val LocalActiveHtmlPreviewCoordinator = staticCompositionLocalOf<ActiveHtmlPreviewCoordinator?> { null }
+
+/**
+ * Default value for allowing HTTPS external subresources inside sandboxed HTML previews (`SPOKE-28.4`).
+ */
+val LocalDefaultAllowExternalWebPreview = compositionLocalOf { false }
+
+/**
+ * External hostnames trusted for the active chat across verification and previews (`SPOKE-28.2`).
+ */
+val LocalTrustedPreviewHosts = compositionLocalOf<Set<String>> { emptySet() }
+
+/**
+ * Callback invoked when the user allows external web hosts in a preview card so the trust
+ * persists for the rest of the chat.
+ */
+val LocalTrustPreviewHostsAction = staticCompositionLocalOf<((List<String>) -> Unit)?> { null }
+
+/**
  * Inline card for closed HTML code fences (`SPOKE-02.10`) offering Code vs sandboxed Preview,
- * clipboard copy, and optional fullscreen expansion.
+ * clipboard copy, optional 1-tap "Open in Canvas" (`SPOKE-28.4`), and optional fullscreen expansion.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -62,20 +106,47 @@ fun HtmlPreviewCard(
     source: String,
     language: String = "html",
     onOpenFullscreen: (() -> Unit)? = null,
+    onOpenInCanvas: (() -> Unit)? = null,
+    initialShowPreview: Boolean = false,
+    previewId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var showPreview by remember(source) { mutableStateOf(false) }
-    var allowExternalWeb by remember(source) { mutableStateOf(false) }
+    val coordinator = LocalActiveHtmlPreviewCoordinator.current
+    val defaultAllowWeb = LocalDefaultAllowExternalWebPreview.current
+    val trustedHosts = LocalTrustedPreviewHosts.current
+    val trustHostsAction = LocalTrustPreviewHostsAction.current
+    val cardId = remember(previewId) { previewId ?: UUID.randomUUID().toString() }
+    var showPreview by remember(source, initialShowPreview) { mutableStateOf(initialShowPreview) }
+
+    LaunchedEffect(showPreview, coordinator) {
+        if (showPreview) {
+            coordinator?.activate(cardId)
+        } else {
+            coordinator?.deactivate(cardId)
+        }
+    }
+    LaunchedEffect(coordinator?.activePreviewId) {
+        val active = coordinator?.activePreviewId
+        if (showPreview && active != null && active != cardId) {
+            showPreview = false
+        }
+    }
     val staticExternalHosts = remember(source) { HtmlPreviewSandbox.detectExternalWebHosts(source) }
     val runtimeBlockedHosts = remember(source) { mutableStateListOf<String>() }
-    val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
     val externalHosts = (staticExternalHosts + runtimeBlockedHosts).distinct()
+    val allHostsTrusted = externalHosts.isNotEmpty() && externalHosts.all { it in trustedHosts }
+    var allowExternalWeb by remember(source, defaultAllowWeb, allHostsTrusted) {
+        mutableStateOf(defaultAllowWeb || allHostsTrusted)
+    }
+    val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
     val previewController = remember(source) { HtmlPreviewController() }
     val topRequester = remember { BringIntoViewRequester() }
     val resolvedLang = language.ifBlank { "html" }
-    val highlightedSource = remember(source, resolvedLang) {
-        SyntaxHighlighter.highlight(source, resolvedLang)
+    val darkCodeTheme = LocalCodeBlockDarkTheme.current
+    val palette = CodeBlockPalette.forDark(darkCodeTheme)
+    val highlightedSource = remember(source, resolvedLang, darkCodeTheme) {
+        SyntaxHighlighter.highlight(source, resolvedLang, darkTheme = darkCodeTheme)
     }
     val cardShape = RoundedCornerShape(10.dp)
     val headerShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
@@ -83,15 +154,15 @@ fun HtmlPreviewCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF14181D), cardShape)
-            .border(1.dp, Color(0xFF2C2C2C), cardShape),
+            .background(palette.cardBg, cardShape)
+            .border(1.dp, palette.border, cardShape),
     ) {
         DisableSelection {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .bringIntoViewRequester(topRequester)
-                    .background(Color(0xFF1F1F1F), headerShape)
+                    .background(palette.headerBg, headerShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -100,7 +171,7 @@ fun HtmlPreviewCard(
                         text = resolvedLang.uppercase(),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF9E9E9E),
+                        color = palette.titleText,
                         fontFamily = FontFamily.Monospace,
                     )
                     Row(
@@ -189,6 +260,20 @@ fun HtmlPreviewCard(
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
+                        if (onOpenInCanvas != null) {
+                            TextButton(
+                                onClick = onOpenInCanvas,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp),
+                            ) {
+                                Text(
+                                    text = "Canvas",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF80D8FF),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                         if (onOpenFullscreen != null) {
                             IconButton(
                                 onClick = onOpenFullscreen,
@@ -239,7 +324,12 @@ fun HtmlPreviewCard(
                     HtmlPreviewExternalOverlay(
                         externalHosts = externalHosts,
                         allowExternalWeb = allowExternalWeb,
-                        onAllowExternalWebChange = { allowExternalWeb = it },
+                        onAllowExternalWebChange = { allow ->
+                            allowExternalWeb = allow
+                            if (allow && externalHosts.isNotEmpty()) {
+                                trustHostsAction?.invoke(externalHosts)
+                            }
+                        },
                         onOpenInBrowser = { HtmlPreviewBrowserLauncher.openInBrowser(context, source) },
                     )
                 }
@@ -247,7 +337,7 @@ fun HtmlPreviewCard(
             CollapsibleCodeBody(
                 code = highlightedSource,
                 rawCode = source,
-                codeColor = Color(0xFFECEFF1),
+                codeColor = palette.codeText,
                 topBringIntoViewRequester = topRequester,
             )
         }

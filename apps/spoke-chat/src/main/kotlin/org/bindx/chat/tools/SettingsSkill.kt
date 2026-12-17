@@ -38,6 +38,7 @@ internal data class SpokeSettingsSnapshot(
     val forget: Boolean = false,
     val askUser: Boolean = false,
     val documents: Boolean = false,
+    val canvas: Boolean = false,
     val readClipboard: Boolean = false,
     val writeClipboard: Boolean = false,
     val location: Boolean = false,
@@ -344,6 +345,9 @@ internal object SettingsSkill {
         toolsScopeDescriptor("documents", SpokeTools.KEY_DOCUMENTS, { it.documents }) { s, mode ->
             SpokeTools.withDocumentsMode(s, mode)
         },
+        toolsScopeDescriptor("canvas", SpokeTools.KEY_CANVAS, { it.canvas }) { s, mode ->
+            SpokeTools.withCanvasMode(s, mode)
+        },
         toolSwitchDescriptor("read_clipboard", SpokeToolId.READ_CLIPBOARD) { it.readClipboard },
         toolSwitchDescriptor("write_clipboard", SpokeToolId.WRITE_CLIPBOARD) { it.writeClipboard },
         toolSwitchDescriptor(SETTING_LOCATION, SpokeToolId.GET_LOCATION) { it.location },
@@ -415,6 +419,7 @@ internal object SettingsSkill {
             forget = tools.forget,
             askUser = tools.askUser,
             documents = tools.documents,
+            canvas = tools.canvas,
             readClipboard = tools.readClipboard,
             writeClipboard = tools.writeClipboard,
             location = tools.location,

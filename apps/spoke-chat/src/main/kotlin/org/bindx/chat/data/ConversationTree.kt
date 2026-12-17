@@ -38,6 +38,15 @@ class ConversationTree(
     val rootIds = mutableListOf<String>()
     var activeRootIndex = 0
 
+    fun ancestorNodeIds(nodeId: String): Set<String> {
+        val ids = LinkedHashSet<String>()
+        var current: String? = nodeId
+        while (current != null && ids.add(current)) {
+            current = nodes[current]?.parentId
+        }
+        return ids
+    }
+
     fun addRootMessage(
         sender: String,
         text: String,

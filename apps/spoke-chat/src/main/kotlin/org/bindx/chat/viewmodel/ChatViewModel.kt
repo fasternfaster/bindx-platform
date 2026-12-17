@@ -188,6 +188,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             onDisplayRefresh = { onInferenceDisplayRefresh() },
             onSessionSave = {
                 sessionCoordinator.saveCurrentSession()
+                refreshCanvasRevisions()
                 requestSuffixCount()
             },
             onGenerationStateChanged = { generating: Boolean ->
@@ -551,6 +552,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private val themeStore by lazy { ChatThemeStore(getApplication()) }
     var compactCodeBlocks: Boolean by mutableStateOf(true)
+    var codeBlockThemeMode: org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode by mutableStateOf(
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.BACKGROUND,
+    )
+    var allowWebInCodePreview: Boolean by mutableStateOf(false)
+    private val canvasStorage by lazy {
+        org.bindx.chat.tools.CanvasStorage(File(getApplication<Application>().filesDir, "canvases"))
+    }
+    var canvasRevisions: List<org.bindx.chat.tools.CanvasRevision> by mutableStateOf(emptyList())
+        private set
+    var trustedPreviewHosts: Set<String> by mutableStateOf(emptySet())
+        private set
     var autoCompress: Boolean by mutableStateOf(true)
     var compactionPrompt: String by mutableStateOf("")
     var preservedSteps: Int by mutableStateOf(0)
@@ -832,6 +844,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         compactCodeBlocks = prefs.getBoolean("compact_code_blocks", true)
+        codeBlockThemeMode = org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.fromId(
+            prefs.getString("code_block_theme", null),
+        )
+        allowWebInCodePreview = prefs.getBoolean(org.bindx.chat.tools.CanvasSmokePolicy.PREF_ALLOW_WEB_PREVIEW, false)
+        refreshCanvasRevisions()
         finishInBackground = prefs.getBoolean("finish_in_background", false)
         inferenceCoordinator.finishInBackground = finishInBackground
         autoCompress = prefs.getBoolean("auto_compress", true)
@@ -1025,6 +1042,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         leaveChat()
         clearEditPromptForSessionChange()
         sessionCoordinator.startNewChat()
+        refreshCanvasRevisions()
         suffixCountJob?.cancel()
         liveContextTokens = 0
         growNoticeMessage = null
@@ -1042,6 +1060,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         sessionCoordinator.loadSession(sessionId)
+        refreshCanvasRevisions()
         liveContextTokens = 0
         growNoticeMessage = null
         lastNotifiedGrowWindow = 0
@@ -1063,10 +1082,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         cancelPendingSkillGates()
         if (busy) stopGeneration()
         toolTrust.clear()
+        trustedPreviewHosts = emptySet()
     }
     fun renameSession(sessionId: String, newTitle: String) = sessionCoordinator.renameSession(sessionId, newTitle)
-    fun deleteSession(sessionId: String) = sessionCoordinator.deleteSession(sessionId) { startNewChat() }
-    fun deleteSessions(sessionIds: Set<String>) = sessionCoordinator.deleteSessions(sessionIds) { startNewChat() }
+    fun deleteSession(sessionId: String) {
+        canvasStorage.delete(sessionId)
+        sessionCoordinator.deleteSession(sessionId) { startNewChat() }
+    }
+    fun deleteSessions(sessionIds: Set<String>) {
+        sessionIds.forEach { canvasStorage.delete(it) }
+        sessionCoordinator.deleteSessions(sessionIds) { startNewChat() }
+    }
 
     fun removePendingAttachment(id: String) = sessionCoordinator.removePendingAttachment(id)
 
@@ -1081,6 +1107,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun selectBranch(parentId: String?, branchIndex: Int) {
         if (editingPromptNodeId != null) cancelEditPrompt()
         sessionCoordinator.selectBranch(parentId, branchIndex)
+        refreshCanvasRevisions()
         InferenceTurnText.syncUserPrefill(sessionCoordinator.conversationTree)
         liveContextTokens = 0
         requestSuffixCount()
@@ -2109,6 +2136,43 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCompactCodeBlocks(compact: Boolean) {
         compactCodeBlocks = compact
         prefs.edit().putBoolean("compact_code_blocks", compact).apply()
+    }
+    fun updateCodeBlockThemeMode(mode: org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode) {
+        codeBlockThemeMode = mode
+        prefs.edit().putString("code_block_theme", mode.id).apply()
+    }
+    fun updateAllowWebInCodePreview(enabled: Boolean) {
+        allowWebInCodePreview = enabled
+        prefs.edit().putBoolean(org.bindx.chat.tools.CanvasSmokePolicy.PREF_ALLOW_WEB_PREVIEW, enabled).apply()
+    }
+    fun refreshCanvasRevisions() {
+        val chatId = sessionCoordinator.conversationTree.sessionId
+        val branchIds = sessionCoordinator.displayMessages.map { it.node.id }.toSet()
+        canvasRevisions = canvasStorage.sessionFor(chatId).revisionsForBranch(branchIds)
+        trustedPreviewHosts = toolTrust.trustedCanvasHosts.toSet()
+    }
+    fun trustPreviewHosts(hosts: List<String>) {
+        val normalized = hosts.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (normalized.isEmpty()) return
+        toolTrust.trustedCanvasHosts.addAll(normalized)
+        trustedPreviewHosts = toolTrust.trustedCanvasHosts.toSet()
+    }
+    fun openCodeBlockInCanvas(html: String, messageId: String) {
+        val tree = sessionCoordinator.conversationTree
+        val session = canvasStorage.sessionFor(tree.sessionId)
+        val rev = session.seedFromCodeBlock(
+            html = html,
+            messageId = messageId,
+            branchMessageIds = tree.ancestorNodeIds(messageId),
+        )
+        canvasStorage.save(session)
+        tree.nodes[messageId]?.let { node ->
+            node.canvasVersions = (node.canvasVersions + rev.version).distinct()
+            node.canvasSmokeClean = true
+        }
+        sessionCoordinator.saveCurrentSession()
+        refreshCanvasRevisions()
+        sessionCoordinator.refreshDisplayMessages()
     }
     fun updateAutoCompress(enabled: Boolean) {
         autoCompress = enabled

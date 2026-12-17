@@ -122,6 +122,11 @@ internal fun ChatSettingsSheet(
     onShuffleTheme: () -> Unit = {},
     compactCodeBlocks: Boolean = true,
     onCompactCodeBlocksChange: (Boolean) -> Unit = {},
+    codeBlockThemeMode: org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode =
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.BACKGROUND,
+    onCodeBlockThemeModeChange: (org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode) -> Unit = {},
+    allowWebInCodePreview: Boolean = false,
+    onAllowWebInCodePreviewChange: (Boolean) -> Unit = {},
     autoCompress: Boolean,
     onAutoCompressChange: (Boolean) -> Unit,
     compactionPrompt: String,
@@ -421,6 +426,10 @@ internal fun ChatSettingsSheet(
                             onShuffleTheme = onShuffleTheme,
                             compactCodeBlocks = compactCodeBlocks,
                             onCompactCodeBlocksChange = onCompactCodeBlocksChange,
+                            codeBlockThemeMode = codeBlockThemeMode,
+                            onCodeBlockThemeModeChange = onCodeBlockThemeModeChange,
+                            allowWebInCodePreview = allowWebInCodePreview,
+                            onAllowWebInCodePreviewChange = onAllowWebInCodePreviewChange,
                             warnCloudSpeechFallback = warnCloudSpeechFallback,
                             onWarnCloudSpeechFallbackChange = onWarnCloudSpeechFallbackChange,
                             searchQuery = trimmedSearch,
@@ -537,6 +546,11 @@ private fun DisplaySettings(
     onShuffleTheme: () -> Unit,
     compactCodeBlocks: Boolean = true,
     onCompactCodeBlocksChange: (Boolean) -> Unit = {},
+    codeBlockThemeMode: org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode =
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.BACKGROUND,
+    onCodeBlockThemeModeChange: (org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode) -> Unit = {},
+    allowWebInCodePreview: Boolean = false,
+    onAllowWebInCodePreviewChange: (Boolean) -> Unit = {},
     warnCloudSpeechFallback: Boolean,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit,
     searchQuery: String = "",
@@ -629,6 +643,48 @@ private fun DisplaySettings(
             }
         }
     }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Code block theme",
+            color = spoke.textPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.entries.forEach { mode ->
+                val isSelected = codeBlockThemeMode == mode
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) spoke.accentBlueContainer else spoke.surfaceCard,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) spoke.accentBlue else spoke.borderSubtle,
+                    ),
+                    modifier = Modifier.clickable { onCodeBlockThemeModeChange(mode) },
+                ) {
+                    Text(
+                        text = mode.label,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) spoke.accentBlue else spoke.textSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+    SwitchRow(
+        title = "Allow web in code preview",
+        subtitle = "Auto-load HTTPS scripts and assets inside sandboxed HTML/canvas previews without asking. Keeps opaque origin and blocks cookies/storage.",
+        checked = allowWebInCodePreview,
+        onCheckedChange = onAllowWebInCodePreviewChange,
+    )
     if (!isSearching || matches.warnCloudSpeechFallback) {
         SwitchRow(
             title = "Warn on Cloud Speech Fallback",

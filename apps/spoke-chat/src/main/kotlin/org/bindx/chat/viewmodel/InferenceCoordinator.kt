@@ -245,6 +245,10 @@ open class InferenceCoordinator(internal val context: Context) {
         val isTextModelLocal = resolvedTextModel?.isCloud != true
         val documentStore = DocumentStore(context.filesDir)
         val pageCache = PageCache(context.filesDir)
+        val canvasStorage = org.bindx.chat.tools.CanvasStorage(File(context.filesDir, "canvases"))
+        val canvasSession = canvasStorage.sessionFor(conversationTree.sessionId).also {
+            it.beginTurn(conversationTree.ancestorNodeIds(aiNodeId))
+        }
         val toolSettings = SpokeTools.read(spokePrefs)
         val turnSkills = SpokeSkills.read(spokePrefs)
         val skillsMasterMode = SpokeSkills.readMasterMode(spokePrefs)
@@ -321,6 +325,8 @@ open class InferenceCoordinator(internal val context: Context) {
                     onAudioChunk = onAudioChunk,
                     onCompleteStats = onCompleteStats,
                     executionMode = org.bindx.chat.notifications.resolveExecutionMode(finishInBackground),
+                    canvasSession = canvasSession,
+                    canvasStorage = canvasStorage,
                 )
                 val turnIsLocal = turn.chosenModel?.isCloud != true
                 val turnMasterActive = SpokeTools.isMasterActive(toolSettings, turnIsLocal)
@@ -572,6 +578,9 @@ open class InferenceCoordinator(internal val context: Context) {
                                                             webSearchCache = webSearchCache,
                                                             allChats = runCatching { AndroidAllChatsSource(ChatSessionManager(context)) }.getOrNull(),
                                                             phoneData = runCatching { AndroidPhoneDataProviders.create(context) }.getOrNull(),
+                                                            canvas = canvasSession,
+                                                            canvasSmokeCheck = buildCanvasSmokeChecker(security, stream.aiNode),
+                                                            activeMessageId = stream.aiNode.id,
                                                         ),
                                                     )
                                                 }
@@ -909,6 +918,9 @@ open class InferenceCoordinator(internal val context: Context) {
                                                                     webSearchCache = webSearchCache,
                                                                     allChats = runCatching { AndroidAllChatsSource(ChatSessionManager(context)) }.getOrNull(),
                                                                     phoneData = runCatching { AndroidPhoneDataProviders.create(context) }.getOrNull(),
+                                                                    canvas = canvasSession,
+                                                                    canvasSmokeCheck = buildCanvasSmokeChecker(security, stream.aiNode),
+                                                                    activeMessageId = stream.aiNode.id,
                                                                 ),
                                                             )
                                                         }
@@ -1275,6 +1287,75 @@ open class InferenceCoordinator(internal val context: Context) {
 
             is ApprovalChoice.Deny -> denial(signature, security, choice.feedback)
         }
+    }
+
+    private fun buildCanvasSmokeChecker(
+        security: TurnSecurityState,
+        aiNode: MessageNode,
+    ): org.bindx.chat.tools.CanvasSmokeChecker = org.bindx.chat.tools.CanvasSmokeChecker { html ->
+        val spokePrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+        val autoAllowWeb = spokePrefs.getBoolean(org.bindx.chat.tools.CanvasSmokePolicy.PREF_ALLOW_WEB_PREVIEW, false)
+        val access = org.bindx.chat.tools.CanvasSmokePolicy.evaluate(
+            html = html,
+            autoAllowWeb = autoAllowWeb,
+            trustedHosts = sessionTrust.trustedCanvasHosts,
+            deniedHosts = security.deniedCanvasHosts,
+        )
+        val result = when (access) {
+            org.bindx.chat.tools.CanvasSmokeAccess.RunOffline ->
+                org.bindx.chat.tools.AndroidCanvasSmokeRunner.run(context, html, allowExternalWeb = false)
+
+            is org.bindx.chat.tools.CanvasSmokeAccess.RunWithWeb ->
+                org.bindx.chat.tools.AndroidCanvasSmokeRunner.run(
+                    context = context,
+                    html = html,
+                    allowExternalWeb = true,
+                    allowedHosts = if (autoAllowWeb) emptySet() else access.hosts.toSet(),
+                )
+
+            is org.bindx.chat.tools.CanvasSmokeAccess.SkipExternal ->
+                org.bindx.chat.tools.CanvasSmokePolicy.formatSkippedExternal(access.hosts)
+
+            is org.bindx.chat.tools.CanvasSmokeAccess.AskPermission -> {
+                val hostList = access.hosts.joinToString(", ")
+                val prompt = ApprovalPrompt.Network(
+                    title = "Verify canvas with external scripts?",
+                    method = "GET",
+                    url = hostList,
+                    host = access.hosts.first(),
+                    headersPreview = "Sandboxed preview check (sandbox=\"allow-scripts\", no cookies/storage).",
+                    bodyPreview = "External hosts referenced by index.html: $hostList",
+                    highlightQuery = false,
+                )
+                val choice = kotlinx.coroutines.runBlocking { confirmAction(prompt) }
+                when (choice) {
+                    ApprovalChoice.Allow ->
+                        org.bindx.chat.tools.AndroidCanvasSmokeRunner.run(
+                            context = context,
+                            html = html,
+                            allowExternalWeb = true,
+                            allowedHosts = access.hosts.toSet(),
+                        )
+
+                    ApprovalChoice.AllowForChat -> {
+                        sessionTrust.trustedCanvasHosts.addAll(access.hosts)
+                        org.bindx.chat.tools.AndroidCanvasSmokeRunner.run(
+                            context = context,
+                            html = html,
+                            allowExternalWeb = true,
+                            allowedHosts = access.hosts.toSet(),
+                        )
+                    }
+
+                    is ApprovalChoice.Deny -> {
+                        security.deniedCanvasHosts.addAll(access.hosts)
+                        org.bindx.chat.tools.CanvasSmokePolicy.formatSkippedExternal(access.hosts)
+                    }
+                }
+            }
+        }
+        aiNode.canvasSmokeClean = !result.hasErrors
+        result
     }
 
     private fun denial(

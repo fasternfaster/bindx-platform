@@ -100,6 +100,22 @@ internal object ToolTokenEstimator {
 
     fun documentsToolCost(): CostEstimate = settingsToolCost(SpokeToolId.READ_DOCUMENT)
 
+    fun canvasToolCost(): CostEstimate {
+        val ids = listOf(
+            SpokeToolId.CANVAS_WRITE,
+            SpokeToolId.CANVAS_EDIT,
+            SpokeToolId.CANVAS_READ,
+            SpokeToolId.CANVAS_SEARCH,
+            SpokeToolId.CANVAS_SNAPSHOT,
+        )
+        var totalChars = 0
+        for (id in ids) {
+            val tool = SpokeTools.CATALOG.firstOrNull { it.id == id } ?: continue
+            totalChars += offeredToolCost(tool).chars
+        }
+        return CostEstimate.fromChars(totalChars)
+    }
+
     fun mcpToolCost(serverName: String, tool: McpBoundTool): CostEstimate {
         val desc = if (tool.description.isBlank()) {
             "[$serverName] ${tool.remoteName}"
@@ -183,6 +199,14 @@ internal object ToolTokenEstimator {
         if (includeDocuments && docsActive) {
             totalChars += documentsToolCost().chars
         }
+        val canvasActive = if (localModel != null) {
+            SpokeTools.isCanvasActive(settings, localModel)
+        } else {
+            settings.canvas
+        }
+        if (includeDocuments && canvasActive) {
+            totalChars += canvasToolCost().chars
+        }
         return CostEstimate.fromChars(totalChars)
     }
 
@@ -209,6 +233,10 @@ internal object ToolTokenEstimator {
         val docsActive = if (localModel != null) SpokeTools.isDocumentsActive(settings, localModel) else settings.documents
         if (docsActive) {
             totalChars += documentsToolCost().chars
+        }
+        val canvasActive = if (localModel != null) SpokeTools.isCanvasActive(settings, localModel) else settings.canvas
+        if (canvasActive) {
+            totalChars += canvasToolCost().chars
         }
         val webActive = if (localModel != null) SpokeTools.isWebAccessActive(settings, localModel) else settings.webAccess
         for (server in mcpServers) {

@@ -43,6 +43,11 @@ internal enum class SpokeToolId {
     SEARCH_FILES,
     WRITE_FILE,
     EDIT_FILE,
+    CANVAS_WRITE,
+    CANVAS_EDIT,
+    CANVAS_READ,
+    CANVAS_SEARCH,
+    CANVAS_SNAPSHOT,
 }
 
 /** The three gates on the toolbox badge row. Other tools have no category. */
@@ -87,6 +92,7 @@ data class SpokeToolSettings(
     val searchContacts: Boolean = false,
     val searchCalendar: Boolean = false,
     val documents: Boolean = false,
+    val canvas: Boolean = false,
     val webAccess: Boolean = false,
     val workspaceAccess: Boolean = false,
     val codeAccess: Boolean = false,
@@ -211,6 +217,7 @@ internal object SpokeTools {
     const val KEY_SEARCH_CONTACTS = "tools_search_contacts"
     const val KEY_SEARCH_CALENDAR = "tools_search_calendar"
     const val KEY_DOCUMENTS = "tools_documents"
+    const val KEY_CANVAS = "tools_canvas"
     const val KEY_WEB_ACCESS = "tools_web_access"
     const val KEY_WORKSPACE_ACCESS = "tools_workspace_access"
     const val KEY_CODE_ACCESS = "tools_code_access"
@@ -252,6 +259,9 @@ internal object SpokeTools {
 
     const val DOCUMENTS_INFO =
         "Caches an attached TXT, Markdown, CSV, HTML, DOCX, or PDF file on the phone. Read document returns one line range. Search document finds a phrase. Both are offered while this chat has a cached document. The message that attaches the file sends an index line and the first section. A later message sends the index line. When tools are off, or this switch is off, the converted text is added to the prompt instead. The cache is removed when that attachment is removed. A call stays on the phone."
+
+    const val CANVAS_INFO =
+        "Lets the model create and iteratively edit an app-private interactive HTML/CSS/JS canvas (index.html) for this chat using canvas_write, canvas_edit, canvas_read, canvas_search, and canvas_snapshot. Changes stay isolated to this chat and commit once per turn."
 
     const val WEB_ACCESS_INFO =
         "Lets Web search, Open page, and Web request run. Each of those calls leaves the phone. Android granted internet at install and shows no permission dialog. This switch is the gate. The three tools stay off until you turn them on."
@@ -784,6 +794,81 @@ internal object SpokeTools {
         approval = ApprovalPolicy.ALWAYS_ASK,
     )
 
+    val CANVAS_WRITE = SpokeTool(
+        id = SpokeToolId.CANVAS_WRITE,
+        title = "Write canvas",
+        functionName = "canvas_write",
+        userDescription = "Creates or replaces this chat's interactive HTML canvas (index.html) for live preview. Edits in one turn commit together as one version.",
+        modelDescription = "Creates or replaces the single-file interactive HTML/CSS/JS canvas (index.html) for this chat instead of pasting the full HTML in chat prose. All writes/edits in one turn commit together as a single version increment when the turn finishes.",
+        compactSignature = "canvas_write(content, label)",
+        touches = "Updates this chat's app-private interactive canvas draft.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"content":{"type":"string","description":"Complete HTML document for index.html (max ${CanvasTools.WRITE_CAP} chars)."},"label":{"type":"string","description":"Optional short label for this version (e.g. 'Initial draft' or 'Neon theme')."}},"required":["content"]}""",
+        defaultEnabled = false,
+        inSettings = false,
+        approval = ApprovalPolicy.AUTO,
+    )
+
+    val CANVAS_EDIT = SpokeTool(
+        id = SpokeToolId.CANVAS_EDIT,
+        title = "Edit canvas",
+        functionName = "canvas_edit",
+        userDescription = "Applies a targeted exact-passage patch to this chat's interactive HTML canvas (index.html).",
+        modelDescription = "Applies a targeted exact-passage replacement to the active index.html canvas draft. Do not include N| line-number prefixes. old_text must match once unless replace_all is true.",
+        compactSignature = "canvas_edit(old_text, new_text, replace_all)",
+        touches = "Patches this chat's app-private interactive canvas draft.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"old_text":{"type":"string","description":"Exact passage to replace in index.html without N| prefixes."},"new_text":{"type":"string","description":"Replacement text without N| prefixes. Empty string removes the passage."},"replace_all":{"type":"boolean","description":"When true, replace every match. Defaults to false."}},"required":["old_text","new_text"]}""",
+        defaultEnabled = false,
+        inSettings = false,
+        approval = ApprovalPolicy.AUTO,
+    )
+
+    val CANVAS_READ = SpokeTool(
+        id = SpokeToolId.CANVAS_READ,
+        title = "Read canvas",
+        functionName = "canvas_read",
+        userDescription = "Reads line-numbered text from this chat's interactive HTML canvas (index.html).",
+        modelDescription = "Reads line-numbered lines (N|text) from the current index.html canvas draft, or from an earlier committed version when version is specified.",
+        compactSignature = "canvas_read(offset, limit, version)",
+        touches = "Reads this chat's app-private interactive canvas.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"offset":{"type":"integer","description":"1-based starting line number."},"limit":{"type":"integer","description":"Maximum number of lines to return."},"version":{"type":"integer","description":"Optional committed version number (1-based) to inspect."}}}""",
+        defaultEnabled = false,
+        inSettings = false,
+        approval = ApprovalPolicy.AUTO,
+    )
+
+    val CANVAS_SEARCH = SpokeTool(
+        id = SpokeToolId.CANVAS_SEARCH,
+        title = "Search canvas",
+        functionName = "canvas_search",
+        userDescription = "Searches for a pattern inside this chat's interactive HTML canvas (index.html).",
+        modelDescription = "Searches the active index.html canvas draft for a substring or regex pattern and returns matching N|line results.",
+        compactSignature = "canvas_search(pattern, ignore_case)",
+        touches = "Searches this chat's app-private interactive canvas.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"pattern":{"type":"string","description":"Substring or regex pattern to find in index.html."},"ignore_case":{"type":"boolean","description":"Case-insensitive search. Defaults to true."}},"required":["pattern"]}""",
+        defaultEnabled = false,
+        inSettings = false,
+        approval = ApprovalPolicy.AUTO,
+    )
+
+    val CANVAS_SNAPSHOT = SpokeTool(
+        id = SpokeToolId.CANVAS_SNAPSHOT,
+        title = "Snapshot canvas",
+        functionName = "canvas_snapshot",
+        userDescription = "Commits the current canvas draft as a named version mid-turn, optionally resetting the draft to an earlier version to build another variation.",
+        modelDescription = "Optional mid-turn commit. Saves the current canvas draft immediately as a new version so the user can compare multiple variations produced in one turn, and optionally resets the working draft to reset_to_version before drafting the next variation.",
+        compactSignature = "canvas_snapshot(label, reset_to_version)",
+        touches = "Saves a version snapshot of this chat's interactive canvas.",
+        leavesPhone = false,
+        parametersJson = """{"type":"object","properties":{"label":{"type":"string","description":"Short label for this variation (e.g. 'Neon theme')."},"reset_to_version":{"type":"integer","description":"Optional earlier version number (1-based) to reset the working draft to after saving."}},"required":["label"]}""",
+        defaultEnabled = false,
+        inSettings = false,
+        approval = ApprovalPolicy.AUTO,
+    )
+
     fun byFunction(name: String): SpokeTool? = CATALOG.firstOrNull { it.functionName == name }
 
     /** Rows in the Tools section, in catalog order. */
@@ -804,6 +889,11 @@ internal object SpokeTools {
         SEARCH_CALENDAR,
         READ_DOCUMENT,
         SEARCH_DOCUMENT,
+        CANVAS_WRITE,
+        CANVAS_EDIT,
+        CANVAS_READ,
+        CANVAS_SEARCH,
+        CANVAS_SNAPSHOT,
         GENERATE_IMAGE,
         ASK_PICTURE,
         ZOOM_IMAGE,
@@ -950,6 +1040,12 @@ internal object SpokeTools {
         SpokeToolId.SEARCH_FILES -> KEY_SEARCH_FILES
         SpokeToolId.WRITE_FILE -> KEY_WRITE_FILE
         SpokeToolId.EDIT_FILE -> KEY_EDIT_FILE
+        SpokeToolId.CANVAS_WRITE,
+        SpokeToolId.CANVAS_EDIT,
+        SpokeToolId.CANVAS_READ,
+        SpokeToolId.CANVAS_SEARCH,
+        SpokeToolId.CANVAS_SNAPSHOT,
+        -> KEY_CANVAS
     }
 
     fun masterMode(settings: SpokeToolSettings): ApiScopeToggle =
@@ -1014,6 +1110,18 @@ internal object SpokeTools {
     fun isDocumentsActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
         documentsMode(settings).isActive(localModel)
 
+    fun canvasMode(settings: SpokeToolSettings): ApiScopeToggle =
+        modeForFlag(settings.canvas, KEY_CANVAS, settings.apiOnlyKeys)
+
+    fun withCanvasMode(settings: SpokeToolSettings, mode: ApiScopeToggle): SpokeToolSettings =
+        settings.copy(
+            canvas = mode.isEnabled(),
+            apiOnlyKeys = updatedApiKeys(settings.apiOnlyKeys, KEY_CANVAS, mode),
+        )
+
+    fun isCanvasActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
+        canvasMode(settings).isActive(localModel)
+
     fun savedMode(settings: SpokeToolSettings, id: SpokeToolId): ApiScopeToggle =
         modeForFlag(saved(settings, id), prefKey(id), settings.apiOnlyKeys)
 
@@ -1072,7 +1180,7 @@ internal object SpokeTools {
     }
 
     private val TOGGLE_KEYS: List<String> by lazy {
-        (listOf(KEY_MASTER, KEY_DOCUMENTS, KEY_WEB_ACCESS, KEY_WORKSPACE_ACCESS, KEY_CODE_ACCESS) + CATALOG.map { prefKey(it.id) }).distinct()
+        (listOf(KEY_MASTER, KEY_DOCUMENTS, KEY_CANVAS, KEY_WEB_ACCESS, KEY_WORKSPACE_ACCESS, KEY_CODE_ACCESS) + CATALOG.map { prefKey(it.id) }).distinct()
     }
 
     private fun flagForKey(settings: SpokeToolSettings, key: String): Boolean = when (key) {
@@ -1092,6 +1200,7 @@ internal object SpokeTools {
         KEY_SEARCH_CONTACTS -> settings.searchContacts
         KEY_SEARCH_CALENDAR -> settings.searchCalendar
         KEY_DOCUMENTS -> settings.documents
+        KEY_CANVAS -> settings.canvas
         KEY_WEB_ACCESS -> settings.webAccess
         KEY_WORKSPACE_ACCESS -> settings.workspaceAccess
         KEY_CODE_ACCESS -> settings.codeAccess
@@ -1172,6 +1281,12 @@ internal object SpokeTools {
                 SpokeToolId.READ_DOCUMENT,
                 SpokeToolId.SEARCH_DOCUMENT,
                 -> isDocumentsActive(settings, localModel) && documentsInChat
+                SpokeToolId.CANVAS_WRITE,
+                SpokeToolId.CANVAS_EDIT,
+                SpokeToolId.CANVAS_READ,
+                SpokeToolId.CANVAS_SEARCH,
+                SpokeToolId.CANVAS_SNAPSHOT,
+                -> isCanvasActive(settings, localModel)
                 else -> enabledForModel(settings, tool.id, localModel)
             }
         }
@@ -1387,6 +1502,12 @@ internal object SpokeTools {
         SpokeToolId.SEARCH_FILES -> settings.searchFiles
         SpokeToolId.WRITE_FILE -> settings.writeFile
         SpokeToolId.EDIT_FILE -> settings.editFile
+        SpokeToolId.CANVAS_WRITE,
+        SpokeToolId.CANVAS_EDIT,
+        SpokeToolId.CANVAS_READ,
+        SpokeToolId.CANVAS_SEARCH,
+        SpokeToolId.CANVAS_SNAPSHOT,
+        -> settings.canvas
     }
 
     fun enabled(settings: SpokeToolSettings, id: SpokeToolId): Boolean = when (id) {
@@ -1428,6 +1549,12 @@ internal object SpokeTools {
         SpokeToolId.SEARCH_FILES -> settings.workspaceAccess && settings.workspaceUri.isNotBlank() && settings.searchFiles
         SpokeToolId.WRITE_FILE -> settings.workspaceAccess && settings.workspaceUri.isNotBlank() && settings.writeFile
         SpokeToolId.EDIT_FILE -> settings.workspaceAccess && settings.workspaceUri.isNotBlank() && settings.editFile
+        SpokeToolId.CANVAS_WRITE,
+        SpokeToolId.CANVAS_EDIT,
+        SpokeToolId.CANVAS_READ,
+        SpokeToolId.CANVAS_SEARCH,
+        SpokeToolId.CANVAS_SNAPSHOT,
+        -> settings.canvas
     }
 
     fun leavesPhone(functionName: String): Boolean =
@@ -1477,6 +1604,12 @@ internal object SpokeTools {
             SpokeToolId.SEARCH_FILES -> settings.copy(searchFiles = enabled)
             SpokeToolId.WRITE_FILE -> settings.copy(writeFile = enabled)
             SpokeToolId.EDIT_FILE -> settings.copy(editFile = enabled)
+            SpokeToolId.CANVAS_WRITE,
+            SpokeToolId.CANVAS_EDIT,
+            SpokeToolId.CANVAS_READ,
+            SpokeToolId.CANVAS_SEARCH,
+            SpokeToolId.CANVAS_SNAPSHOT,
+            -> settings.copy(canvas = enabled)
         }
 
     private fun defaultOn(key: String): Boolean =
@@ -1531,6 +1664,7 @@ internal object SpokeTools {
                 searchContacts = on(KEY_SEARCH_CONTACTS),
                 searchCalendar = on(KEY_SEARCH_CALENDAR),
                 documents = on(KEY_DOCUMENTS),
+                canvas = on(KEY_CANVAS),
                 webAccess = on(KEY_WEB_ACCESS),
                 workspaceAccess = workspaceAccess,
                 codeAccess = codeAccess,

@@ -51,13 +51,15 @@ import androidx.compose.ui.unit.sp
  * surfaced when generated HTML references external web resources.
  */
 @Composable
-internal fun BoxScope.HtmlPreviewExternalOverlay(
+fun BoxScope.HtmlPreviewExternalOverlay(
     externalHosts: List<String>,
     allowExternalWeb: Boolean,
     onAllowExternalWebChange: (Boolean) -> Unit,
     onOpenInBrowser: () -> Unit,
+    showAllowedPill: Boolean = true,
 ) {
     if (externalHosts.isEmpty() && !allowExternalWeb) return
+    if (allowExternalWeb && !showAllowedPill) return
 
     if (!allowExternalWeb) {
         val hostSummary = formatHostSummary(externalHosts)
@@ -206,7 +208,7 @@ internal fun formatErrorsForFeedback(errors: List<String>): String = buildString
 }.trimEnd()
 
 @Composable
-internal fun BoxScope.HtmlPreviewErrorOverlay(
+fun BoxScope.HtmlPreviewErrorOverlay(
     errors: List<String>,
     onDismiss: () -> Unit,
 ) {

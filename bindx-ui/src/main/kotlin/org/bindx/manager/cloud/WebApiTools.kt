@@ -500,6 +500,14 @@ internal class WebApiToolCalls {
         }
     }
 
+    /** Latest active tool call `(name, argumentsTail)` for live UI drafting previews. */
+    fun latestPreview(maxChars: Int = 3_500): Pair<String, String>? {
+        val active = slots.values.lastOrNull { it.name.isNotBlank() } ?: return null
+        val raw = active.args.toString()
+        val clipped = if (raw.length > maxChars) raw.takeLast(maxChars) else raw
+        return active.name to clipped
+    }
+
     /** `{id, name, arguments}` array, or empty when the reply called nothing. */
     fun toJson(): String {
         val calls = JSONArray()

@@ -259,12 +259,32 @@ fun ChatScreen(
         }
     }
 
+    val activeHtmlPreviewCoordinator = remember { org.bindx.runtime.common.ui.html.ActiveHtmlPreviewCoordinator() }
+    LaunchedEffect(viewModel.displayMessages.size, viewModel.isGenerating) {
+        if (!viewModel.isGenerating) {
+            viewModel.refreshCanvasRevisions()
+        }
+    }
+
+    val codeBlocksDark = when (viewModel.codeBlockThemeMode) {
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.DARK -> true
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.LIGHT -> false
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.BACKGROUND -> activeTheme.isDark
+    }
+
     CompositionLocalProvider(
         LocalFullscreenImageHost provides fullscreenHost,
         LocalFullscreenMermaidHost provides fullscreenMermaidHost,
         LocalFullscreenHtmlPreviewHost provides fullscreenHtmlHost,
         LocalFullscreenCodeHost provides fullscreenCodeHost,
         LocalCompactCodeBlocks provides viewModel.compactCodeBlocks,
+        org.bindx.runtime.common.ui.markdown.LocalCodeBlockDarkTheme provides codeBlocksDark,
+        org.bindx.runtime.common.ui.html.LocalActiveHtmlPreviewCoordinator provides activeHtmlPreviewCoordinator,
+        org.bindx.runtime.common.ui.html.LocalDefaultAllowExternalWebPreview provides viewModel.allowWebInCodePreview,
+        org.bindx.runtime.common.ui.html.LocalTrustedPreviewHosts provides viewModel.trustedPreviewHosts,
+        org.bindx.runtime.common.ui.html.LocalTrustPreviewHostsAction provides { viewModel.trustPreviewHosts(it) },
+        LocalCanvasRevisions provides viewModel.canvasRevisions,
+        LocalOpenInCanvasNodeAction provides { html, msgId -> viewModel.openCodeBlockInCanvas(html, msgId) },
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -1219,6 +1239,10 @@ fun ChatScreen(
                         onShuffleTheme = { viewModel.shuffleChatTheme(activeTheme) },
                         compactCodeBlocks = viewModel.compactCodeBlocks,
                         onCompactCodeBlocksChange = { viewModel.updateCompactCodeBlocks(it) },
+                        codeBlockThemeMode = viewModel.codeBlockThemeMode,
+                        onCodeBlockThemeModeChange = { viewModel.updateCodeBlockThemeMode(it) },
+                        allowWebInCodePreview = viewModel.allowWebInCodePreview,
+                        onAllowWebInCodePreviewChange = { viewModel.updateAllowWebInCodePreview(it) },
                         autoCompress = viewModel.autoCompress,
                         onAutoCompressChange = { viewModel.updateAutoCompress(it) },
                         compactionPrompt = viewModel.compactionPrompt,
@@ -1470,6 +1494,8 @@ fun ChatScreen(
                 if (fullscreenHtmlSource != null) {
                     FullscreenHtmlPreviewViewer(
                         source = fullscreenHtmlSource,
+                        revisions = fullscreenHtmlHost.revisions,
+                        initialIndex = fullscreenHtmlHost.initialIndex,
                         onDismiss = { fullscreenHtmlHost.dismiss() },
                     )
                 }
