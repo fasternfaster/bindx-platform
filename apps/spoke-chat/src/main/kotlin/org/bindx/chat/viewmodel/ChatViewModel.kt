@@ -558,6 +558,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     var canvasRevisions: List<org.bindx.chat.tools.CanvasRevision> by mutableStateOf(emptyList())
         private set
+    var trustedPreviewHosts: Set<String> by mutableStateOf(emptySet())
+        private set
     var autoCompress: Boolean by mutableStateOf(true)
     var compactionPrompt: String by mutableStateOf("")
     var preservedSteps: Int by mutableStateOf(0)
@@ -1074,6 +1076,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         cancelPendingSkillGates()
         if (busy) stopGeneration()
         toolTrust.clear()
+        trustedPreviewHosts = emptySet()
     }
     fun renameSession(sessionId: String, newTitle: String) = sessionCoordinator.renameSession(sessionId, newTitle)
     fun deleteSession(sessionId: String) {
@@ -2136,6 +2139,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val chatId = sessionCoordinator.conversationTree.sessionId
         val branchIds = sessionCoordinator.displayMessages.map { it.node.id }.toSet()
         canvasRevisions = canvasStorage.sessionFor(chatId).revisionsForBranch(branchIds)
+        trustedPreviewHosts = toolTrust.trustedCanvasHosts.toSet()
+    }
+    fun trustPreviewHosts(hosts: List<String>) {
+        val normalized = hosts.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (normalized.isEmpty()) return
+        toolTrust.trustedCanvasHosts.addAll(normalized)
+        trustedPreviewHosts = toolTrust.trustedCanvasHosts.toSet()
     }
     fun openCodeBlockInCanvas(html: String, messageId: String) {
         val tree = sessionCoordinator.conversationTree

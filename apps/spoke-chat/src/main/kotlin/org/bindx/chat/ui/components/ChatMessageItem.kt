@@ -969,14 +969,14 @@ fun ChatMessageItem(
                                 revisions = chatCanvasRevisions,
                                 initialVersion = nodeLatestVersion,
                                 initialAutoPreview = node.canvasSmokeClean,
-                                onOpenFullscreen = { html -> fullscreenHtmlHost?.open(html) },
+                                onOpenFullscreen = { revs, idx -> fullscreenHtmlHost?.openCanvas(revs, idx) },
                                 previewId = "canvas_promoted_${node.id}_v$nodeLatestVersion",
                             )
                         } else {
                             CanvasVersionChip(
                                 version = nodeLatestVersion,
                                 revisions = chatCanvasRevisions,
-                                onOpenFullscreen = { html -> fullscreenHtmlHost?.open(html) },
+                                onOpenFullscreen = { revs, idx -> fullscreenHtmlHost?.openCanvas(revs, idx) },
                             )
                         }
                     }

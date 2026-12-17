@@ -66,6 +66,7 @@ import java.util.UUID
 import org.bindx.chat.tools.CanvasRevision
 import org.bindx.chat.tools.CanvasStreamExtractor
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.runtime.common.ui.html.FullscreenHtmlRevision
 import org.bindx.runtime.common.ui.html.HtmlPreviewBrowserLauncher
 import org.bindx.runtime.common.ui.html.HtmlPreviewController
 import org.bindx.runtime.common.ui.html.HtmlPreviewErrorOverlay
@@ -74,6 +75,8 @@ import org.bindx.runtime.common.ui.html.HtmlPreviewSandbox
 import org.bindx.runtime.common.ui.html.HtmlPreviewWebView
 import org.bindx.runtime.common.ui.html.LocalActiveHtmlPreviewCoordinator
 import org.bindx.runtime.common.ui.html.LocalDefaultAllowExternalWebPreview
+import org.bindx.runtime.common.ui.html.LocalTrustPreviewHostsAction
+import org.bindx.runtime.common.ui.html.LocalTrustedPreviewHosts
 import org.bindx.runtime.common.ui.markdown.CollapsibleCodeBody
 import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
 
@@ -186,7 +189,7 @@ fun CanvasPreviewCard(
     revisions: List<CanvasRevision>,
     initialVersion: Int,
     initialAutoPreview: Boolean,
-    onOpenFullscreen: ((String) -> Unit)? = null,
+    onOpenFullscreen: ((List<FullscreenHtmlRevision>, Int) -> Unit)? = null,
     previewId: String? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -194,6 +197,8 @@ fun CanvasPreviewCard(
     val context = LocalContext.current
     val coordinator = LocalActiveHtmlPreviewCoordinator.current
     val defaultAllowWeb = LocalDefaultAllowExternalWebPreview.current
+    val trustedHosts = LocalTrustedPreviewHosts.current
+    val trustHostsAction = LocalTrustPreviewHostsAction.current
     val cardId = remember(previewId) { previewId ?: UUID.randomUUID().toString() }
 
     val initialIdx = remember(revisions.size, initialVersion) {
@@ -206,11 +211,14 @@ fun CanvasPreviewCard(
     var activeTab by remember(cardId, initialAutoPreview) {
         mutableStateOf(if (initialAutoPreview) CanvasCardTab.PREVIEW else CanvasCardTab.CODE)
     }
-    var allowExternalWeb by remember(source, defaultAllowWeb) { mutableStateOf(defaultAllowWeb) }
     val staticExternalHosts = remember(source) { HtmlPreviewSandbox.detectExternalWebHosts(source) }
     val runtimeBlockedHosts = remember(source) { mutableStateListOf<String>() }
-    val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
     val externalHosts = (staticExternalHosts + runtimeBlockedHosts).distinct()
+    val allHostsTrusted = externalHosts.isNotEmpty() && externalHosts.all { it in trustedHosts }
+    var allowExternalWeb by remember(source, defaultAllowWeb, allHostsTrusted) {
+        mutableStateOf(defaultAllowWeb || allHostsTrusted)
+    }
+    val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
     val previewController = remember(source) { HtmlPreviewController() }
     val topRequester = remember { BringIntoViewRequester() }
     val highlightedSource = remember(source) { SyntaxHighlighter.highlight(source, "html") }
@@ -398,7 +406,17 @@ fun CanvasPreviewCard(
                         }
                         if (onOpenFullscreen != null) {
                             IconButton(
-                                onClick = { onOpenFullscreen(source) },
+                                onClick = {
+                                    val fsRevs = revisions.mapIndexed { idx, r ->
+                                        FullscreenHtmlRevision(
+                                            displayVersion = idx + 1,
+                                            label = r.label,
+                                            html = r.html,
+                                            diffFromPrev = r.diffFromPrev,
+                                        )
+                                    }
+                                    onOpenFullscreen(fsRevs, selectedIndex)
+                                },
                                 modifier = Modifier.size(26.dp),
                             ) {
                                 Icon(
@@ -446,7 +464,12 @@ fun CanvasPreviewCard(
                     HtmlPreviewExternalOverlay(
                         externalHosts = externalHosts,
                         allowExternalWeb = allowExternalWeb,
-                        onAllowExternalWebChange = { allowExternalWeb = it },
+                        onAllowExternalWebChange = { allow ->
+                            allowExternalWeb = allow
+                            if (allow && externalHosts.isNotEmpty()) {
+                                trustHostsAction?.invoke(externalHosts)
+                            }
+                        },
                         onOpenInBrowser = { HtmlPreviewBrowserLauncher.openInBrowser(context, source) },
                     )
                 }
@@ -479,7 +502,7 @@ fun CanvasPreviewCard(
 fun CanvasVersionChip(
     version: Int,
     revisions: List<CanvasRevision>,
-    onOpenFullscreen: ((String) -> Unit)? = null,
+    onOpenFullscreen: ((List<FullscreenHtmlRevision>, Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val branchIdx = revisions.indexOfFirst { it.version == version }
@@ -545,12 +568,13 @@ private fun CanvasTabPill(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(6.dp)
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+    Box(
         modifier = Modifier
-            .height(26.dp)
-            .background(if (selected) Color(0xFF263B4D) else Color.Transparent, shape),
+            .clip(shape)
+            .background(if (selected) Color(0xFF263B4D) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,

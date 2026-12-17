@@ -84,6 +84,17 @@ val LocalActiveHtmlPreviewCoordinator = staticCompositionLocalOf<ActiveHtmlPrevi
 val LocalDefaultAllowExternalWebPreview = compositionLocalOf { false }
 
 /**
+ * External hostnames trusted for the active chat across verification and previews (`SPOKE-28.2`).
+ */
+val LocalTrustedPreviewHosts = compositionLocalOf<Set<String>> { emptySet() }
+
+/**
+ * Callback invoked when the user allows external web hosts in a preview card so the trust
+ * persists for the rest of the chat.
+ */
+val LocalTrustPreviewHostsAction = staticCompositionLocalOf<((List<String>) -> Unit)?> { null }
+
+/**
  * Inline card for closed HTML code fences (`SPOKE-02.10`) offering Code vs sandboxed Preview,
  * clipboard copy, optional 1-tap "Open in Canvas" (`SPOKE-28.4`), and optional fullscreen expansion.
  */
@@ -101,9 +112,10 @@ fun HtmlPreviewCard(
     val context = LocalContext.current
     val coordinator = LocalActiveHtmlPreviewCoordinator.current
     val defaultAllowWeb = LocalDefaultAllowExternalWebPreview.current
+    val trustedHosts = LocalTrustedPreviewHosts.current
+    val trustHostsAction = LocalTrustPreviewHostsAction.current
     val cardId = remember(previewId) { previewId ?: UUID.randomUUID().toString() }
     var showPreview by remember(source, initialShowPreview) { mutableStateOf(initialShowPreview) }
-    var allowExternalWeb by remember(source, defaultAllowWeb) { mutableStateOf(defaultAllowWeb) }
 
     LaunchedEffect(showPreview, coordinator) {
         if (showPreview) {
@@ -120,8 +132,12 @@ fun HtmlPreviewCard(
     }
     val staticExternalHosts = remember(source) { HtmlPreviewSandbox.detectExternalWebHosts(source) }
     val runtimeBlockedHosts = remember(source) { mutableStateListOf<String>() }
-    val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
     val externalHosts = (staticExternalHosts + runtimeBlockedHosts).distinct()
+    val allHostsTrusted = externalHosts.isNotEmpty() && externalHosts.all { it in trustedHosts }
+    var allowExternalWeb by remember(source, defaultAllowWeb, allHostsTrusted) {
+        mutableStateOf(defaultAllowWeb || allHostsTrusted)
+    }
+    val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
     val previewController = remember(source) { HtmlPreviewController() }
     val topRequester = remember { BringIntoViewRequester() }
     val resolvedLang = language.ifBlank { "html" }
@@ -304,7 +320,12 @@ fun HtmlPreviewCard(
                     HtmlPreviewExternalOverlay(
                         externalHosts = externalHosts,
                         allowExternalWeb = allowExternalWeb,
-                        onAllowExternalWebChange = { allowExternalWeb = it },
+                        onAllowExternalWebChange = { allow ->
+                            allowExternalWeb = allow
+                            if (allow && externalHosts.isNotEmpty()) {
+                                trustHostsAction?.invoke(externalHosts)
+                            }
+                        },
                         onOpenInBrowser = { HtmlPreviewBrowserLauncher.openInBrowser(context, source) },
                     )
                 }

@@ -274,6 +274,8 @@ fun ChatScreen(
         LocalCompactCodeBlocks provides viewModel.compactCodeBlocks,
         org.bindx.runtime.common.ui.html.LocalActiveHtmlPreviewCoordinator provides activeHtmlPreviewCoordinator,
         org.bindx.runtime.common.ui.html.LocalDefaultAllowExternalWebPreview provides viewModel.allowWebInCodePreview,
+        org.bindx.runtime.common.ui.html.LocalTrustedPreviewHosts provides viewModel.trustedPreviewHosts,
+        org.bindx.runtime.common.ui.html.LocalTrustPreviewHostsAction provides { viewModel.trustPreviewHosts(it) },
         LocalCanvasRevisions provides viewModel.canvasRevisions,
         LocalOpenInCanvasNodeAction provides { html, msgId -> viewModel.openCodeBlockInCanvas(html, msgId) },
     ) {
@@ -1483,6 +1485,8 @@ fun ChatScreen(
                 if (fullscreenHtmlSource != null) {
                     FullscreenHtmlPreviewViewer(
                         source = fullscreenHtmlSource,
+                        revisions = fullscreenHtmlHost.revisions,
+                        initialIndex = fullscreenHtmlHost.initialIndex,
                         onDismiss = { fullscreenHtmlHost.dismiss() },
                     )
                 }
