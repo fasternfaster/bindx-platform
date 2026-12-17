@@ -393,6 +393,7 @@ class CloudStreamer(
                         var totalTokens = 0
                         var ttftMs = 0L
                         var firstTokenEmitted = false
+                        var lastToolPreviewAtMs = 0L
                         var promptTokens = (prompt.length / 4).coerceAtLeast(1)
                         var finishReason = "STOP"
                         var inReasoningBlock = false
@@ -435,6 +436,35 @@ class CloudStreamer(
                                         if (delta.timings != null) serverTimings = delta.timings
                                         if (delta.finishReason != null) finishReason = delta.finishReason
                                         toolCalls.add(delta.toolFragments)
+                                        if (delta.toolFragments.isNotEmpty()) {
+                                            if (!firstTokenEmitted) {
+                                                firstTokenEmitted = true
+                                                ttftMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                                                try {
+                                                    callback.onPrefill(promptTokens, ttftMs)
+                                                    callback.onStatusUpdate(InferenceStatus.GENERATING, statusDetail, ttftMs)
+                                                } catch (_: Exception) {}
+                                            }
+                                            val nowMs = System.currentTimeMillis()
+                                            if (nowMs - lastToolPreviewAtMs >= 120L) {
+                                                toolCalls.latestPreview()?.let { (toolName, toolPreview) ->
+                                                    lastToolPreviewAtMs = nowMs
+                                                    val toolDetail = InferenceStatusDetail.encode(
+                                                        modality = modality,
+                                                        modelId = modelId,
+                                                        toolName = toolName,
+                                                        toolPreview = toolPreview,
+                                                    )
+                                                    try {
+                                                        callback.onStatusUpdate(
+                                                            InferenceStatus.WORKER_ALIVE,
+                                                            toolDetail,
+                                                            (nowMs - startTime).coerceAtLeast(0L),
+                                                        )
+                                                    } catch (_: Exception) {}
+                                                }
+                                            }
+                                        }
                                         publishContext(callback, contextCount.onDelta(delta))
 
                                         if (delta.reasoning.isNotEmpty() || delta.text.isNotEmpty()) {

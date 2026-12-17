@@ -664,6 +664,12 @@ fun ChatMessageItem(
                         }
                     }
                 }
+                if (node.isGenerating && org.bindx.chat.tools.CanvasStreamExtractor.isCanvasDraftTool(node.liveToolName)) {
+                    LiveCanvasDraftCard(
+                        toolName = node.liveToolName!!,
+                        rawArguments = node.liveToolArguments.orEmpty(),
+                    )
+                }
 
                 if (!collapseWork || workOpen) {
                     node.toolRounds.forEachIndexed { index, round ->
@@ -778,7 +784,11 @@ fun ChatMessageItem(
                         label = "answerBubbleHighlightBorder",
                     )
                     val bubbleContentColor = if (node.isError) spoke.accentRed else spoke.textPrimary
-                    CompositionLocalProvider(LocalContentColor provides bubbleContentColor) {
+                    val openInCanvasNode = LocalOpenInCanvasNodeAction.current
+                    CompositionLocalProvider(
+                        LocalContentColor provides bubbleContentColor,
+                        LocalOpenInCanvasAction provides openInCanvasNode?.let { fn -> { html -> fn(html, node.id) } },
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -940,6 +950,29 @@ fun ChatMessageItem(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+                val chatCanvasRevisions = LocalCanvasRevisions.current
+                val fullscreenHtmlHost = org.bindx.runtime.common.ui.html.LocalFullscreenHtmlPreviewHost.current
+                if (node.canvasVersions.isNotEmpty() && chatCanvasRevisions.isNotEmpty()) {
+                    val latestCanvasVersion = chatCanvasRevisions.last().version
+                    val nodeLatestVersion = node.canvasVersions.max()
+                    DisableSelection {
+                        if (nodeLatestVersion == latestCanvasVersion) {
+                            CanvasPreviewCard(
+                                revisions = chatCanvasRevisions,
+                                initialVersion = nodeLatestVersion,
+                                initialAutoPreview = node.canvasSmokeClean,
+                                onOpenFullscreen = { html -> fullscreenHtmlHost?.open(html) },
+                                previewId = "canvas_promoted_${node.id}_v$nodeLatestVersion",
+                            )
+                        } else {
+                            CanvasVersionChip(
+                                version = nodeLatestVersion,
+                                revisions = chatCanvasRevisions,
+                                onOpenFullscreen = { html -> fullscreenHtmlHost?.open(html) },
+                            )
                         }
                     }
                 }

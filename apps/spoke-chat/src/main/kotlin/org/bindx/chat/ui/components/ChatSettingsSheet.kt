@@ -122,6 +122,8 @@ internal fun ChatSettingsSheet(
     onShuffleTheme: () -> Unit = {},
     compactCodeBlocks: Boolean = true,
     onCompactCodeBlocksChange: (Boolean) -> Unit = {},
+    allowWebInCodePreview: Boolean = false,
+    onAllowWebInCodePreviewChange: (Boolean) -> Unit = {},
     autoCompress: Boolean,
     onAutoCompressChange: (Boolean) -> Unit,
     compactionPrompt: String,
@@ -421,6 +423,8 @@ internal fun ChatSettingsSheet(
                             onShuffleTheme = onShuffleTheme,
                             compactCodeBlocks = compactCodeBlocks,
                             onCompactCodeBlocksChange = onCompactCodeBlocksChange,
+                            allowWebInCodePreview = allowWebInCodePreview,
+                            onAllowWebInCodePreviewChange = onAllowWebInCodePreviewChange,
                             warnCloudSpeechFallback = warnCloudSpeechFallback,
                             onWarnCloudSpeechFallbackChange = onWarnCloudSpeechFallbackChange,
                             searchQuery = trimmedSearch,
@@ -537,6 +541,8 @@ private fun DisplaySettings(
     onShuffleTheme: () -> Unit,
     compactCodeBlocks: Boolean = true,
     onCompactCodeBlocksChange: (Boolean) -> Unit = {},
+    allowWebInCodePreview: Boolean = false,
+    onAllowWebInCodePreviewChange: (Boolean) -> Unit = {},
     warnCloudSpeechFallback: Boolean,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit,
     searchQuery: String = "",
@@ -629,6 +635,12 @@ private fun DisplaySettings(
             }
         }
     }
+    SwitchRow(
+        title = "Allow web in code preview",
+        subtitle = "Auto-load HTTPS scripts and assets inside sandboxed HTML/canvas previews without asking. Keeps opaque origin and blocks cookies/storage.",
+        checked = allowWebInCodePreview,
+        onCheckedChange = onAllowWebInCodePreviewChange,
+    )
     if (!isSearching || matches.warnCloudSpeechFallback) {
         SwitchRow(
             title = "Warn on Cloud Speech Fallback",

@@ -84,8 +84,9 @@ fun FullscreenHtmlPreviewViewer(
     BackHandler(onBack = onDismiss)
 
     val context = LocalContext.current
+    val defaultAllowWeb = LocalDefaultAllowExternalWebPreview.current
     var showCode by remember(source) { mutableStateOf(false) }
-    var allowExternalWeb by remember(source) { mutableStateOf(false) }
+    var allowExternalWeb by remember(source, defaultAllowWeb) { mutableStateOf(defaultAllowWeb) }
     val staticExternalHosts = remember(source) { HtmlPreviewSandbox.detectExternalWebHosts(source) }
     val runtimeBlockedHosts = remember(source) { mutableStateListOf<String>() }
     val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }

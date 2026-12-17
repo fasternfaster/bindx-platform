@@ -36,11 +36,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import java.util.UUID
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,8 +57,35 @@ import org.bindx.runtime.common.ui.markdown.CollapsibleCodeBody
 import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
 
 /**
+ * Chat-wide single-live-WebView coordinator (`SPOKE-28.3`).
+ * Whenever one preview card activates its WebView, all other cards in the stream automatically
+ * switch back to Code view or a compact card to bound WebView memory/GPU overhead on Android.
+ */
+class ActiveHtmlPreviewCoordinator {
+    var activePreviewId by mutableStateOf<String?>(null)
+        private set
+
+    fun activate(id: String) {
+        activePreviewId = id
+    }
+
+    fun deactivate(id: String) {
+        if (activePreviewId == id) {
+            activePreviewId = null
+        }
+    }
+}
+
+val LocalActiveHtmlPreviewCoordinator = staticCompositionLocalOf<ActiveHtmlPreviewCoordinator?> { null }
+
+/**
+ * Default value for allowing HTTPS external subresources inside sandboxed HTML previews (`SPOKE-28.4`).
+ */
+val LocalDefaultAllowExternalWebPreview = compositionLocalOf { false }
+
+/**
  * Inline card for closed HTML code fences (`SPOKE-02.10`) offering Code vs sandboxed Preview,
- * clipboard copy, and optional fullscreen expansion.
+ * clipboard copy, optional 1-tap "Open in Canvas" (`SPOKE-28.4`), and optional fullscreen expansion.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -62,11 +93,31 @@ fun HtmlPreviewCard(
     source: String,
     language: String = "html",
     onOpenFullscreen: (() -> Unit)? = null,
+    onOpenInCanvas: (() -> Unit)? = null,
+    initialShowPreview: Boolean = false,
+    previewId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var showPreview by remember(source) { mutableStateOf(false) }
-    var allowExternalWeb by remember(source) { mutableStateOf(false) }
+    val coordinator = LocalActiveHtmlPreviewCoordinator.current
+    val defaultAllowWeb = LocalDefaultAllowExternalWebPreview.current
+    val cardId = remember(previewId) { previewId ?: UUID.randomUUID().toString() }
+    var showPreview by remember(source, initialShowPreview) { mutableStateOf(initialShowPreview) }
+    var allowExternalWeb by remember(source, defaultAllowWeb) { mutableStateOf(defaultAllowWeb) }
+
+    LaunchedEffect(showPreview, coordinator) {
+        if (showPreview) {
+            coordinator?.activate(cardId)
+        } else {
+            coordinator?.deactivate(cardId)
+        }
+    }
+    LaunchedEffect(coordinator?.activePreviewId) {
+        val active = coordinator?.activePreviewId
+        if (showPreview && active != null && active != cardId) {
+            showPreview = false
+        }
+    }
     val staticExternalHosts = remember(source) { HtmlPreviewSandbox.detectExternalWebHosts(source) }
     val runtimeBlockedHosts = remember(source) { mutableStateListOf<String>() }
     val previewErrors = remember(source, allowExternalWeb) { mutableStateListOf<String>() }
@@ -188,6 +239,20 @@ fun HtmlPreviewCard(
                                 color = Color(0xFF80D8FF),
                                 fontWeight = FontWeight.SemiBold,
                             )
+                        }
+                        if (onOpenInCanvas != null) {
+                            TextButton(
+                                onClick = onOpenInCanvas,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp),
+                            ) {
+                                Text(
+                                    text = "Canvas",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF80D8FF),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                         if (onOpenFullscreen != null) {
                             IconButton(

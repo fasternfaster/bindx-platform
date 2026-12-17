@@ -328,6 +328,8 @@ internal class InferenceStream(
             }
         }
         aiNode.isGenerating = false
+        aiNode.liveToolName = null
+        aiNode.liveToolArguments = null
         aiNode.isError = false
         setGenerating(false)
         onDisplayRefresh()
@@ -605,7 +607,15 @@ internal class InferenceStream(
                 )
                 val timerChanged = aiNode.shiftBubbleTimer(marks)
                 val phaseChanged = aiNode.updateBubbleStatus(event.statusCode, detail?.read)
-                if (timerChanged || phaseChanged) onDisplayRefresh()
+                var toolStreamChanged = false
+                if (detail != null && detail.toolName.isNotBlank()) {
+                    if (aiNode.liveToolName != detail.toolName || aiNode.liveToolArguments != detail.toolPreview) {
+                        aiNode.liveToolName = detail.toolName
+                        aiNode.liveToolArguments = detail.toolPreview
+                        toolStreamChanged = true
+                    }
+                }
+                if (timerChanged || phaseChanged || toolStreamChanged) onDisplayRefresh()
             }
 
             is InferenceEvent.DiffusionStep -> {

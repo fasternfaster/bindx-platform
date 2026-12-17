@@ -51,6 +51,9 @@ typealias MarkdownBlock = org.bindx.runtime.common.ui.markdown.MarkdownBlock
 
 fun getHeaderStyle(level: Int, onSurface: Color): Pair<androidx.compose.ui.unit.TextUnit, Color> = org.bindx.runtime.common.ui.markdown.getHeaderStyle(level, onSurface)
 
+/** Callback for 1-tap "Open in Canvas" on fenced HTML code blocks (`SPOKE-28.4`). */
+val LocalOpenInCanvasAction = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 @Composable
 fun MarkdownText(
     markdown: String,
@@ -73,6 +76,7 @@ fun MarkdownText(
     }
     val fullscreenMermaidHost = LocalFullscreenMermaidHost.current
     val fullscreenHtmlHost = LocalFullscreenHtmlPreviewHost.current
+    val openInCanvas = LocalOpenInCanvasAction.current
     val tagTextCallback = remember(bubbleId, speakerLabel) {
         if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
             { annotated: AnnotatedString ->
@@ -126,6 +130,7 @@ fun MarkdownText(
                             source = block.code,
                             language = block.language,
                             onOpenFullscreen = { fullscreenHtmlHost?.open(block.code) },
+                            onOpenInCanvas = openInCanvas?.let { fn -> { fn(block.code) } },
                         )
                     }
                     true

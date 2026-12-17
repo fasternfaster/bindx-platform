@@ -259,12 +259,23 @@ fun ChatScreen(
         }
     }
 
+    val activeHtmlPreviewCoordinator = remember { org.bindx.runtime.common.ui.html.ActiveHtmlPreviewCoordinator() }
+    LaunchedEffect(viewModel.displayMessages.size, viewModel.isGenerating) {
+        if (!viewModel.isGenerating) {
+            viewModel.refreshCanvasRevisions()
+        }
+    }
+
     CompositionLocalProvider(
         LocalFullscreenImageHost provides fullscreenHost,
         LocalFullscreenMermaidHost provides fullscreenMermaidHost,
         LocalFullscreenHtmlPreviewHost provides fullscreenHtmlHost,
         LocalFullscreenCodeHost provides fullscreenCodeHost,
         LocalCompactCodeBlocks provides viewModel.compactCodeBlocks,
+        org.bindx.runtime.common.ui.html.LocalActiveHtmlPreviewCoordinator provides activeHtmlPreviewCoordinator,
+        org.bindx.runtime.common.ui.html.LocalDefaultAllowExternalWebPreview provides viewModel.allowWebInCodePreview,
+        LocalCanvasRevisions provides viewModel.canvasRevisions,
+        LocalOpenInCanvasNodeAction provides { html, msgId -> viewModel.openCodeBlockInCanvas(html, msgId) },
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -1219,6 +1230,8 @@ fun ChatScreen(
                         onShuffleTheme = { viewModel.shuffleChatTheme(activeTheme) },
                         compactCodeBlocks = viewModel.compactCodeBlocks,
                         onCompactCodeBlocksChange = { viewModel.updateCompactCodeBlocks(it) },
+                        allowWebInCodePreview = viewModel.allowWebInCodePreview,
+                        onAllowWebInCodePreviewChange = { viewModel.updateAllowWebInCodePreview(it) },
                         autoCompress = viewModel.autoCompress,
                         onAutoCompressChange = { viewModel.updateAutoCompress(it) },
                         compactionPrompt = viewModel.compactionPrompt,
