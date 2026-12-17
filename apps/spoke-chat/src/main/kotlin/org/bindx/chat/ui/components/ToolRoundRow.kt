@@ -6,11 +6,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -125,11 +127,18 @@ internal fun ToolRoundBlock(
     highlightDetail: Boolean = false,
     onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
+    val spoke = LocalSpokeColors.current
     val activeQuery = highlightQuery?.trim()?.takeIf { it.isNotEmpty() }
     if (round.preface.isNotBlank()) {
         val prefaceHighlighted = highlightPreface && activeQuery != null
+        val prefaceShape = RoundedCornerShape(
+            topStart = 4.dp,
+            topEnd = 16.dp,
+            bottomStart = 16.dp,
+            bottomEnd = 16.dp,
+        )
         val prefaceBg by animateColorAsState(
-            targetValue = if (prefaceHighlighted) DefaultSearchSectionHighlight else Color.Transparent,
+            targetValue = if (prefaceHighlighted) spoke.accentAmberContainer else spoke.surfaceCard,
             label = "toolPrefaceHighlightBg",
         )
         val prefaceBring = remember(round.id, highlightNonce) { BringIntoViewRequester() }
@@ -149,17 +158,28 @@ internal fun ToolRoundBlock(
                 AnnotatedString(round.preface)
             }
         }
-        Text(
-            text = prefaceText,
-            color = Color(0xFFE0E0E0),
-            fontSize = 14.sp,
-            onTextLayout = { if (prefaceHighlighted) prefaceLayout = it },
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(bottom = 6.dp)
                 .then(if (prefaceHighlighted) Modifier.bringIntoViewRequester(prefaceBring) else Modifier)
-                .background(prefaceBg, RoundedCornerShape(6.dp))
-                .padding(bottom = 6.dp),
-        )
+                .background(prefaceBg, prefaceShape)
+                .then(
+                    if (!spoke.isDark) {
+                        Modifier.border(1.dp, spoke.borderSubtle, prefaceShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = prefaceText,
+                color = spoke.textPrimary,
+                fontSize = 14.sp,
+                onTextLayout = { if (prefaceHighlighted) prefaceLayout = it },
+            )
+        }
     }
     var expanded by remember(round.id) { mutableStateOf(false) }
     LaunchedEffect(forceExpandNonce) {
@@ -198,7 +218,6 @@ internal fun ToolRoundBlock(
     val chip = MemoryUndo.chip(round.memoryUndo)
     val titleText = ToolRoundText.title(round.name, extraToolTitles)
     val summaryText = ToolRoundText.summary(round.name, round.arguments, extraToolTitles)
-    val spoke = LocalSpokeColors.current
     val backdropActive = LocalBackdropActive.current
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(
@@ -334,28 +353,55 @@ internal fun ToolRoundBlock(
                         )
                     }
                 }
-                val resultText = remember(round.result, activeQuery, detailHighlighted) {
-                    if (detailHighlighted && activeQuery != null) {
-                        SearchHighlight.highlight(AnnotatedString(round.result), activeQuery)
-                    } else {
-                        AnnotatedString(round.result)
+                if (round.name == org.bindx.chat.tools.SpokeTools.CANVAS_READ.functionName &&
+                    !round.error &&
+                    round.result.contains("|")
+                ) {
+                    val (header, code) = remember(round.result) {
+                        org.bindx.chat.tools.CanvasStreamExtractor.extractReadPreview(round.result)
                     }
+                    if (!header.isNullOrBlank()) {
+                        Text(
+                            text = header,
+                            color = spoke.textSecondary,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                        )
+                    }
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    CodeBlockCard(
+                        language = "html",
+                        code = code,
+                        onCopy = {
+                            val clipboard = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("html", code))
+                            android.widget.Toast.makeText(ctx, "HTML copied", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                } else {
+                    val resultText = remember(round.result, activeQuery, detailHighlighted) {
+                        if (detailHighlighted && activeQuery != null) {
+                            SearchHighlight.highlight(AnnotatedString(round.result), activeQuery)
+                        } else {
+                            AnnotatedString(round.result)
+                        }
+                    }
+                    Text(
+                        text = resultText,
+                        color = if (round.error) spoke.accentRed else spoke.textPrimary,
+                        fontSize = 13.sp,
+                        onTextLayout = { if (matchTarget == ToolDetailMatchTarget.RESULT) detailLayout = it },
+                        modifier = Modifier
+                            .padding(top = if (round.arguments.isNotBlank()) 4.dp else 0.dp)
+                            .then(
+                                if (matchTarget == ToolDetailMatchTarget.RESULT) {
+                                    Modifier.bringIntoViewRequester(detailBring)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
                 }
-                Text(
-                    text = resultText,
-                    color = if (round.error) spoke.accentRed else spoke.textPrimary,
-                    fontSize = 13.sp,
-                    onTextLayout = { if (matchTarget == ToolDetailMatchTarget.RESULT) detailLayout = it },
-                    modifier = Modifier
-                        .padding(top = if (round.arguments.isNotBlank()) 4.dp else 0.dp)
-                        .then(
-                            if (matchTarget == ToolDetailMatchTarget.RESULT) {
-                                Modifier.bringIntoViewRequester(detailBring)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                )
             }
         }
         if (round.debugImageUri.isNotBlank() || round.imageUri.isNotBlank()) {

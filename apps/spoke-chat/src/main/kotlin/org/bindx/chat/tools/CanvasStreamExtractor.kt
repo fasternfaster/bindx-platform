@@ -9,6 +9,35 @@ internal object CanvasStreamExtractor {
     fun isCanvasDraftTool(name: String?): Boolean =
         name == SpokeTools.CANVAS_WRITE.functionName || name == SpokeTools.CANVAS_EDIT.functionName
 
+    private val numberedLineRegex = Regex("""^\d+\|""")
+
+    /**
+     * Strips the `[index.html ...]` range header, `N|` line-number prefixes, and trailing
+     * pagination note from a `canvas_read` tool result so it renders cleanly in a code block.
+     */
+    fun extractReadPreview(result: String): Pair<String?, String> {
+        val rawLines = result.lines()
+        if (rawLines.isEmpty()) return null to ""
+        var start = 0
+        val header = if (rawLines.first().startsWith("[index.html") && rawLines.first().endsWith("]")) {
+            start = 1
+            rawLines.first()
+        } else {
+            null
+        }
+        val codeLines = ArrayList<String>(rawLines.size)
+        for (i in start until rawLines.size) {
+            val line = rawLines[i]
+            if (line.startsWith("More lines follow")) break
+            if (numberedLineRegex.containsMatchIn(line)) {
+                codeLines.add(line.replaceFirst(numberedLineRegex, ""))
+            } else if (line.isNotEmpty() || codeLines.isNotEmpty()) {
+                codeLines.add(line)
+            }
+        }
+        return header to codeLines.joinToString("\n").trimEnd('\n')
+    }
+
     /**
      * Extracts the best previewable code text from complete or partial JSON [arguments].
      */

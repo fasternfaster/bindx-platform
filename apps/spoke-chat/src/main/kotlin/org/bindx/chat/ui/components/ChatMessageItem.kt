@@ -955,9 +955,14 @@ fun ChatMessageItem(
                 }
                 val chatCanvasRevisions = LocalCanvasRevisions.current
                 val fullscreenHtmlHost = org.bindx.runtime.common.ui.html.LocalFullscreenHtmlPreviewHost.current
-                if (node.canvasVersions.isNotEmpty() && chatCanvasRevisions.isNotEmpty()) {
+                val nodeCanvasVersions = remember(node.canvasVersions, chatCanvasRevisions, node.id) {
+                    node.canvasVersions.ifEmpty {
+                        chatCanvasRevisions.filter { it.messageId == node.id }.map { it.version }
+                    }
+                }
+                if (nodeCanvasVersions.isNotEmpty() && chatCanvasRevisions.isNotEmpty()) {
                     val latestCanvasVersion = chatCanvasRevisions.last().version
-                    val nodeLatestVersion = node.canvasVersions.max()
+                    val nodeLatestVersion = nodeCanvasVersions.max()
                     DisableSelection {
                         if (nodeLatestVersion == latestCanvasVersion) {
                             CanvasPreviewCard(

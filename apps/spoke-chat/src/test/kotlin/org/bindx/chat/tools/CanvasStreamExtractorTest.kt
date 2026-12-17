@@ -27,4 +27,12 @@ class CanvasStreamExtractorTest {
         assertTrue(preview.contains("+ color: cyan;"))
         assertTrue(preview.contains("+ font-weight: bold;"))
     }
+
+    @Test
+    fun extractsHtmlFromNumberedCanvasReadResult() {
+        val raw = "[index.html — lines 1-3 of 5]\n1|<!doctype html>\n2|<html>\n3|<body>Hi</body>\n\nMore lines follow. Call canvas_read with offset=4."
+        val (header, code) = CanvasStreamExtractor.extractReadPreview(raw)
+        assertEquals("[index.html — lines 1-3 of 5]", header)
+        assertEquals("<!doctype html>\n<html>\n<body>Hi</body>", code)
+    }
 }
