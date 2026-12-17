@@ -127,4 +127,19 @@ class ComposerStateTest {
             ),
         )
     }
+
+    @Test
+    fun measurementTextForInlineLineCountReplacesOnlyTrailingSpaces() {
+        assertEquals("", ComposerLayout.measurementTextForInlineLineCount(""))
+        assertEquals("generate an animated 3d", ComposerLayout.measurementTextForInlineLineCount("generate an animated 3d"))
+        assertEquals(
+            "generate an animated 3d\u00A0",
+            ComposerLayout.measurementTextForInlineLineCount("generate an animated 3d "),
+        )
+        assertEquals(
+            "generate an animated 3d\u00A0\u00A0\u00A0",
+            ComposerLayout.measurementTextForInlineLineCount("generate an animated 3d   "),
+        )
+        assertEquals("\u00A0\u00A0\u00A0", ComposerLayout.measurementTextForInlineLineCount("   "))
+    }
 }

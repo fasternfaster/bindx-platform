@@ -79,4 +79,40 @@ class WebApiContextCountTest {
         val count = WebApiContextCount(initialPromptTokens = 4)
         assertNull(count.onDelta(CloudStreamer.ParsedTokenDelta(text = "")))
     }
+
+    @Test
+    fun llamaTimingsPerTokenUpdatesLiveCompletionWithoutShrinkingCachedPrompt() {
+        var now = 1_000L
+        val count = WebApiContextCount(initialPromptTokens = 500, beat = ContextTokenBeat(intervalMs = 150L) { now })
+
+        // First token arrives with short code text (2 chars -> chars/4 would be 1)
+        // and llama.cpp timings_per_token reporting predicted_n = 40, prompt_n = 12 (rest cached).
+        val first = count.onDelta(
+            CloudStreamer.ParsedTokenDelta(
+                text = "{}",
+                timings = WebApiTimings.Sample(
+                    promptTokens = 12,
+                    promptMs = 15L,
+                    completionTokens = 40,
+                    generationMs = 350L,
+                ),
+            ),
+        )
+        assertEquals(540, first)
+        assertEquals(540, count.live())
+    }
+
+    @Test
+    fun sseChunkCountPreventsUndercountingShortCodeTokensWhenTimingsAreAbsent() {
+        var now = 1_000L
+        val count = WebApiContextCount(initialPromptTokens = 500, beat = ContextTokenBeat(intervalMs = 150L) { now })
+
+        repeat(100) { idx ->
+            now = 1_000L + idx * 10L
+            count.onDelta(CloudStreamer.ParsedTokenDelta(text = if (idx % 2 == 0) "{" else "}"))
+        }
+
+        // 100 1-char SSE deltas -> chars/4 would be 25, but 100 unmerged SSE chunks = 100 tokens.
+        assertEquals(600, count.live())
+    }
 }

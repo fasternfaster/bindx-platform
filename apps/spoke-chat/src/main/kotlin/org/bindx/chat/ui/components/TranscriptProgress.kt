@@ -9,8 +9,17 @@ import org.bindx.runtime.common.stats.TurnPhases
  * Markdown heading, or first sentence of a new paragraph). The line still being
  * written is left out.
  */
-internal fun liveThinkingLead(thinking: String): String =
-    thinkingBeats(thinking, includeOpenTail = false).lastOrNull().orEmpty()
+internal fun liveThinkingLead(thinking: String): String {
+    if (thinking.length > 2_000) {
+        val windowStart = thinking.length - 2_000
+        val paraBreak = thinking.indexOf("\n\n", windowStart)
+        if (paraBreak >= 0 && paraBreak + 2 < thinking.length) {
+            val tailLead = thinkingBeats(thinking.substring(paraBreak + 2), includeOpenTail = false).lastOrNull()
+            if (!tailLead.isNullOrBlank()) return tailLead
+        }
+    }
+    return thinkingBeats(thinking, includeOpenTail = false).lastOrNull().orEmpty()
+}
 
 private val ABBREVIATIONS = setOf(
     "etc", "eg", "ie", "vs", "dr", "mr", "mrs", "ms", "prof",
@@ -30,8 +39,10 @@ private fun isIndentedOutlineLine(line: String, lineIndex: Int): Boolean {
         afterSpace.startsWith("•")
 }
 
+private val WHITESPACE_RUN = Regex("\\s+")
+
 private fun cleanBeatText(text: String): String =
-    text.replace("**", "").replace("__", "").replace(Regex("\\s+"), " ").trim()
+    text.replace("**", "").replace("__", "").replace(WHITESPACE_RUN, " ").trim()
 
 private fun isSentenceStop(line: String, index: Int, buf: StringBuilder, lineFinished: Boolean): Boolean {
     val c = line[index]

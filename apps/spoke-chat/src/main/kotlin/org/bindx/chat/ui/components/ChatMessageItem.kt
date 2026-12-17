@@ -56,6 +56,7 @@ import org.bindx.chat.ui.backdropTextShadow
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.chat.ui.components.mermaid.LocalMermaidErrorSink
 import org.bindx.chat.ui.theme.LocalSpokeColors
+import org.bindx.runtime.common.stats.LiveTokenRateWindow
 import org.bindx.runtime.common.stats.TurnPhases
 import org.bindx.runtime.common.ui.markdown.SearchHighlight
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
@@ -427,6 +428,12 @@ fun ChatMessageItem(
             val workLive = node.isGenerating && node.workStartedAtMs > 0L
             val clockRunning = timerRunning || workLive
             val latestTokens = rememberUpdatedState(node.bubbleTokensSent)
+            val rateWindow = remember(node.id, waitStartedAtMs, readStartedAtMs, generateStartedAtMs) {
+                LiveTokenRateWindow()
+            }
+            var liveTps by remember(node.id, waitStartedAtMs, readStartedAtMs, generateStartedAtMs) {
+                mutableStateOf<Float?>(null)
+            }
             var sample by remember(node.id, waitStartedAtMs, readStartedAtMs, generateStartedAtMs) {
                 mutableStateOf(
                     TurnPhases.nextSample(null, System.currentTimeMillis(), latestTokens.value),
@@ -436,12 +443,14 @@ fun ChatMessageItem(
                 if (!clockRunning) return@LaunchedEffect
                 var previous = sample
                 while (true) {
-                    previous = TurnPhases.nextSample(
-                        previous,
-                        System.currentTimeMillis(),
-                        latestTokens.value,
-                    )
+                    val nowMs = System.currentTimeMillis()
+                    val tokens = latestTokens.value
+                    previous = TurnPhases.nextSample(previous, nowMs, tokens)
                     sample = previous
+                    if (generateStartedAtMs > 0L) {
+                        rateWindow.record(nowMs, tokens)
+                        liveTps = rateWindow.currentRateTps()
+                    }
                     delay(100)
                 }
             }
@@ -450,6 +459,7 @@ fun ChatMessageItem(
                     node.bubbleTimerMarks(),
                     sample.nowMs,
                     sample.tokensSent,
+                    liveTokensPerSec = liveTps,
                 )
             } else {
                 null
@@ -1045,23 +1055,21 @@ fun ChatMessageItem(
 
                 // Copy, branch, and retry wait until the turn finishes.
                 // Speaker and restart show as soon as the reply has speakable text, including mid-generation.
-                val speakableText = remember(node.text, node.thinkingText, disclosure.expanded) {
-                    val answerSource = if (node.thinkingText.isNullOrBlank()) {
-                        node.text
-                    } else {
-                        hideRepeatedDisclosureHeading(node.text, "Thinking Process")
-                    }
-                    val answer = speakableTranscriptText(answerSource)
-                    if (disclosure.expanded && !node.thinkingText.isNullOrBlank()) {
-                        val thinkingBody = hideRepeatedDisclosureHeading(node.thinkingText!!, "Thinking Process")
-                        val thinking = speakableTranscriptText(thinkingBody)
-                        val cleanThinking = thinking.replace(Regex("""^(?i)\s*(?:thinking(?:\s+process)?|thoughts?)\s*[:\-–—.]*\s*"""), "").trim()
-                        if (cleanThinking.isNotBlank()) "Thinking process. $cleanThinking. Answer. $answer" else answer
-                    } else {
-                        answer
-                    }
+                val speakableText = remember(
+                    node.isGenerating,
+                    if (node.isGenerating) "" else node.text,
+                    if (node.isGenerating) null else node.thinkingText,
+                    disclosure.expanded,
+                ) {
+                    if (node.isGenerating) "" else computeSpeakableText(node, disclosure.expanded)
                 }
-                val hasSpeakableText = speakableText.isNotBlank()
+                val hasSpeakableText = if (node.isGenerating) {
+                    node.text.isNotBlank() &&
+                        (speakableTranscriptText(node.text.take(256)).isNotBlank() ||
+                            (node.text.length > 256 && speakableTranscriptText(node.text).isNotBlank()))
+                } else {
+                    speakableText.isNotBlank()
+                }
                 val showFinishedActions = !isAnchor && !node.isGenerating && node.text.isNotBlank()
                 val showLiveSpeak = liveReplySpeakVisible(isAnchor, node.isGenerating, node.text) && hasSpeakableText
                 if (showFinishedActions || showLiveSpeak) {
@@ -1114,8 +1122,14 @@ fun ChatMessageItem(
                                     modifier = Modifier
                                         .size(28.dp)
                                         .combinedClickable(
-                                            onClick = { onSpeakToggle(node.id, speakableText) },
-                                            onLongClick = { onSpeakRestart(node.id, speakableText) },
+                                            onClick = {
+                                                val spoken = if (node.isGenerating) computeSpeakableText(node, disclosure.expanded) else speakableText
+                                                onSpeakToggle(node.id, spoken)
+                                            },
+                                            onLongClick = {
+                                                val spoken = if (node.isGenerating) computeSpeakableText(node, disclosure.expanded) else speakableText
+                                                onSpeakRestart(node.id, spoken)
+                                            },
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -1158,7 +1172,10 @@ fun ChatMessageItem(
                                     Box(
                                         modifier = Modifier
                                             .height(28.dp)
-                                            .clickable { onOpenSpeedModal?.invoke(node.id, speakableText) }
+                                            .clickable {
+                                                val spoken = if (node.isGenerating) computeSpeakableText(node, disclosure.expanded) else speakableText
+                                                onOpenSpeedModal?.invoke(node.id, spoken)
+                                            }
                                             .padding(horizontal = 4.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -1173,7 +1190,10 @@ fun ChatMessageItem(
                                 }
                                 if (speakRestartVisible(showLiveSpeak, playbackActive)) {
                                     IconButton(
-                                        onClick = { onSpeakRestart(node.id, speakableText) },
+                                        onClick = {
+                                            val spoken = if (node.isGenerating) computeSpeakableText(node, disclosure.expanded) else speakableText
+                                            onSpeakRestart(node.id, spoken)
+                                        },
                                         modifier = Modifier.size(28.dp),
                                     ) {
                                         Icon(
@@ -1320,12 +1340,32 @@ fun ChatMessageItem(
 /** Strip non-prose and formatting; leftover prose is speakable. */
 internal fun speakableTranscriptText(raw: String): String = SpeechTextSanitizer.sanitizeForSpeech(raw)
 
+private val LEADING_THINKING_PREFIX = Regex("""^(?i)\s*(?:thinking(?:\s+process)?|thoughts?)\s*[:\-–—.]*\s*""")
+
+private fun computeSpeakableText(node: MessageNode, thinkingExpanded: Boolean): String {
+    val answerSource = if (node.thinkingText.isNullOrBlank()) {
+        node.text
+    } else {
+        hideRepeatedDisclosureHeading(node.text, "Thinking Process")
+    }
+    val answer = speakableTranscriptText(answerSource)
+    return if (thinkingExpanded && !node.thinkingText.isNullOrBlank()) {
+        val thinkingBody = hideRepeatedDisclosureHeading(node.thinkingText!!, "Thinking Process")
+        val thinking = speakableTranscriptText(thinkingBody)
+        val cleanThinking = thinking.replace(LEADING_THINKING_PREFIX, "").trim()
+        if (cleanThinking.isNotBlank()) "Thinking process. $cleanThinking. Answer. $answer" else answer
+    } else {
+        answer
+    }
+}
+
 /**
  * Speaker row on a reply that is still generating, once the answer itself has speakable text.
  * A finished reply uses the full action bar instead.
  */
 internal fun liveReplySpeakVisible(isAnchor: Boolean, isGenerating: Boolean, rawAnswer: String): Boolean {
     if (isAnchor || !isGenerating || rawAnswer.isBlank()) return false
+    if (rawAnswer.length > 256 && speakableTranscriptText(rawAnswer.take(256)).isNotBlank()) return true
     return speakableTranscriptText(rawAnswer).isNotBlank()
 }
 
@@ -1381,13 +1421,8 @@ private fun ThoughtBlock(
     highlightNonce: Long = 0L,
     onHighlightScrolled: ((Long) -> Unit)? = null,
 ) {
-    val header = thinkingHeader(thinkingText, stillThinking, durationMs)
-    var heldHeader by remember(bubbleId) { mutableStateOf("" to 0L) }
-    val nextHeader = advanceThinkingHeader(heldHeader.first, heldHeader.second, header, nowMs)
-    SideEffect {
-        if (nextHeader != heldHeader) heldHeader = nextHeader
-    }
     if (expanded) {
+        val headerLabel = if (stillThinking) "Thinking" else thinkingHeader(thinkingText, stillThinking = false, durationMs = durationMs)
         ThinkingBubble(
             thinkingText = thinkingText,
             initiallyExpanded = true,
@@ -1396,13 +1431,19 @@ private fun ThoughtBlock(
             speakerLabel = "Thinking",
             expanded = true,
             onToggleExpand = onToggle,
-            headerLabel = if (stillThinking) "Thinking" else header,
+            headerLabel = headerLabel,
             highlightQuery = highlightQuery,
             highlightNonce = highlightNonce,
             highlighted = !highlightQuery.isNullOrBlank(),
             onHighlightScrolled = onHighlightScrolled,
         )
     } else {
+        val header = thinkingHeader(thinkingText, stillThinking, durationMs)
+        var heldHeader by remember(bubbleId) { mutableStateOf("" to 0L) }
+        val nextHeader = advanceThinkingHeader(heldHeader.first, heldHeader.second, header, nowMs)
+        SideEffect {
+            if (nextHeader != heldHeader) heldHeader = nextHeader
+        }
         CollapsedThoughtRow(
             label = nextHeader.first,
             stillThinking = stillThinking,

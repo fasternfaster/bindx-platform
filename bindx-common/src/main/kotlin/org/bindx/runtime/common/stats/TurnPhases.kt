@@ -177,12 +177,21 @@ object TurnPhases {
 
     /**
      * `Gen: 2.00s • tok/s` from the first token. Null before generation starts.
-     * [tokensSent] is the count so far, 0 leaves the rate off.
+     * When [liveTokensPerSec] is provided, uses that rolling rate (omitting the rate when <= 0f).
+     * Otherwise [tokensSent] is the cumulative count so far, 0 leaves the rate off.
      */
-    fun genLabel(marks: TurnPhaseMarks, nowMs: Long, tokensSent: Int = 0): String? {
+    fun genLabel(
+        marks: TurnPhaseMarks,
+        nowMs: Long,
+        tokensSent: Int = 0,
+        liveTokensPerSec: Float? = null,
+    ): String? {
         if (marks.generateStartedAtMs <= 0L) return null
         val genMs = (nowMs - marks.generateStartedAtMs).coerceAtLeast(0L)
         val line = stage("Gen", genMs)
+        if (liveTokensPerSec != null) {
+            return if (liveTokensPerSec > 0f) "$line \u2022 ${formatStoredTps(liveTokensPerSec)}" else line
+        }
         if (tokensSent <= 0 || genMs <= 0L) return line
         return "$line \u2022 ${formatTps(tokensSent, genMs)}"
     }
@@ -191,10 +200,15 @@ object TurnPhases {
      * The line under the assistant's bubble: Load (only when a load happened) then Gen.
      * Read lives under the user's bubble. Null while the turn is only reading.
      */
-    fun assistantLabel(marks: TurnPhaseMarks, nowMs: Long, tokensSent: Int = 0): String? {
+    fun assistantLabel(
+        marks: TurnPhaseMarks,
+        nowMs: Long,
+        tokensSent: Int = 0,
+        liveTokensPerSec: Float? = null,
+    ): String? {
         val parts = ArrayList<String>(2)
         loadLabel(marks, nowMs)?.let { parts += it }
-        genLabel(marks, nowMs, tokensSent)?.let { parts += it }
+        genLabel(marks, nowMs, tokensSent, liveTokensPerSec)?.let { parts += it }
         if (parts.isEmpty()) return null
         return parts.joinToString(" \u2022 ")
     }
@@ -347,7 +361,7 @@ object TurnPhases {
     private fun stage(title: String, elapsedMs: Long): String = "$title: ${seconds(elapsedMs)}"
 
     /** Rate stored on the node so a later pill redraw matches [formatTps]. */
-    private fun displayedTps(tokens: Int, elapsedMs: Long): Float {
+    internal fun displayedTps(tokens: Int, elapsedMs: Long): Float {
         if (tokens <= 0 || elapsedMs <= 0L) return 0f
         val tenths = tpsTenths(tokens, elapsedMs)
         return (tenths / 10).toFloat() + (tenths % 10).toFloat() / 10f
@@ -363,4 +377,59 @@ object TurnPhases {
     }
 
     private fun TurnPhaseMarks.ensureWaiting(nowMs: Long): TurnPhaseMarks = if (waitStartedAtMs > 0L) this else copy(waitStartedAtMs = nowMs)
+}
+
+/**
+ * Rolling-window live tok/s estimator (`Δtokens / Δtime` over the last [windowMs]).
+ * Excludes leading flat stalls (`>= 1_000 ms` with no new tokens, e.g. `llama-swap` model loading
+ * after a canned first chunk) as soon as generation resumes.
+ */
+class LiveTokenRateWindow(private val windowMs: Long = 2_000L) {
+    private val samples = ArrayDeque<TimerSample>()
+
+    fun record(nowMs: Long, tokensSent: Int) {
+        val tokens = tokensSent.coerceAtLeast(0)
+        if (samples.isNotEmpty() && tokens < samples.last().tokensSent) {
+            samples.clear()
+        }
+        if (samples.isNotEmpty() && nowMs <= samples.last().nowMs) {
+            if (tokens > samples.last().tokensSent) {
+                samples.removeLast()
+                samples.addLast(TimerSample(nowMs, tokens))
+            }
+            return
+        }
+        samples.addLast(TimerSample(nowMs, tokens))
+        while (samples.size > 2 && nowMs - samples[1].nowMs >= windowMs) {
+            samples.removeFirst()
+        }
+    }
+
+    fun currentRateTps(): Float? {
+        if (samples.size < 2) return null
+        val firstTokens = samples.first().tokensSent
+        var stallEndIndex = 0
+        for (i in 1 until samples.size) {
+            if (samples[i].tokensSent == firstTokens) {
+                stallEndIndex = i
+            } else {
+                break
+            }
+        }
+        val anchorIndex = if (
+            stallEndIndex > 0 &&
+            stallEndIndex < samples.lastIndex &&
+            samples[stallEndIndex].nowMs - samples.first().nowMs >= 1_000L
+        ) {
+            stallEndIndex
+        } else {
+            0
+        }
+        val anchor = samples[anchorIndex]
+        val newest = samples.last()
+        val deltaTokens = newest.tokensSent - anchor.tokensSent
+        val deltaMs = newest.nowMs - anchor.nowMs
+        if (deltaTokens <= 0 || deltaMs <= 0L) return 0f
+        return TurnPhases.displayedTps(deltaTokens, deltaMs)
+    }
 }

@@ -12,9 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material.icons.Icons
@@ -27,13 +32,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,31 +148,90 @@ fun ThinkingBubble(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                val shownThinking = if (isStillThinking) {
-                    thinkingText.trim()
-                } else {
-                    hideRepeatedDisclosureHeading(thinkingText.trim(), "Thinking Process")
-                }
+                val thinkingTextColor = if (spoke.isDark) spoke.textSecondary else spoke.textPrimary.copy(alpha = 0.88f)
                 Column {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 6.dp),
                         color = if (spoke.isDark) Color(0xFF38334C) else spoke.accentPurple.copy(alpha = 0.25f),
                         thickness = 0.5.dp,
                     )
-                    MarkdownText(
-                        markdown = shownThinking,
-                        baseTextColor = if (spoke.isDark) spoke.textSecondary else spoke.textPrimary.copy(alpha = 0.88f),
-                        fontSize = 12.sp,
-                        fontStyle = FontStyle.Italic,
-                        bubbleId = bubbleId,
-                        speakerLabel = speakerLabel,
-                        highlightQuery = highlightQuery,
-                        highlightNonce = highlightNonce,
-                        onHighlightScrolled = onHighlightScrolled,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                    if (isStillThinking) {
+                        val lines = remember(thinkingText) {
+                            liveThinkingLines(thinkingText)
+                        }
+                        val liveListState = rememberLazyListState()
+                        var followBottom by remember { mutableStateOf(true) }
+                        val nestedScroll = remember(liveListState) {
+                            object : NestedScrollConnection {
+                                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                                    if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                                        followBottom = false
+                                    }
+                                    return Offset.Zero
+                                }
+
+                                override fun onPostScroll(
+                                    consumed: Offset,
+                                    available: Offset,
+                                    source: NestedScrollSource,
+                                ): Offset {
+                                    if (source == NestedScrollSource.UserInput && !liveListState.canScrollForward) {
+                                        followBottom = true
+                                    }
+                                    return Offset.Zero
+                                }
+                            }
+                        }
+                        LaunchedEffect(followBottom, lines.size, lines.lastOrNull()?.length) {
+                            if (followBottom && lines.isNotEmpty()) {
+                                liveListState.scrollToItem(lines.lastIndex, 10_000)
+                            }
+                        }
+                        LazyColumn(
+                            state = liveListState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 200.dp)
+                                .nestedScroll(nestedScroll)
+                                .padding(top = 2.dp),
+                        ) {
+                            itemsIndexed(lines, key = { index, _ -> index }) { _, line ->
+                                if (line.isEmpty()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                } else {
+                                    Text(
+                                        text = line,
+                                        color = thinkingTextColor,
+                                        fontSize = 12.sp,
+                                        fontStyle = FontStyle.Italic,
+                                        lineHeight = 17.sp,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val shownThinking = hideRepeatedDisclosureHeading(thinkingText.trim(), "Thinking Process")
+                        MarkdownText(
+                            markdown = shownThinking,
+                            baseTextColor = thinkingTextColor,
+                            fontSize = 12.sp,
+                            fontStyle = FontStyle.Italic,
+                            bubbleId = bubbleId,
+                            speakerLabel = speakerLabel,
+                            highlightQuery = highlightQuery,
+                            highlightNonce = highlightNonce,
+                            onHighlightScrolled = onHighlightScrolled,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+internal fun liveThinkingLines(raw: String): List<String> {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    return trimmed.split('\n')
 }

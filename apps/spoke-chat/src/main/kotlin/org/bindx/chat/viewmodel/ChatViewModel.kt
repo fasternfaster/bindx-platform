@@ -150,6 +150,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // Session - independent
     private val sessionCoordinator: SessionCoordinator = SessionCoordinator(application, sessionManager) { viewModelScope }
+    private val displayRefreshCoalescer = StreamRefreshCoalescer(
+        scope = viewModelScope,
+        minIntervalMs = 24L,
+    ) {
+        sessionCoordinator.refreshDisplayMessages()
+    }
 
     // Lazy coordinators to break circular init - explicit types via lazy
     private val attachmentCoordinator: AttachmentCoordinator by lazy {
@@ -1079,7 +1085,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         liveContextTokens = 0
         requestSuffixCount()
     }
-    fun refreshDisplayMessages() = sessionCoordinator.refreshDisplayMessages()
+    fun refreshDisplayMessages() = displayRefreshCoalescer.flushNow()
 
     fun updateDraftImageParams(params: ImageGenerationParams?) {
         draftImageParams = params
@@ -1368,13 +1374,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Display refresh during inference. The gauge follows runtime context counts. */
     private fun onInferenceDisplayRefresh() {
-        sessionCoordinator.refreshDisplayMessages()
+        displayRefreshCoalescer.request()
     }
 
     private fun onInferenceGenerationStateChanged(generating: Boolean) {
         isGenerating = generating
         if (generating) suffixCountJob?.cancel()
         if (!generating) {
+            displayRefreshCoalescer.flushNow()
             activeInferenceModality = null
             applyStreamParking(null)
             scheduleModelPreload(force = false)

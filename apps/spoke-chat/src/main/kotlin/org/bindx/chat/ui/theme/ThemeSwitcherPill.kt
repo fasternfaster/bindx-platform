@@ -1,5 +1,6 @@
 package org.bindx.chat.ui.theme
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -206,6 +209,7 @@ fun ThemePickerSettingsSection(
     modifier: Modifier = Modifier,
 ) {
     val spoke = LocalSpokeColors.current
+    var expanded by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -213,7 +217,9 @@ fun ThemePickerSettingsSection(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -255,27 +261,36 @@ fun ThemePickerSettingsSection(
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (expanded) "Collapse themes" else "Expand themes",
+                tint = spoke.iconMuted,
+                modifier = Modifier.size(20.dp),
+            )
         }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (rowThemes in ChatThemes.all.chunked(4)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    for (theme in rowThemes) {
-                        ThemeGridTile(
-                            theme = theme,
-                            selected = theme.id == activeTheme.id,
-                            swatchSize = 42.dp,
-                            onClick = { onSelectTheme(theme) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(4 - rowThemes.size) {
-                        Spacer(modifier = Modifier.weight(1f))
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (rowThemes in ChatThemes.all.chunked(4)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (theme in rowThemes) {
+                            ThemeGridTile(
+                                theme = theme,
+                                selected = theme.id == activeTheme.id,
+                                swatchSize = 42.dp,
+                                onClick = { onSelectTheme(theme) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(4 - rowThemes.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }

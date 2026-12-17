@@ -105,6 +105,7 @@ fun CommonMarkdownRenderer(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         blocks.forEachIndexed { index, block ->
+            key(index) {
             val isScrollTarget = highlightNonce != 0L && activeQuery != null && index == firstMatchingBlockIndex
             val blockBringIntoView = if (isScrollTarget) remember(highlightNonce) { BringIntoViewRequester() } else null
             var textLayout by remember(highlightNonce) { mutableStateOf<TextLayoutResult?>(null) }
@@ -155,8 +156,11 @@ fun CommonMarkdownRenderer(
                     }
                     val (headerSize, rawHeaderColor) = getHeaderStyle(block.level, effectiveSurface)
                     val headerColor = if (block.level == 2) accentColor else rawHeaderColor
+                    val annotated = remember(block.text, headerColor, activeQuery, tagText) {
+                        tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, headerColor))
+                    }
                     Text(
-                        text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, headerColor)),
+                        text = annotated,
                         color = headerColor,
                         fontSize = headerSize,
                         fontWeight = FontWeight.Bold,
@@ -177,13 +181,16 @@ fun CommonMarkdownRenderer(
                                     code = block.code,
                                 )
                             }
-                            val formattedCode = remember(block.code, block.language) {
+                            val formattedCode = remember(block.code, block.language, highlightCode) {
                                 highlightCode?.invoke(block.code, block.language)
                                     ?: SyntaxHighlighter.highlight(block.code, block.language)
                             }
+                            val taggedCode = remember(formattedCode, activeQuery, tagText) {
+                                tag(formattedCode)
+                            }
                             MarkdownCodeBlockCard(
                                 language = block.language,
-                                code = tag(formattedCode),
+                                code = taggedCode,
                                 onCopy = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     val clip = ClipData.newPlainText(block.language.ifBlank { "Code" }, block.code)
@@ -207,15 +214,21 @@ fun CommonMarkdownRenderer(
                             .padding(start = (block.indentLevel * 16).dp),
                         verticalAlignment = Alignment.Top,
                     ) {
+                        val bulletAnnotated = remember(block.bullet, activeQuery, tagText) {
+                            tag(AnnotatedString(block.bullet))
+                        }
+                        val bodyAnnotated = remember(block.text, baseTextColor, activeQuery, tagText) {
+                            tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, baseTextColor))
+                        }
                         Text(
-                            text = tag(AnnotatedString(block.bullet)),
+                            text = bulletAnnotated,
                             color = accentColor,
                             fontWeight = FontWeight.Bold,
                             fontSize = fontSize,
                             modifier = Modifier.padding(end = 6.dp),
                         )
                         Text(
-                            text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, baseTextColor)),
+                            text = bodyAnnotated,
                             color = baseTextColor,
                             fontSize = fontSize,
                             fontStyle = fontStyle,
@@ -226,8 +239,11 @@ fun CommonMarkdownRenderer(
                 }
 
                 is MarkdownBlock.Paragraph -> {
+                    val annotated = remember(block.text, baseTextColor, activeQuery, tagText) {
+                        tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, baseTextColor))
+                    }
                     Text(
-                        text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, baseTextColor)),
+                        text = annotated,
                         color = baseTextColor,
                         fontSize = fontSize,
                         fontStyle = fontStyle,
@@ -272,22 +288,25 @@ fun CommonMarkdownRenderer(
                                     RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp),
                                 ),
                         )
+                        val quotedLines = remember(block.lines, baseTextColor, activeQuery, tagText) {
+                            block.lines.filter { it.isNotBlank() }.map {
+                                tag(MathSymbolFormatter.parseInlineMarkdownWithMath(it, baseTextColor))
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            for (qLine in block.lines) {
-                                if (qLine.isNotBlank()) {
-                                    Text(
-                                        text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(qLine, baseTextColor)),
-                                        color = baseTextColor.copy(alpha = 0.9f),
-                                        fontSize = fontSize,
-                                        fontStyle = FontStyle.Italic,
-                                        lineHeight = (fontSize.value * 1.45f).sp,
-                                    )
-                                }
+                            for (qLine in quotedLines) {
+                                Text(
+                                    text = qLine,
+                                    color = baseTextColor.copy(alpha = 0.9f),
+                                    fontSize = fontSize,
+                                    fontStyle = FontStyle.Italic,
+                                    lineHeight = (fontSize.value * 1.45f).sp,
+                                )
                             }
                         }
                     }
@@ -321,8 +340,11 @@ fun CommonMarkdownRenderer(
                                 .size(16.dp),
                         )
                         val taskColor = if (block.checked) baseTextColor.copy(alpha = 0.65f) else baseTextColor
+                        val annotated = remember(block.text, taskColor, activeQuery, tagText) {
+                            tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, taskColor))
+                        }
                         Text(
-                            text = tag(MathSymbolFormatter.parseInlineMarkdownWithMath(block.text, taskColor)),
+                            text = annotated,
                             color = taskColor,
                             fontSize = fontSize,
                             fontStyle = fontStyle,
@@ -357,8 +379,11 @@ fun CommonMarkdownRenderer(
                             val formatted = remember(block.formula, accentColor) {
                                 MathSymbolFormatter.formatMathBlock(block.formula, accentColor)
                             }
+                            val taggedFormula = remember(formatted, activeQuery, tagText) {
+                                tag(formatted)
+                            }
                             Text(
-                                text = tag(formatted),
+                                text = taggedFormula,
                                 fontStyle = FontStyle.Italic,
                                 fontFamily = FontFamily.Serif,
                                 fontSize = (fontSize.value + 1f).sp,
@@ -369,6 +394,7 @@ fun CommonMarkdownRenderer(
                         }
                     }
                 }
+            }
             }
         }
     }

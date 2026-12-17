@@ -1070,7 +1070,10 @@ class CloudStreamer(
                 put("model", modelId)
                 put("stream", true)
                 put("stream_options", JSONObject().apply { put("include_usage", true) })
-                if (returnPromptProgress) put("return_progress", true)
+                if (returnPromptProgress) {
+                    put("return_progress", true)
+                    put("timings_per_token", true)
+                }
                 val resolvedMessages = WebApiTools.messagesBody(messagesJson, prompt)
                 val messages = if (resolvedMessages != null) {
                     val array = JSONArray(resolvedMessages)

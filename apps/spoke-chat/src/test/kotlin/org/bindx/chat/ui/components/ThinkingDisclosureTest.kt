@@ -63,4 +63,20 @@ class ThinkingDisclosureTest {
         val sentence = "Context Memory Anchor is not a heading here."
         assertEquals(sentence, hideRepeatedDisclosureHeading(sentence, "Context Memory Anchor"))
     }
+
+    @Test
+    fun liveThinkingLinesPreservesAllLinesWithoutTruncation() {
+        assertEquals(emptyList<String>(), liveThinkingLines("   \n  "))
+
+        val longText = buildString {
+            repeat(100) { idx ->
+                append("Reasoning line ").append(idx).append('\n')
+            }
+            append("Final line")
+        }
+        val lines = liveThinkingLines(longText)
+        assertEquals(101, lines.size)
+        assertEquals("Reasoning line 0", lines.first())
+        assertEquals("Final line", lines.last())
+    }
 }

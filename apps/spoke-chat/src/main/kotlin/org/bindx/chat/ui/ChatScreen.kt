@@ -351,11 +351,14 @@ fun ChatScreen(
             },
         ) {
             val spoke = LocalSpokeColors.current
-            val visibleMessages = visibleMessagesForEdit(
-                messages = viewModel.displayMessages,
-                editingNodeId = viewModel.editingPromptNodeId,
-            )
-            val showThemeSwitcher = visibleMessages.isEmpty() && viewModel.editingPromptNodeId == null
+            val showThemeSwitcher by remember(viewModel) {
+                derivedStateOf {
+                    visibleMessagesForEdit(
+                        messages = viewModel.displayMessages,
+                        editingNodeId = viewModel.editingPromptNodeId,
+                    ).isEmpty() && viewModel.editingPromptNodeId == null
+                }
+            }
             Box(
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -363,14 +366,24 @@ fun ChatScreen(
                     theme = activeTheme,
                     modifier = Modifier.matchParentSize(),
                 )
-                val activeGeneratingNode = viewModel.displayMessages.lastOrNull { it.node.isGenerating }?.node
+                val isPreparingTurn by remember(viewModel) {
+                    derivedStateOf {
+                        val activeNode = viewModel.displayMessages.lastOrNull { it.node.isGenerating }?.node
+                        isTurnPreparing(viewModel.isGenerating, activeNode)
+                    }
+                }
+                val activeGeneratingRoute by remember(viewModel) {
+                    derivedStateOf {
+                        viewModel.displayMessages.lastOrNull { it.node.isGenerating }?.node?.route
+                    }
+                }
                 val activeBackdrop = chatBackdrop(
-                    isPreparing = isTurnPreparing(viewModel.isGenerating, activeGeneratingNode),
+                    isPreparing = isPreparingTurn,
                     animationsEnabled = viewModel.backgroundAnimations,
                 )
                 val selectedTextModel = viewModel.selectedTextModel
                 val useLightweightAurora = isGpuAcceleratedBackdrop(
-                    route = activeGeneratingNode?.route,
+                    route = activeGeneratingRoute,
                     modelFormat = selectedTextModel?.format,
                     isCloud = selectedTextModel?.isCloud == true,
                 )
@@ -609,6 +622,10 @@ fun ChatScreen(
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     containerColor = Color.Transparent,
                 ) { innerPadding ->
+                    val visibleMessages = visibleMessagesForEdit(
+                        messages = viewModel.displayMessages,
+                        editingNodeId = viewModel.editingPromptNodeId,
+                    )
                     CompositionLocalProvider(
                         LocalClipboardManager provides interceptingClipboard,
                         LocalTextToolbar provides selectionToolbar,
@@ -809,89 +826,90 @@ fun ChatScreen(
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
+                                        val stableToolTitles = remember(viewModel.extraToolTitles) {
+                                            StableToolTitles(viewModel.extraToolTitles)
+                                        }
+                                        val selectedTextModelId = viewModel.selectedTextModel?.id
+                                        val selectedTextModelIsCloud = viewModel.selectedTextModel?.isCloud == true
+                                        val onEditPromptCb = remember(viewModel) {
+                                            { nodeId: String, _: String -> viewModel.beginEditPrompt(nodeId) }
+                                        }
+                                        val onSelectBranchCb = remember(viewModel) {
+                                            { parentId: String?, index: Int -> viewModel.selectBranch(parentId, index) }
+                                        }
+                                        val onSpeakToggleCb = remember(viewModel) {
+                                            { nodeId: String, text: String -> viewModel.toggleSpeakMessage(nodeId, text) }
+                                        }
+                                        val onSpeakRestartCb = remember(viewModel) {
+                                            { nodeId: String, text: String -> viewModel.restartSpeakMessage(nodeId, text) }
+                                        }
+                                        val onRetryCb = remember(viewModel) {
+                                            { aiNodeId: String -> viewModel.retryResponse(aiNodeId) }
+                                        }
+                                        val onMermaidErrorCb = remember(viewModel) {
+                                            { nodeId: String, error: String -> viewModel.onMermaidRenderError(nodeId, error) }
+                                        }
+                                        val onRequestModalityCb = remember(viewModel, context) {
+                                            { modality: String -> viewModel.requestModalityFromHub(modality, context) }
+                                        }
+                                        val onUndoMemoryCb = remember(viewModel) {
+                                            { nodeId: String, roundId: String -> viewModel.undoMemory(nodeId, roundId) }
+                                        }
+                                        val onDismissThinkingWarningCb = remember(viewModel) {
+                                            { nodeId: String -> viewModel.dismissThinkingWarning(nodeId) }
+                                        }
+                                        val onSuppressThinkingWarningCb = remember(viewModel) {
+                                            { nodeId: String, modelId: String ->
+                                                viewModel.suppressThinkingWarningForModel(nodeId, modelId)
+                                            }
+                                        }
+                                        val onOpenSpeedModalCb = remember {
+                                            { nodeId: String, text: String -> speedModalTarget = nodeId to text }
+                                        }
+                                        val onNodeTopPositionedCb = remember(nodeTopPositions) {
+                                            { nodeId: String, topY: Int ->
+                                                if (nodeTopPositions[nodeId] != topY) {
+                                                    nodeTopPositions[nodeId] = topY
+                                                }
+                                            }
+                                        }
                                         for (msg in visibleMessages) {
                                             key(msg.node.id) {
                                                 DisposableEffect(msg.node.id) {
                                                     onDispose { nodeTopPositions.remove(msg.node.id) }
                                                 }
                                                 val isLocalTurn = if (msg.node.isGenerating) {
-                                                    !msg.node.isCloudTurn && viewModel.selectedTextModel?.isCloud != true
+                                                    !msg.node.isCloudTurn && !selectedTextModelIsCloud
                                                 } else {
                                                     !(msg.node.isCloudTurn || msg.node.apiTimings)
                                                 }
-                                                ChatMessageItem(
-                                                    item = msg,
-                                                    onEditPrompt = { nodeId, _ ->
-                                                        viewModel.beginEditPrompt(nodeId)
-                                                    },
-                                                    onSelectBranch = { parentId, index ->
-                                                        viewModel.selectBranch(parentId, index)
-                                                    },
-                                                    onSpeakToggle = { nodeId, text ->
-                                                        viewModel.toggleSpeakMessage(nodeId, text)
-                                                    },
-                                                    onSpeakRestart = { nodeId, text ->
-                                                        viewModel.restartSpeakMessage(nodeId, text)
-                                                    },
-                                                    ttsPlaybackState = viewModel.ttsPlaybackState,
-                                                    ttsPlayingNodeId = viewModel.ttsPlayingNodeId,
-                                                    activeTtsSpeed = viewModel.activeTtsSpeed,
-                                                    onOpenSpeedModal = { nodeId, text ->
-                                                        speedModalTarget = nodeId to text
-                                                    },
-                                                    onRetry = { aiNodeId ->
-                                                        viewModel.retryResponse(aiNodeId)
-                                                    },
-                                                    onMermaidError = { nodeId, error ->
-                                                        viewModel.onMermaidRenderError(nodeId, error)
-                                                    },
-                                                    onRequestModality = { modality ->
-                                                        viewModel.requestModalityFromHub(modality, context)
-                                                    },
-                                                    onUndoMemory = { roundId ->
-                                                        viewModel.undoMemory(msg.node.id, roundId)
-                                                    },
+                                                val isTtsTarget = viewModel.ttsPlayingNodeId == msg.node.id
+                                                SkippableChatMessageRow(
+                                                    stableItem = StableDisplayMessage(msg),
+                                                    selectedTextModelId = selectedTextModelId,
+                                                    ttsPlaybackState = if (isTtsTarget) viewModel.ttsPlaybackState else org.bindx.chat.audio.TtsPlaybackState.IDLE,
+                                                    ttsPlayingNodeId = if (isTtsTarget) viewModel.ttsPlayingNodeId else null,
+                                                    activeTtsSpeed = if (isTtsTarget) viewModel.activeTtsSpeed else 1.0f,
                                                     memoryUndoTick = viewModel.memoryUndoTick,
-                                                    onAdjustMaxTokens = viewModel.selectedTextModel?.let { model ->
-                                                        {
-                                                            BindXClient.openModelTuning(
-                                                                context,
-                                                                model.id,
-                                                                BindXClient.TUNE_FOCUS_MAX_TOKENS,
-                                                            )
-                                                        }
-                                                    },
-                                                    onDisableThinking = viewModel.selectedTextModel?.let { model ->
-                                                        {
-                                                            BindXClient.openModelTuning(
-                                                                context,
-                                                                model.id,
-                                                                BindXClient.TUNE_FOCUS_THINKING,
-                                                            )
-                                                        }
-                                                    },
-                                                    onDismissThinkingWarning = {
-                                                        viewModel.dismissThinkingWarning(msg.node.id)
-                                                    },
-                                                    onSuppressThinkingWarning = viewModel.selectedTextModel?.let { model ->
-                                                        {
-                                                            viewModel.suppressThinkingWarningForModel(
-                                                                msg.node.id,
-                                                                model.id,
-                                                            )
-                                                        }
-                                                    },
                                                     showMetrics = viewModel.showMetrics,
                                                     verboseTranscript = viewModel.verboseTranscript.isActive(isLocalTurn),
                                                     expandThinking = viewModel.expandThinking.isActive(isLocalTurn),
-                                                    extraToolTitles = viewModel.extraToolTitles,
-                                                    searchFocus = activeSearchFocus?.takeIf { it.nodeId == msg.node.id },
-                                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                                        val topY = coords.positionInParent().y.roundToInt()
-                                                        if (nodeTopPositions[msg.node.id] != topY) {
-                                                            nodeTopPositions[msg.node.id] = topY
-                                                        }
-                                                    },
+                                                    stableToolTitles = stableToolTitles,
+                                                    stableSearchFocus = StableSearchFocus(
+                                                        activeSearchFocus?.takeIf { it.nodeId == msg.node.id },
+                                                    ),
+                                                    onEditPrompt = onEditPromptCb,
+                                                    onSelectBranch = onSelectBranchCb,
+                                                    onSpeakToggle = onSpeakToggleCb,
+                                                    onSpeakRestart = onSpeakRestartCb,
+                                                    onOpenSpeedModal = onOpenSpeedModalCb,
+                                                    onRetry = onRetryCb,
+                                                    onMermaidError = onMermaidErrorCb,
+                                                    onRequestModality = onRequestModalityCb,
+                                                    onUndoMemory = onUndoMemoryCb,
+                                                    onDismissThinkingWarning = onDismissThinkingWarningCb,
+                                                    onSuppressThinkingWarning = onSuppressThinkingWarningCb,
+                                                    onNodeTopPositioned = onNodeTopPositionedCb,
                                                 )
                                             }
                                         }
@@ -1664,4 +1682,93 @@ private fun PlaybackSpeedModal(
             }
         }
     }
+}
+
+@Immutable
+private data class StableDisplayMessage(val item: DisplayMessage)
+
+@Immutable
+private data class StableToolTitles(val map: Map<String, String>)
+
+@Immutable
+private data class StableSearchFocus(val focus: org.bindx.chat.data.SearchHitFocus?)
+
+@Composable
+private fun SkippableChatMessageRow(
+    stableItem: StableDisplayMessage,
+    selectedTextModelId: String?,
+    ttsPlaybackState: org.bindx.chat.audio.TtsPlaybackState,
+    ttsPlayingNodeId: String?,
+    activeTtsSpeed: Float,
+    memoryUndoTick: Int,
+    showMetrics: Boolean,
+    verboseTranscript: Boolean,
+    expandThinking: Boolean,
+    stableToolTitles: StableToolTitles,
+    stableSearchFocus: StableSearchFocus,
+    onEditPrompt: (String, String) -> Unit,
+    onSelectBranch: (String?, Int) -> Unit,
+    onSpeakToggle: (String, String) -> Unit,
+    onSpeakRestart: (String, String) -> Unit,
+    onOpenSpeedModal: (String, String) -> Unit,
+    onRetry: (String) -> Unit,
+    onMermaidError: (String, String) -> Unit,
+    onRequestModality: (String) -> Unit,
+    onUndoMemory: (String, String) -> Unit,
+    onDismissThinkingWarning: (String) -> Unit,
+    onSuppressThinkingWarning: (String, String) -> Unit,
+    onNodeTopPositioned: (String, Int) -> Unit,
+) {
+    val context = LocalContext.current
+    val msg = stableItem.item
+    val nodeId = msg.node.id
+    val onUndoMemoryForNode = remember(nodeId, onUndoMemory) {
+        { roundId: String -> onUndoMemory(nodeId, roundId) }
+    }
+    val onAdjustMaxTokensForModel = remember(context, selectedTextModelId) {
+        selectedTextModelId?.let { modelId ->
+            { BindXClient.openModelTuning(context, modelId, BindXClient.TUNE_FOCUS_MAX_TOKENS) }
+        }
+    }
+    val onDisableThinkingForModel = remember(context, selectedTextModelId) {
+        selectedTextModelId?.let { modelId ->
+            { BindXClient.openModelTuning(context, modelId, BindXClient.TUNE_FOCUS_THINKING) }
+        }
+    }
+    val onDismissThinkingForNode = remember(nodeId, onDismissThinkingWarning) {
+        { onDismissThinkingWarning(nodeId) }
+    }
+    val onSuppressThinkingForModel = remember(nodeId, selectedTextModelId, onSuppressThinkingWarning) {
+        selectedTextModelId?.let { modelId ->
+            { onSuppressThinkingWarning(nodeId, modelId) }
+        }
+    }
+    ChatMessageItem(
+        item = msg,
+        onEditPrompt = onEditPrompt,
+        onSelectBranch = onSelectBranch,
+        onSpeakToggle = onSpeakToggle,
+        onSpeakRestart = onSpeakRestart,
+        ttsPlaybackState = ttsPlaybackState,
+        ttsPlayingNodeId = ttsPlayingNodeId,
+        activeTtsSpeed = activeTtsSpeed,
+        onOpenSpeedModal = onOpenSpeedModal,
+        onRetry = onRetry,
+        onMermaidError = onMermaidError,
+        onRequestModality = onRequestModality,
+        onUndoMemory = onUndoMemoryForNode,
+        memoryUndoTick = memoryUndoTick,
+        onAdjustMaxTokens = onAdjustMaxTokensForModel,
+        onDisableThinking = onDisableThinkingForModel,
+        onDismissThinkingWarning = onDismissThinkingForNode,
+        onSuppressThinkingWarning = onSuppressThinkingForModel,
+        showMetrics = showMetrics,
+        verboseTranscript = verboseTranscript,
+        expandThinking = expandThinking,
+        extraToolTitles = stableToolTitles.map,
+        searchFocus = stableSearchFocus.focus,
+        modifier = Modifier.onGloballyPositioned { coords ->
+            onNodeTopPositioned(nodeId, coords.positionInParent().y.roundToInt())
+        },
+    )
 }

@@ -73,6 +73,18 @@ fun MarkdownText(
     }
     val fullscreenMermaidHost = LocalFullscreenMermaidHost.current
     val fullscreenHtmlHost = LocalFullscreenHtmlPreviewHost.current
+    val tagTextCallback = remember(bubbleId, speakerLabel) {
+        if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+            { annotated: AnnotatedString ->
+                ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, text = annotated)
+            }
+        } else {
+            null
+        }
+    }
+    val highlightCodeCallback = remember {
+        { code: String, lang: String -> SyntaxHighlighter.highlight(code, lang) }
+    }
 
     CommonMarkdownRenderer(
         markdown = markdown,
@@ -80,14 +92,8 @@ fun MarkdownText(
         baseTextColor = baseTextColor,
         fontSize = fontSize,
         fontStyle = fontStyle,
-        tagText = { annotated ->
-            if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
-                ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, text = annotated)
-            } else {
-                annotated
-            }
-        },
-        highlightCode = { code, lang -> SyntaxHighlighter.highlight(code, lang) },
+        tagText = tagTextCallback,
+        highlightCode = highlightCodeCallback,
         highlightQuery = highlightQuery,
         highlightNonce = highlightNonce,
         onHighlightScrolled = onHighlightScrolled,

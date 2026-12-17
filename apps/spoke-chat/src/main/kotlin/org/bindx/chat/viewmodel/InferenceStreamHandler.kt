@@ -122,6 +122,7 @@ internal class InferenceStream(
     var inThinking = false
     val thinkingBuffer = StringBuilder()
     val textBuffer = StringBuilder()
+    private var lastNodeTextSyncMs = 0L
     var pieces = 0
     var tokenCount = 0
     var contextGenerated = 0
@@ -170,6 +171,7 @@ internal class InferenceStream(
         inThinking = false
         thinkingBuffer.clear()
         textBuffer.clear()
+        lastNodeTextSyncMs = 0L
         pieces = 0
         tokenCount = 0
         contextGenerated = 0
@@ -289,9 +291,22 @@ internal class InferenceStream(
 
     private fun documentStore() = DocumentStore(context.filesDir)
 
+    private fun syncBuffersToNode(syncThinking: Boolean, syncAnswer: Boolean) {
+        if (syncThinking) {
+            aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+        }
+        if (syncAnswer) {
+            val visible = textBuffer.toString()
+            aiNode.text = visible
+            onVoiceTranscriptUpdated(visible)
+        }
+        lastNodeTextSyncMs = System.nanoTime() / 1_000_000L
+    }
+
     /** Closes the visible turn once. A tool round leaves it open until the loop stops. */
     fun completeAnswer() {
         if (answerClosed) return
+        syncBuffersToNode(syncThinking = true, syncAnswer = true)
         if (answerOnly && textBuffer.isBlank() && aiNode.toolRounds.isNotEmpty()) {
             val fallback = ToolLoop.cappedAnswer(aiNode.toolRounds)
             textBuffer.append(fallback)
@@ -737,7 +752,7 @@ internal class InferenceStream(
                         inThinking -> {
                             thinkingBuffer.append(token)
                             thinkingDelta = token
-                            val early = tryEarlySalvageFromThinking(thinkingBuffer.toString())
+                            val early = InferenceTurnText.tryEarlySalvageFromThinkingTail(thinkingBuffer)
                             if (early != null) {
                                 thinkingBuffer.clear()
                                 thinkingBuffer.append(early.first)
@@ -754,19 +769,26 @@ internal class InferenceStream(
                         }
                     }
 
-                    aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
-                    val visible = textBuffer.toString()
-                    aiNode.text = visible
-                    onVoiceTranscriptUpdated(visible)
-                    if (!thinkingDelta.isNullOrEmpty()) {
-                        onThinkingTextDelta?.invoke(thinkingDelta, thinkingBuffer.toString())
+                    val thinkingChanged = thinkingDelta != null || notifyThinkingClosed
+                    val answerChanged = answerDelta != null
+                    val nowUptimeMs = System.nanoTime() / 1_000_000L
+                    val mustSyncNow = notifyThinkingClosed ||
+                        lastNodeTextSyncMs == 0L ||
+                        (nowUptimeMs - lastNodeTextSyncMs) >= 24L ||
+                        onVisibleTextDelta != null ||
+                        onThinkingTextDelta != null
+                    if (mustSyncNow) {
+                        syncBuffersToNode(syncThinking = thinkingChanged, syncAnswer = answerChanged)
+                    }
+                    if (!answerDelta.isNullOrEmpty() && onVisibleTextDelta != null) {
+                        onVisibleTextDelta.invoke(answerDelta, aiNode.text)
+                    }
+                    if (!thinkingDelta.isNullOrEmpty() && onThinkingTextDelta != null) {
+                        onThinkingTextDelta.invoke(thinkingDelta, aiNode.thinkingText.orEmpty())
                     }
                     if (notifyThinkingClosed) {
                         aiNode.stampThinkingDuration()
                         onThinkingActiveChanged?.invoke(false)
-                    }
-                    if (!answerDelta.isNullOrEmpty()) {
-                        onVisibleTextDelta?.invoke(answerDelta, visible)
                     }
                     onDisplayRefresh()
                 } // end non-image Token path
@@ -809,6 +831,8 @@ internal class InferenceStream(
                     aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
                     aiNode.text = textBuffer.toString()
                     onVoiceTranscriptUpdated(aiNode.text)
+                } else {
+                    syncBuffersToNode(syncThinking = true, syncAnswer = true)
                 }
                 val nowMs = System.currentTimeMillis()
                 val wallMs = (nowMs - startTime).coerceAtLeast(1)
@@ -1013,6 +1037,7 @@ internal class InferenceStream(
                 }
                 if (event.code == BindXError.ERROR_CANCELLED) {
                     // User stop. Keep the partial answer and the thinking text.
+                    syncBuffersToNode(syncThinking = true, syncAnswer = false)
                     aiNode.isError = false
                     aiNode.text = stoppedAnswer(effectiveModality, aiNode, textBuffer.toString())
                 } else {

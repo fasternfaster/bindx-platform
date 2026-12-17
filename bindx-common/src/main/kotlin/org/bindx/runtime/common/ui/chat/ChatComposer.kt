@@ -170,6 +170,23 @@ object ComposerLayout {
     }
 
     /**
+     * Replaces contiguous trailing ASCII spaces with non-breaking spaces (`\u00A0`) so
+     * `TextMeasurer` / `StaticLayout` measures them instead of hanging them past `maxWidth`
+     * without wrapping.
+     */
+    fun measurementTextForInlineLineCount(text: String): String {
+        if (text.isEmpty() || text.last() != ' ') return text
+        var firstTrailingSpace = text.length - 1
+        while (firstTrailingSpace > 0 && text[firstTrailingSpace - 1] == ' ') {
+            firstTrailingSpace--
+        }
+        return buildString(text.length) {
+            append(text, 0, firstTrailingSpace)
+            repeat(text.length - firstTrailingSpace) { append('\u00A0') }
+        }
+    }
+
+    /**
      * Stacks controls vertically on the trailing edge once the text reaches 2+ lines in inline mode,
      * provided there are at least 2 controls to stack.
      */
@@ -340,9 +357,12 @@ fun ChatComposer(
             1
         } else {
             val inlineTextWidthPx = (pillWidthPx - inlineChromePx).coerceAtLeast(1)
-            remember(displayText, inlineTextWidthPx, textStyle) {
+            val measureText = remember(displayText) {
+                ComposerLayout.measurementTextForInlineLineCount(displayText)
+            }
+            remember(measureText, inlineTextWidthPx, textStyle) {
                 textMeasurer.measure(
-                    text = displayText,
+                    text = measureText,
                     style = textStyle,
                     constraints = Constraints(maxWidth = inlineTextWidthPx),
                 ).lineCount

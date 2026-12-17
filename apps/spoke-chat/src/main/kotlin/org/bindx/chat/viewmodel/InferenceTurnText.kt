@@ -375,6 +375,8 @@ internal object InferenceTurnText {
         return sanitized
     }
 
+    private val salvageMarkerPat = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
+
     /**
      * During an open think tag, promote only an explicit Answer:/Final: marker.
      * A blank line stays inside the block. Gemma's thought channel starts with one
@@ -383,8 +385,7 @@ internal object InferenceTurnText {
      */
     fun tryEarlySalvageFromThinking(thinking: String): Pair<String, String>? {
         if (thinking.length < 32) return null
-        val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
-        val marker = markers.findAll(thinking).lastOrNull()
+        val marker = salvageMarkerPat.findAll(thinking).lastOrNull()
         if (marker != null) {
             val after = thinking.substring(marker.range.last + 1).trim()
             if (after.length >= 8) {
@@ -392,6 +393,28 @@ internal object InferenceTurnText {
             }
         }
         return null
+    }
+
+    /**
+     * Tail-only variant of [tryEarlySalvageFromThinking] that scans at most [tailWindowChars]
+     * from the end of a [CharSequence] (e.g. a live `StringBuilder`) without copying the full buffer.
+     */
+    internal fun tryEarlySalvageFromThinkingTail(
+        thinking: CharSequence,
+        tailWindowChars: Int = 512,
+    ): Pair<String, String>? {
+        if (thinking.length < 32) return null
+        val startIndex = if (thinking.length <= tailWindowChars) {
+            0
+        } else {
+            val windowStart = thinking.length - tailWindowChars
+            val nl = thinking.indexOf('\n', windowStart)
+            if (nl >= 0) nl else return null
+        }
+        val marker = salvageMarkerPat.findAll(thinking, startIndex).lastOrNull() ?: return null
+        val after = thinking.subSequence(marker.range.last + 1, thinking.length).toString().trim()
+        if (after.length < 8) return null
+        return thinking.subSequence(0, marker.range.first).toString().trim() to after
     }
 
     /**
@@ -405,8 +428,7 @@ internal object InferenceTurnText {
     ): Pair<String, String> {
         if (answer.isNotBlank()) return thinking to answer
         if (thinking.isBlank()) return "" to ""
-        val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
-        val marker = markers.findAll(thinking).lastOrNull()
+        val marker = salvageMarkerPat.findAll(thinking).lastOrNull()
         if (marker != null) {
             val after = thinking.substring(marker.range.last + 1).trim()
             if (after.length >= 8) {

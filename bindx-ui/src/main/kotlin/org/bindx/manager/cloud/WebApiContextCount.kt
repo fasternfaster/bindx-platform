@@ -5,9 +5,9 @@ import org.bindx.runtime.engine.ContextTokenBeat
 /**
  * Context occupancy for one Web API turn.
  *
- * The prompt estimate plus the text streamed so far moves the gauge while the provider has not
- * reported usage. A reported total (prompt + completion, including thoughts) replaces that estimate.
- * [ContextTokenBeat] throttles the live callbacks the same way a local engine does.
+ * The prompt estimate plus the streamed SSE token chunks moves the gauge while the provider has not
+ * reported usage or live timings. A reported count (provider `usage` or `timings.predicted_n`)
+ * replaces that count. [ContextTokenBeat] throttles the live callbacks the same way a local engine does.
  */
 internal class WebApiContextCount(
     initialPromptTokens: Int,
@@ -19,7 +19,7 @@ internal class WebApiContextCount(
     private var sawProviderPrompt: Boolean = false
     private var sawProviderCompletion: Boolean = false
     private var reportedTotal: Int = 0
-    private var generatedChars: Int = 0
+    private var sseChunks: Int = 0
 
     /** A count to publish now, or null when this chunk did not change the gauge. */
     fun onDelta(delta: CloudStreamer.ParsedTokenDelta): Int? {
@@ -29,8 +29,13 @@ internal class WebApiContextCount(
             sawProviderPrompt = true
             changed = true
         }
-        if (delta.completionTokens > 0) {
-            providerCompletion = delta.completionTokens
+        val liveCompletion = if (delta.completionTokens > 0) {
+            delta.completionTokens
+        } else {
+            delta.timings?.completionTokens ?: 0
+        }
+        if (liveCompletion > 0) {
+            providerCompletion = liveCompletion
             sawProviderCompletion = true
             changed = true
         }
@@ -38,9 +43,8 @@ internal class WebApiContextCount(
             reportedTotal = delta.contextTokens
             changed = true
         }
-        val added = delta.text.length + delta.reasoning.length
-        if (added > 0) {
-            generatedChars += added
+        if (delta.text.isNotEmpty() || delta.reasoning.isNotEmpty()) {
+            sseChunks++
             changed = true
         }
         if (!changed) return null
@@ -70,11 +74,7 @@ internal class WebApiContextCount(
 
     private fun promptNow(): Int = if (sawProviderPrompt) providerPrompt else promptEstimate
 
-    private fun completionNow(): Int = when {
-        sawProviderCompletion -> providerCompletion
-        generatedChars > 0 -> (generatedChars / 4).coerceAtLeast(1)
-        else -> 0
-    }
+    private fun completionNow(): Int = if (sawProviderCompletion) providerCompletion else sseChunks
 }
 
 /** Full context occupancy from one usage object. [extra] is thought tokens a total does not already include. */
