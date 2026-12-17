@@ -56,8 +56,10 @@ fun BoxScope.HtmlPreviewExternalOverlay(
     allowExternalWeb: Boolean,
     onAllowExternalWebChange: (Boolean) -> Unit,
     onOpenInBrowser: () -> Unit,
+    showAllowedPill: Boolean = true,
 ) {
     if (externalHosts.isEmpty() && !allowExternalWeb) return
+    if (allowExternalWeb && !showAllowedPill) return
 
     if (!allowExternalWeb) {
         val hostSummary = formatHostSummary(externalHosts)

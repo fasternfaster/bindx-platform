@@ -59,6 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.markdown.CodeBlockPalette
+import org.bindx.runtime.common.ui.markdown.LocalCodeBlockDarkTheme
 import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
 
 /**
@@ -124,6 +126,7 @@ fun FullscreenHtmlPreviewViewer(
     BackHandler(onBack = onDismiss)
 
     val context = LocalContext.current
+    val palette = CodeBlockPalette.forDark(LocalCodeBlockDarkTheme.current)
     val defaultAllowWeb = LocalDefaultAllowExternalWebPreview.current
     val trustedHosts = LocalTrustedPreviewHosts.current
     val trustHostsAction = LocalTrustPreviewHostsAction.current
@@ -168,7 +171,7 @@ fun FullscreenHtmlPreviewViewer(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xCC111827))
+                    .background(palette.headerBg)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Row(
@@ -182,16 +185,33 @@ fun FullscreenHtmlPreviewViewer(
                     ) {
                         Text(
                             text = if (activeRevision != null) "CANVAS" else "HTML PREVIEW",
-                            color = if (activeRevision != null) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
+                            color = if (activeRevision != null) palette.accent else palette.titleText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                         )
+                        if (allowExternalWeb && externalHosts.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.selectedTabBg)
+                                    .clickable { allowExternalWeb = false }
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "Web: On",
+                                    color = palette.accent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                         if (activeRevision != null && activeRevision.label.isNotBlank()) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "· ${activeRevision.label}",
-                                color = Color(0xFFB0BEC5),
+                                color = palette.mutedText,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -342,7 +362,7 @@ fun FullscreenHtmlPreviewViewer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(Color(0xFF121417)),
+                    .background(if (activeTab == FullscreenHtmlTab.PREVIEW) Color(0xFF121417) else palette.cardBg),
             ) {
                 when (activeTab) {
                     FullscreenHtmlTab.CODE -> {
@@ -357,7 +377,7 @@ fun FullscreenHtmlPreviewViewer(
                                 text = highlightedSource,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 12.5.sp,
-                                color = Color(0xFFECEFF1),
+                                color = palette.codeText,
                                 lineHeight = 18.sp,
                             )
                         }
@@ -369,7 +389,7 @@ fun FullscreenHtmlPreviewViewer(
                             Text(
                                 text = "Initial canvas draft (v1 — no previous version).",
                                 fontSize = 13.sp,
-                                color = Color(0xFF90A4AE),
+                                color = palette.mutedText,
                                 modifier = Modifier.padding(16.dp),
                             )
                         } else {
@@ -383,16 +403,16 @@ fun FullscreenHtmlPreviewViewer(
                             ) {
                                 lines.forEach { line ->
                                     val bg = when {
-                                        line.startsWith("+") -> Color(0x222EA043)
-                                        line.startsWith("-") -> Color(0x22F85149)
-                                        line.startsWith("@@") -> Color(0x221F6FEB)
+                                        line.startsWith("+") -> palette.diffAddBg
+                                        line.startsWith("-") -> palette.diffDelBg
+                                        line.startsWith("@@") -> palette.diffHunkBg
                                         else -> Color.Transparent
                                     }
                                     val fg = when {
-                                        line.startsWith("+") -> Color(0xFF7EE787)
-                                        line.startsWith("-") -> Color(0xFFFFA198)
-                                        line.startsWith("@@") -> Color(0xFF79C0FF)
-                                        else -> Color(0xFFCFD8DC)
+                                        line.startsWith("+") -> palette.diffAddFg
+                                        line.startsWith("-") -> palette.diffDelFg
+                                        line.startsWith("@@") -> palette.diffHunkFg
+                                        else -> palette.diffContextFg
                                     }
                                     Text(
                                         text = line,
@@ -444,6 +464,7 @@ fun FullscreenHtmlPreviewViewer(
                                 }
                             },
                             onOpenInBrowser = { HtmlPreviewBrowserLauncher.openInBrowser(context, activeSource) },
+                            showAllowedPill = false,
                         )
                     }
                 }

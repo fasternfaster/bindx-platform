@@ -53,7 +53,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.common.ui.markdown.CodeBlockPalette
 import org.bindx.runtime.common.ui.markdown.CollapsibleCodeBody
+import org.bindx.runtime.common.ui.markdown.LocalCodeBlockDarkTheme
 import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
 
 /**
@@ -144,21 +146,22 @@ fun HtmlPreviewCard(
     val highlightedSource = remember(source, resolvedLang) {
         SyntaxHighlighter.highlight(source, resolvedLang)
     }
+    val palette = CodeBlockPalette.forDark(LocalCodeBlockDarkTheme.current)
     val cardShape = RoundedCornerShape(10.dp)
     val headerShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF14181D), cardShape)
-            .border(1.dp, Color(0xFF2C2C2C), cardShape),
+            .background(palette.cardBg, cardShape)
+            .border(1.dp, palette.border, cardShape),
     ) {
         DisableSelection {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .bringIntoViewRequester(topRequester)
-                    .background(Color(0xFF1F1F1F), headerShape)
+                    .background(palette.headerBg, headerShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -167,7 +170,7 @@ fun HtmlPreviewCard(
                         text = resolvedLang.uppercase(),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF9E9E9E),
+                        color = palette.titleText,
                         fontFamily = FontFamily.Monospace,
                     )
                     Row(
@@ -333,7 +336,7 @@ fun HtmlPreviewCard(
             CollapsibleCodeBody(
                 code = highlightedSource,
                 rawCode = source,
-                codeColor = Color(0xFFECEFF1),
+                codeColor = palette.codeText,
                 topBringIntoViewRequester = topRequester,
             )
         }

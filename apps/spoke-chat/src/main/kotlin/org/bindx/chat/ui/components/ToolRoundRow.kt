@@ -317,19 +317,51 @@ internal fun ToolRoundBlock(
                     .then(if (detailHighlighted) Modifier.padding(6.dp) else Modifier),
             ) {
                 if (round.arguments.isNotBlank()) {
-                    if (org.bindx.chat.tools.CanvasStreamExtractor.isCanvasDraftTool(round.name)) {
+                    if (round.name == org.bindx.chat.tools.SpokeTools.CANVAS_EDIT.functionName) {
                         val extracted = remember(round.name, round.arguments) {
                             org.bindx.chat.tools.CanvasStreamExtractor.extractCodePreview(round.name, round.arguments)
                         }
-                        val lang = if (round.name == org.bindx.chat.tools.SpokeTools.CANVAS_EDIT.functionName) "diff" else "html"
+                        val palette = org.bindx.runtime.common.ui.markdown.CodeBlockPalette.forDark(
+                            org.bindx.runtime.common.ui.markdown.LocalCodeBlockDarkTheme.current,
+                        )
+                        val cardShape = RoundedCornerShape(10.dp)
+                        val headerShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.cardBg, cardShape)
+                                .border(1.dp, palette.border, cardShape),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(palette.headerBg, headerShape)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "DIFF · index.html",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.titleText,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                )
+                            }
+                            CanvasDiffBody(diffText = extracted, version = 2)
+                        }
+                    } else if (round.name == org.bindx.chat.tools.SpokeTools.CANVAS_WRITE.functionName) {
+                        val extracted = remember(round.name, round.arguments) {
+                            org.bindx.chat.tools.CanvasStreamExtractor.extractCodePreview(round.name, round.arguments)
+                        }
                         val ctx = androidx.compose.ui.platform.LocalContext.current
                         CodeBlockCard(
-                            language = lang,
+                            language = "html",
                             code = extracted,
                             onCopy = {
                                 val clipboard = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(lang, extracted))
-                                android.widget.Toast.makeText(ctx, "Code copied", android.widget.Toast.LENGTH_SHORT).show()
+                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("html", extracted))
+                                android.widget.Toast.makeText(ctx, "HTML copied", android.widget.Toast.LENGTH_SHORT).show()
                             },
                         )
                     } else {
@@ -379,11 +411,18 @@ internal fun ToolRoundBlock(
                         },
                     )
                 } else {
-                    val resultText = remember(round.result, activeQuery, detailHighlighted) {
+                    val displayResult = if (
+                        round.name == org.bindx.chat.tools.SpokeTools.CANVAS_EDIT.functionName && !round.error
+                    ) {
+                        round.result.lineSequence().firstOrNull().orEmpty()
+                    } else {
+                        round.result
+                    }
+                    val resultText = remember(displayResult, activeQuery, detailHighlighted) {
                         if (detailHighlighted && activeQuery != null) {
-                            SearchHighlight.highlight(AnnotatedString(round.result), activeQuery)
+                            SearchHighlight.highlight(AnnotatedString(displayResult), activeQuery)
                         } else {
-                            AnnotatedString(round.result)
+                            AnnotatedString(displayResult)
                         }
                     }
                     Text(

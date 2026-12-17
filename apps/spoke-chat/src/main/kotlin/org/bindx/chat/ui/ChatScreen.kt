@@ -266,12 +266,19 @@ fun ChatScreen(
         }
     }
 
+    val codeBlocksDark = when (viewModel.codeBlockThemeMode) {
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.DARK -> true
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.LIGHT -> false
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.BACKGROUND -> activeTheme.isDark
+    }
+
     CompositionLocalProvider(
         LocalFullscreenImageHost provides fullscreenHost,
         LocalFullscreenMermaidHost provides fullscreenMermaidHost,
         LocalFullscreenHtmlPreviewHost provides fullscreenHtmlHost,
         LocalFullscreenCodeHost provides fullscreenCodeHost,
         LocalCompactCodeBlocks provides viewModel.compactCodeBlocks,
+        org.bindx.runtime.common.ui.markdown.LocalCodeBlockDarkTheme provides codeBlocksDark,
         org.bindx.runtime.common.ui.html.LocalActiveHtmlPreviewCoordinator provides activeHtmlPreviewCoordinator,
         org.bindx.runtime.common.ui.html.LocalDefaultAllowExternalWebPreview provides viewModel.allowWebInCodePreview,
         org.bindx.runtime.common.ui.html.LocalTrustedPreviewHosts provides viewModel.trustedPreviewHosts,
@@ -1232,6 +1239,8 @@ fun ChatScreen(
                         onShuffleTheme = { viewModel.shuffleChatTheme(activeTheme) },
                         compactCodeBlocks = viewModel.compactCodeBlocks,
                         onCompactCodeBlocksChange = { viewModel.updateCompactCodeBlocks(it) },
+                        codeBlockThemeMode = viewModel.codeBlockThemeMode,
+                        onCodeBlockThemeModeChange = { viewModel.updateCodeBlockThemeMode(it) },
                         allowWebInCodePreview = viewModel.allowWebInCodePreview,
                         onAllowWebInCodePreviewChange = { viewModel.updateAllowWebInCodePreview(it) },
                         autoCompress = viewModel.autoCompress,

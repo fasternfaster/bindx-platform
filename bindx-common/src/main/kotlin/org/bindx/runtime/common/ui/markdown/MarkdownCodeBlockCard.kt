@@ -57,6 +57,7 @@ fun MarkdownCodeBlockCard(
     wrapByDefault: Boolean = LocalWrapCodeBlocks.current,
 ) {
     val langLabel = if (language.isNotBlank()) language.uppercase() else "CODE"
+    val palette = CodeBlockPalette.forDark(LocalCodeBlockDarkTheme.current)
     val topRequester = remember { BringIntoViewRequester() }
     var wrapLines by remember(wrapByDefault) { mutableStateOf(wrapByDefault) }
     val cardShape = RoundedCornerShape(10.dp)
@@ -65,15 +66,15 @@ fun MarkdownCodeBlockCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF141414), cardShape)
-            .border(1.dp, Color(0xFF2C2C2C), cardShape),
+            .background(palette.cardBg, cardShape)
+            .border(1.dp, palette.border, cardShape),
     ) {
         DisableSelection {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .bringIntoViewRequester(topRequester)
-                    .background(Color(0xFF1F1F1F), headerShape)
+                    .background(palette.headerBg, headerShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -82,7 +83,7 @@ fun MarkdownCodeBlockCard(
                         text = langLabel,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF9E9E9E),
+                        color = palette.titleText,
                         fontFamily = FontFamily.Monospace,
                     )
                     Row(
@@ -96,7 +97,7 @@ fun MarkdownCodeBlockCard(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.WrapText,
                                 contentDescription = if (wrapLines) "Disable line wrap" else "Wrap lines",
-                                tint = if (wrapLines) Color(0xFF80D8FF) else Color(0xFF9E9E9E),
+                                tint = if (wrapLines) palette.accent else palette.mutedText,
                                 modifier = Modifier.size(16.dp),
                             )
                         }

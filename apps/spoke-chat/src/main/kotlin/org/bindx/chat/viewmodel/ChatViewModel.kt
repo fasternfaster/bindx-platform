@@ -552,6 +552,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
     private val themeStore by lazy { ChatThemeStore(getApplication()) }
     var compactCodeBlocks: Boolean by mutableStateOf(true)
+    var codeBlockThemeMode: org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode by mutableStateOf(
+        org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.BACKGROUND,
+    )
     var allowWebInCodePreview: Boolean by mutableStateOf(false)
     private val canvasStorage by lazy {
         org.bindx.chat.tools.CanvasStorage(File(getApplication<Application>().filesDir, "canvases"))
@@ -841,6 +844,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         compactCodeBlocks = prefs.getBoolean("compact_code_blocks", true)
+        codeBlockThemeMode = org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode.fromId(
+            prefs.getString("code_block_theme", null),
+        )
         allowWebInCodePreview = prefs.getBoolean(org.bindx.chat.tools.CanvasSmokePolicy.PREF_ALLOW_WEB_PREVIEW, false)
         refreshCanvasRevisions()
         finishInBackground = prefs.getBoolean("finish_in_background", false)
@@ -2130,6 +2136,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCompactCodeBlocks(compact: Boolean) {
         compactCodeBlocks = compact
         prefs.edit().putBoolean("compact_code_blocks", compact).apply()
+    }
+    fun updateCodeBlockThemeMode(mode: org.bindx.runtime.common.ui.markdown.CodeBlockThemeMode) {
+        codeBlockThemeMode = mode
+        prefs.edit().putString("code_block_theme", mode.id).apply()
     }
     fun updateAllowWebInCodePreview(enabled: Boolean) {
         allowWebInCodePreview = enabled
