@@ -150,6 +150,7 @@ graph TD
 
 ### SPOKE-01.11 Auto-generated Session Titles
 ###### req-spoke-01-11
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-11) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** One-shot pre-turn session naming (`SessionTitleGenerator`, `SessionTitleGeneratorTest`). Audited (`silent = false`); controlled by Settings → Chat → **Auto-name chats** (default on).
 **Summary:** Auto-generated Session Titles from Opening Message
