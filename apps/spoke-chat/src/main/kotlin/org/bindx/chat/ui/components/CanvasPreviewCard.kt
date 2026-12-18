@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -52,12 +55,14 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,19 +115,34 @@ fun LiveCanvasDraftCard(
     val isEdit = toolName == SpokeTools.CANVAS_EDIT.functionName
     val lang = if (isEdit) "diff" else "html"
     val darkCodeTheme = LocalCodeBlockDarkTheme.current
-    val highlighted = remember(previewCode, lang, darkCodeTheme) {
-        if (previewCode.isEmpty()) null else SyntaxHighlighter.highlight(previewCode, lang, darkTheme = darkCodeTheme)
+    val lines = remember(previewCode) {
+        if (previewCode.isEmpty()) emptyList() else previewCode.split('\n')
     }
-    val lineCount = remember(previewCode) {
-        if (previewCode.isEmpty()) 0 else previewCode.count { it == '\n' } + 1
-    }
-    val palette = CodeBlockPalette.forDark(LocalCodeBlockDarkTheme.current)
+    val lineCount = lines.size
+    val palette = CodeBlockPalette.forDark(darkCodeTheme)
     val cardShape = RoundedCornerShape(10.dp)
     val headerShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
-    val vScroll = rememberScrollState()
+    val listState = rememberLazyListState()
+    var followBottom by remember { mutableStateOf(true) }
 
-    LaunchedEffect(previewCode.length) {
-        vScroll.scrollTo(vScroll.maxValue)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { scrolling ->
+                if (scrolling) {
+                    followBottom = false
+                } else {
+                    val info = listState.layoutInfo
+                    val total = info.totalItemsCount
+                    val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    followBottom = total == 0 || lastVisible >= total - 2
+                }
+            }
+    }
+
+    LaunchedEffect(lines.size, lines.lastOrNull()?.length) {
+        if (followBottom && lines.isNotEmpty()) {
+            listState.scrollToItem(lines.lastIndex)
+        }
     }
 
     Column(
@@ -154,31 +174,74 @@ fun LiveCanvasDraftCard(
                 fontFamily = FontFamily.Monospace,
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp, max = 220.dp)
-                .verticalScroll(vScroll)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            if (isEdit && previewCode.isNotEmpty()) {
-                CanvasDiffBody(diffText = previewCode, version = 2, scrollable = false)
-            } else if (highlighted != null) {
-                Text(
-                    text = highlighted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = palette.codeText,
-                )
-            } else {
+        if (lines.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp, max = 220.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
                 Text(
                     text = "Preparing index.html…",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     color = palette.mutedText,
                 )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    horizontal = if (isEdit) 0.dp else 12.dp,
+                    vertical = 8.dp,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp, max = 220.dp),
+            ) {
+                itemsIndexed(lines, key = { index, _ -> index }) { _, line ->
+                    if (isEdit) {
+                        val bg = when {
+                            line.startsWith("+") -> palette.diffAddBg
+                            line.startsWith("-") -> palette.diffDelBg
+                            line.startsWith("@@") -> palette.diffHunkBg
+                            else -> Color.Transparent
+                        }
+                        val fg = when {
+                            line.startsWith("+") -> palette.diffAddFg
+                            line.startsWith("-") -> palette.diffDelFg
+                            line.startsWith("@@") -> palette.diffHunkFg
+                            else -> palette.diffContextFg
+                        }
+                        Text(
+                            text = line,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = fg,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bg)
+                                .padding(horizontal = 10.dp, vertical = 1.dp),
+                        )
+                    } else {
+                        val highlightedLine = remember(line, lang, darkCodeTheme) {
+                            if (line.isEmpty()) {
+                                AnnotatedString("")
+                            } else {
+                                SyntaxHighlighter.highlight(line, lang, darkTheme = darkCodeTheme)
+                            }
+                        }
+                        Text(
+                            text = highlightedLine,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = palette.codeText,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         }
     }

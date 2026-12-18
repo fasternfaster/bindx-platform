@@ -609,9 +609,17 @@ internal class InferenceStream(
                 val phaseChanged = aiNode.updateBubbleStatus(event.statusCode, detail?.read)
                 var toolStreamChanged = false
                 if (detail != null && detail.toolName.isNotBlank()) {
-                    if (aiNode.liveToolName != detail.toolName || aiNode.liveToolArguments != detail.toolPreview) {
+                    val mergedArguments = if (aiNode.liveToolName == detail.toolName) {
+                        org.bindx.chat.tools.CanvasStreamExtractor.mergePreview(
+                            aiNode.liveToolArguments.orEmpty(),
+                            detail.toolPreview,
+                        )
+                    } else {
+                        detail.toolPreview
+                    }
+                    if (aiNode.liveToolName != detail.toolName || aiNode.liveToolArguments != mergedArguments) {
                         aiNode.liveToolName = detail.toolName
-                        aiNode.liveToolArguments = detail.toolPreview
+                        aiNode.liveToolArguments = mergedArguments
                         toolStreamChanged = true
                     }
                 }

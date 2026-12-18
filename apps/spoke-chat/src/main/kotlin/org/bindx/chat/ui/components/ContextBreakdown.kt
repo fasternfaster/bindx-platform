@@ -52,14 +52,17 @@ fun computeContextBreakdown(
             thinkingChars += round.thinking.length.toLong()
             conversationChars += round.preface.length.toLong()
         }
+        if (node.isGenerating && !node.liveToolName.isNullOrBlank()) {
+            toolCallsChars += (node.liveToolName!!.length + (node.liveToolArguments?.length ?: 0)).toLong()
+        }
         thinkingChars += (node.thinkingText?.length ?: 0).toLong()
         conversationChars += node.text.length.toLong() +
             node.attachments.sumOf { (it.extractedText?.length ?: 0).toLong() }
     }
 
-    val weights = longArrayOf(toolsAndSystemChars, toolCallsChars, thinkingChars, conversationChars)
-    val totalWeight = weights.sum()
-    if (totalWeight <= 0L) {
+    val dynamicWeights = longArrayOf(toolCallsChars, thinkingChars, conversationChars)
+    val dynamicWeightSum = dynamicWeights.sum()
+    if (toolsAndSystemChars <= 0L && dynamicWeightSum <= 0L) {
         return ContextTokenBreakdown(
             toolsAndSystemTokens = safeUsed,
             toolCallsTokens = 0,
@@ -70,18 +73,64 @@ fun computeContextBreakdown(
         )
     }
 
-    val alloc = IntArray(4)
-    val remainders = LongArray(4)
+    // Anchor tool definitions & system prompt to their fixed ~4 chars/token baseline so
+    // live thinking/tool-call/reply tokens do not inflate the static prompt bucket.
+    val estimatedToolsAndSystem = if (toolsAndSystemChars <= 0L) 0 else ((toolsAndSystemChars + 3L) / 4L).toInt()
+    if (dynamicWeightSum <= 0L) {
+        val liveThinking = slice.lastOrNull()?.isGenerating == true && estimatedToolsAndSystem < safeUsed
+        return ContextTokenBreakdown(
+            toolsAndSystemTokens = if (liveThinking) estimatedToolsAndSystem else safeUsed,
+            toolCallsTokens = 0,
+            thinkingTokens = if (liveThinking) safeUsed - estimatedToolsAndSystem else 0,
+            conversationTokens = 0,
+            totalUsedTokens = safeUsed,
+            windowTokens = safeWindow,
+        )
+    }
+
+    if (estimatedToolsAndSystem < safeUsed) {
+        val dynamicAlloc = distributeProportionally(dynamicWeights, safeUsed - estimatedToolsAndSystem)
+        return ContextTokenBreakdown(
+            toolsAndSystemTokens = estimatedToolsAndSystem,
+            toolCallsTokens = dynamicAlloc[0],
+            thinkingTokens = dynamicAlloc[1],
+            conversationTokens = dynamicAlloc[2],
+            totalUsedTokens = safeUsed,
+            windowTokens = safeWindow,
+        )
+    }
+
+    val allAlloc = distributeProportionally(
+        longArrayOf(toolsAndSystemChars, toolCallsChars, thinkingChars, conversationChars),
+        safeUsed,
+    )
+    return ContextTokenBreakdown(
+        toolsAndSystemTokens = allAlloc[0],
+        toolCallsTokens = allAlloc[1],
+        thinkingTokens = allAlloc[2],
+        conversationTokens = allAlloc[3],
+        totalUsedTokens = safeUsed,
+        windowTokens = safeWindow,
+    )
+}
+
+private fun distributeProportionally(weights: LongArray, totalTokens: Int): IntArray {
+    val alloc = IntArray(weights.size)
+    if (totalTokens <= 0) return alloc
+    val totalWeight = weights.sum()
+    if (totalWeight <= 0L) return alloc
+
+    val remainders = LongArray(weights.size)
     var assigned = 0
-    for (i in 0..3) {
-        val product = weights[i] * safeUsed.toLong()
+    for (i in weights.indices) {
+        val product = weights[i] * totalTokens.toLong()
         alloc[i] = (product / totalWeight).toInt()
         remainders[i] = product % totalWeight
         assigned += alloc[i]
     }
-    var leftover = safeUsed - assigned
+    var leftover = totalTokens - assigned
     if (leftover > 0) {
-        val order = (0..3)
+        val order = weights.indices
             .filter { weights[it] > 0L }
             .sortedWith(compareByDescending<Int> { remainders[it] }.thenByDescending { weights[it] })
         for (idx in order) {
@@ -90,13 +139,5 @@ fun computeContextBreakdown(
             leftover--
         }
     }
-
-    return ContextTokenBreakdown(
-        toolsAndSystemTokens = alloc[0],
-        toolCallsTokens = alloc[1],
-        thinkingTokens = alloc[2],
-        conversationTokens = alloc[3],
-        totalUsedTokens = safeUsed,
-        windowTokens = safeWindow,
-    )
+    return alloc
 }

@@ -9,6 +9,32 @@ internal object CanvasStreamExtractor {
     fun isCanvasDraftTool(name: String?): Boolean =
         name == SpokeTools.CANVAS_WRITE.functionName || name == SpokeTools.CANVAS_EDIT.functionName
 
+    /**
+     * Stitches rolling tail previews (e.g. Binder-capped `takeLast(3_500)` updates) onto the
+     * accumulated argument buffer so the full draft remains scrollable from line 1.
+     */
+    fun mergePreview(existing: String, incoming: String): String {
+        if (existing.isEmpty()) return incoming
+        if (incoming.isEmpty()) return existing
+        if (incoming.startsWith(existing)) return incoming
+        if (existing.endsWith(incoming)) return existing
+
+        val anchorLen = minOf(64, incoming.length / 2)
+        if (anchorLen > 0) {
+            val anchor = incoming.substring(0, anchorLen)
+            val searchStart = (existing.length - incoming.length).coerceAtLeast(0)
+            var pos = existing.indexOf(anchor, startIndex = searchStart)
+            while (pos >= 0 && pos < existing.length) {
+                val overlap = existing.length - pos
+                if (overlap <= incoming.length && existing.regionMatches(pos, incoming, 0, overlap)) {
+                    return existing + incoming.substring(overlap)
+                }
+                pos = existing.indexOf(anchor, startIndex = pos + 1)
+            }
+        }
+        return incoming
+    }
+
     private val numberedLineRegex = Regex("""^\d+\|""")
 
     /**
@@ -49,6 +75,7 @@ internal object CanvasStreamExtractor {
                 extractJsonStringField(raw, "content")
                     ?: extractJsonStringField(raw, "html")
                     ?: extractJsonStringField(raw, "code")
+                    ?: decodeTruncatedJsonStringTail(raw)
                     ?: raw
             }
 
@@ -66,7 +93,7 @@ internal object CanvasStreamExtractor {
 
                     !newText.isNullOrEmpty() -> newText
                     !oldText.isNullOrEmpty() -> oldText
-                    else -> raw
+                    else -> decodeTruncatedJsonStringTail(raw) ?: raw
                 }
             }
 
@@ -88,8 +115,30 @@ internal object CanvasStreamExtractor {
         i++
         while (i < json.length && json[i].isWhitespace()) i++
         if (i >= json.length || json[i] != '"') return null
-        i++ // skip opening quote
+        return decodeJsonStringBody(json, i + 1)
+    }
 
+    /**
+     * Decodes a head-truncated JSON string tail (when Binder preview capping slices off the
+     * opening `{"content":"` header) so live streaming stays multi-line instead of collapsing
+     * into raw single-line JSON escapes.
+     */
+    internal fun decodeTruncatedJsonStringTail(raw: String): String? {
+        if (raw.isEmpty()) return null
+        val trimmed = raw.trimStart()
+        if (trimmed.startsWith("{") && !raw.contains("\\n")) return null
+        val start = if (raw[0] == '"') 1 else 0
+        val decoded = decodeJsonStringBody(raw, start)
+        val firstNewline = decoded.indexOf('\n')
+        return if (firstNewline >= 0 && firstNewline < decoded.lastIndex) {
+            decoded.substring(firstNewline + 1)
+        } else {
+            decoded
+        }
+    }
+
+    private fun decodeJsonStringBody(json: String, startIndex: Int): String {
+        var i = startIndex
         val out = StringBuilder()
         while (i < json.length) {
             val ch = json[i]

@@ -384,4 +384,45 @@ class SpokeContextCapacityTest {
         assertEquals(0, empty.thinkingTokens)
         assertEquals(0, empty.conversationTokens)
     }
+
+    @Test
+    fun toolsAndSystemTokensStayFixedDuringLiveThinkingAndToolStreaming() {
+        val user = MessageNode(id = "u1", sender = "USER", text = "Build an interactive solar system")
+        val aiEarly = MessageNode(
+            id = "a1",
+            sender = "AI",
+            text = "",
+            isGenerating = true,
+            thinkingText = "Planning layout.",
+        )
+        val aiMidThinking = MessageNode(
+            id = "a1",
+            sender = "AI",
+            text = "",
+            isGenerating = true,
+            thinkingText = "Planning layout. ".repeat(120),
+        )
+        val aiStreamingTool = MessageNode(
+            id = "a1",
+            sender = "AI",
+            text = "",
+            isGenerating = true,
+            thinkingText = "Planning layout. ".repeat(120),
+            liveToolName = "canvas_write",
+            liveToolArguments = """{"content":"${"<div>planet</div>\n".repeat(100)}"}""",
+        )
+
+        val systemPrompt = "You are a helpful coding assistant."
+        val offeredToolsChars = 4_000
+
+        val b1 = computeContextBreakdown(listOf(user, aiEarly), systemPrompt, offeredToolsChars, usedTokens = 1_200, windowTokens = 32_768)
+        val b2 = computeContextBreakdown(listOf(user, aiMidThinking), systemPrompt, offeredToolsChars, usedTokens = 1_900, windowTokens = 32_768)
+        val b3 = computeContextBreakdown(listOf(user, aiStreamingTool), systemPrompt, offeredToolsChars, usedTokens = 2_800, windowTokens = 32_768)
+
+        assertEquals(b1.toolsAndSystemTokens, b2.toolsAndSystemTokens)
+        assertEquals(b2.toolsAndSystemTokens, b3.toolsAndSystemTokens)
+        assertTrue(b2.thinkingTokens > b1.thinkingTokens)
+        assertTrue(b3.toolCallsTokens > b2.toolCallsTokens)
+        assertEquals(2_800, b3.toolsAndSystemTokens + b3.toolCallsTokens + b3.thinkingTokens + b3.conversationTokens)
+    }
 }
