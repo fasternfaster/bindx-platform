@@ -152,6 +152,10 @@ fun ChatScreen(
         viewModel.cancelEditPrompt()
     }
 
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
+
     LaunchedEffect(viewModel.preferredTtsVoice) {
         viewModel.refreshSavedTtsSpeed()
     }
@@ -318,6 +322,7 @@ fun ChatScreen(
                 ChatDrawerContent(
                     sessions = viewModel.sessionsList,
                     currentSessionId = viewModel.conversationTree.sessionId,
+                    activeTheme = activeTheme,
                     pinnedBranches = pinned,
                     searchQuery = drawerSearchQuery,
                     onSearchQueryChange = { drawerSearchQuery = it },
@@ -367,6 +372,10 @@ fun ChatScreen(
                         viewModel.openSettings()
                         scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                     },
+                    onClose = {
+                        scope.launch { drawerState.close() }
+                    },
+                    isDrawerOpen = drawerState.isOpen,
                 )
             },
         ) {
