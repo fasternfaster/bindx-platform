@@ -216,6 +216,9 @@ internal fun ChatSettingsSheet(
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var editingFacts by remember { mutableStateOf(false) }
+    var viewingSkill by remember { mutableStateOf<SpokeSkill?>(null) }
+    var editSkillFromViewer by remember { mutableStateOf<SpokeSkill?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
     val trimmedSearch = searchQuery.trim()
     val isSearching = trimmedSearch.isNotEmpty()
@@ -489,8 +492,7 @@ internal fun ChatSettingsSheet(
                             onSettingsChange = onToolSettingsChange,
                             toolsSupported = toolsSupported,
                             toolsUnsupportedReason = toolsUnsupportedReason,
-                            onReadRememberedFacts = onReadRememberedFacts,
-                            onWriteRememberedFacts = onWriteRememberedFacts,
+                            onOpenRememberedFacts = { editingFacts = true },
                             onChooseWorkspace = onChooseWorkspace,
                             onClearWorkspace = onClearWorkspace,
                             modelLoaded = modelLoaded,
@@ -540,11 +542,38 @@ internal fun ChatSettingsSheet(
                             onSkillsMasterModeChange = onSkillsMasterModeChange,
                             onToggleSkillMode = onToggleSkillMode,
                             hasWebApiEndpoints = hasWebApiEndpoints,
+                            onViewSkill = { viewingSkill = it },
+                            editSkillRequest = editSkillFromViewer,
+                            onConsumeEditSkillRequest = { editSkillFromViewer = null },
                         )
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }
+        }
+
+        if (editingFacts) {
+            FactsEditorOverlay(
+                onReadRememberedFacts = onReadRememberedFacts,
+                onWriteRememberedFacts = onWriteRememberedFacts,
+                onDismiss = { editingFacts = false },
+            )
+        }
+
+        val activeViewingSkill = viewingSkill
+        if (activeViewingSkill != null) {
+            SkillMarkdownViewerOverlay(
+                skill = activeViewingSkill,
+                onDismiss = { viewingSkill = null },
+                onEdit = if (activeViewingSkill.isBuiltIn) {
+                    null
+                } else {
+                    {
+                        viewingSkill = null
+                        editSkillFromViewer = activeViewingSkill
+                    }
+                },
+            )
         }
     }
 }

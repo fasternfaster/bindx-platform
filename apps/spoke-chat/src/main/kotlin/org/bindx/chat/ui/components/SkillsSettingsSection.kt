@@ -6,20 +6,24 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,14 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.SkillKind
 import org.bindx.chat.tools.SpokeSkill
@@ -91,9 +95,17 @@ internal fun SkillsSettingsSection(
     onSkillsMasterModeChange: (ApiScopeToggle) -> Unit = { onSkillsMasterChange(it.isEnabled()) },
     onToggleSkillMode: (String, ApiScopeToggle) -> Unit = { id, mode -> onToggleSkill(id, mode.isEnabled()) },
     hasWebApiEndpoints: Boolean = false,
+    onViewSkill: (SpokeSkill) -> Unit = {},
+    editSkillRequest: SpokeSkill? = null,
+    onConsumeEditSkillRequest: () -> Unit = {},
 ) {
     var editorState by remember { mutableStateOf<SkillEditorState?>(null) }
-    var viewingSkill by remember { mutableStateOf<SpokeSkill?>(null) }
+    LaunchedEffect(editSkillRequest) {
+        if (editSkillRequest != null) {
+            editorState = SkillEditorState.Edit(editSkillRequest)
+            onConsumeEditSkillRequest()
+        }
+    }
     var pendingDelete by remember { mutableStateOf<SpokeSkill?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     var showSkillsInfo by remember { mutableStateOf(false) }
@@ -401,29 +413,13 @@ internal fun SkillsSettingsSection(
                         }
                     },
                     showThreeState = hasWebApiEndpoints,
-                    onView = { viewingSkill = skill },
+                    onView = { onViewSkill(skill) },
                     onModeChange = { mode -> onToggleSkillMode(skill.id, mode) },
                     onEdit = { editorState = SkillEditorState.Edit(skill) },
                     onRemove = { pendingDelete = skill },
                 )
             }
         }
-    }
-
-    val currentViewing = viewingSkill
-    if (currentViewing != null) {
-        SkillMarkdownViewerDialog(
-            skill = currentViewing,
-            onDismiss = { viewingSkill = null },
-            onEdit = if (currentViewing.isBuiltIn) {
-                null
-            } else {
-                {
-                    viewingSkill = null
-                    editorState = SkillEditorState.Edit(currentViewing)
-                }
-            },
-        )
     }
 
     val currentEditor = editorState
@@ -653,85 +649,81 @@ private fun SkillRow(
     }
 }
 
-/** Full-screen formatted markdown reader for inspecting a skill without raw markdown noise. */
+/** Full-screen formatted markdown reader rendered in the host window so system bar insets apply reliably. */
 @Composable
-private fun SkillMarkdownViewerDialog(
+internal fun SkillMarkdownViewerOverlay(
     skill: SpokeSkill,
     onDismiss: () -> Unit,
     onEdit: (() -> Unit)? = null,
 ) {
+    BackHandler(onBack = onDismiss)
     val scrollState = rememberScrollState()
     val spoke = LocalSpokeColors.current
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    Surface(
+        color = spoke.surfaceSheet,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures(onTap = {}) },
     ) {
-        Surface(
-            color = spoke.surfaceSheet,
-            modifier = Modifier.fillMaxSize(),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = skill.name,
+                    color = spoke.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onEdit != null) {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit ${skill.name}",
+                            tint = spoke.accentBlue,
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = spoke.iconSecondary,
+                    )
+                }
+            }
+            HorizontalDivider(color = spoke.borderSubtle)
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding(),
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScrollWithIndicator(scrollState)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                if (skill.description.isNotBlank()) {
                     Text(
-                        text = skill.name,
-                        color = spoke.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        text = skill.description,
+                        color = spoke.textSecondary,
+                        fontSize = 13.sp,
                     )
-                    if (onEdit != null) {
-                        IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit ${skill.name}",
-                                tint = spoke.accentBlue,
-                            )
-                        }
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = spoke.iconSecondary,
-                        )
-                    }
+                    HorizontalDivider(color = spoke.borderSubtle)
                 }
-                HorizontalDivider(color = spoke.borderSubtle)
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScrollWithIndicator(scrollState)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (skill.description.isNotBlank()) {
-                        Text(
-                            text = skill.description,
-                            color = spoke.textSecondary,
-                            fontSize = 13.sp,
-                        )
-                        HorizontalDivider(color = spoke.borderSubtle)
-                    }
-                    MarkdownText(
-                        markdown = skill.body,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                MarkdownText(
+                    markdown = skill.body,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

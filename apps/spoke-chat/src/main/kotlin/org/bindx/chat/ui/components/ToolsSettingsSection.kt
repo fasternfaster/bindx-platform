@@ -4,11 +4,13 @@ import org.bindx.chat.ui.theme.LocalSpokeColors
 
 import android.Manifest
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,11 +23,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -72,8 +73,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import org.bindx.chat.tools.AndroidPhoneDataProviders
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.CostEstimate
@@ -176,8 +175,7 @@ internal fun ToolsSettingsSection(
     onSettingsChange: (SpokeToolSettings) -> Unit,
     toolsSupported: Boolean,
     toolsUnsupportedReason: String? = null,
-    onReadRememberedFacts: () -> List<RememberedFact>,
-    onWriteRememberedFacts: (List<RememberedFactDraft>) -> Unit,
+    onOpenRememberedFacts: () -> Unit = {},
     onChooseWorkspace: () -> Unit,
     onClearWorkspace: () -> Unit,
     modelLoaded: Boolean = false,
@@ -254,12 +252,8 @@ internal fun ToolsSettingsSection(
             workspaceBringIntoViewRequester.bringIntoView()
         }
     }
-    var editingFacts by remember { mutableStateOf(false) }
     var pendingWebAccessMode by remember { mutableStateOf<ApiScopeToggle?>(null) }
     var editingCustomSearch by remember { mutableStateOf(false) }
-    var factRows by remember { mutableStateOf<List<FactEditorRow>>(emptyList()) }
-    var nextFactId by remember { mutableStateOf(0L) }
-    var factsError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val locationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -301,20 +295,7 @@ internal fun ToolsSettingsSection(
         infoReason = reason
     }
 
-    val openFactsEditor: () -> Unit = {
-        factRows = onReadRememberedFacts().map { row ->
-            FactEditorRow(
-                id = nextFactId++,
-                name = row.name,
-                fact = row.fact,
-                savedOn = row.savedOn,
-                originalName = row.name,
-                originalFact = row.fact,
-            )
-        }
-        factsError = null
-        editingFacts = true
-    }
+    val openFactsEditor: () -> Unit = onOpenRememberedFacts
 
     val allExpanded = generalExpanded && memoryExpanded && visionExpanded && workspaceExpanded && webAccessExpanded && codeExpanded && mcpExpanded && platformToolsExpanded
 
@@ -1310,48 +1291,6 @@ internal fun ToolsSettingsSection(
             },
         )
     }
-
-    if (editingFacts) {
-        FactsEditorScreen(
-            rows = factRows,
-            error = factsError,
-            onName = { index, value ->
-                factsError = null
-                factRows = factRows.mapIndexed { i, row -> if (i == index) row.copy(name = value) else row }
-            },
-            onFact = { index, value ->
-                factsError = null
-                factRows = factRows.mapIndexed { i, row -> if (i == index) row.copy(fact = value) else row }
-            },
-            onDelete = { index ->
-                factsError = null
-                factRows = factRows.filterIndexed { i, _ -> i != index }
-            },
-            onAdd = {
-                factsError = null
-                factRows = factRows + FactEditorRow(id = nextFactId++)
-            },
-            onDismiss = { editingFacts = false },
-            onSave = {
-                try {
-                    onWriteRememberedFacts(
-                        factRows.map { row ->
-                            RememberedFactDraft(
-                                name = row.name,
-                                fact = row.fact,
-                                savedOn = row.savedOn,
-                                originalName = row.originalName,
-                                originalFact = row.originalFact,
-                            )
-                        },
-                    )
-                    editingFacts = false
-                } catch (e: Exception) {
-                    factsError = e.message ?: "Could not update saved facts."
-                }
-            },
-        )
-    }
 }
 
 @Composable
@@ -1931,16 +1870,64 @@ private data class FactEditorRow(
 )
 
 @Composable
-private fun FactsEditorScreen(
-    rows: List<FactEditorRow>,
-    error: String?,
-    onName: (Int, String) -> Unit,
-    onFact: (Int, String) -> Unit,
-    onDelete: (Int) -> Unit,
-    onAdd: () -> Unit,
+internal fun FactsEditorOverlay(
+    onReadRememberedFacts: () -> List<RememberedFact>,
+    onWriteRememberedFacts: (List<RememberedFactDraft>) -> Unit,
     onDismiss: () -> Unit,
-    onSave: () -> Unit,
 ) {
+    BackHandler(onBack = onDismiss)
+    var nextFactId by remember { mutableStateOf(0L) }
+    var rows by remember {
+        mutableStateOf(
+            onReadRememberedFacts().map { row ->
+                FactEditorRow(
+                    id = nextFactId++,
+                    name = row.name,
+                    fact = row.fact,
+                    savedOn = row.savedOn,
+                    originalName = row.name,
+                    originalFact = row.fact,
+                )
+            },
+        )
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val onName: (Int, String) -> Unit = { index, value ->
+        error = null
+        rows = rows.mapIndexed { i, row -> if (i == index) row.copy(name = value) else row }
+    }
+    val onFact: (Int, String) -> Unit = { index, value ->
+        error = null
+        rows = rows.mapIndexed { i, row -> if (i == index) row.copy(fact = value) else row }
+    }
+    val onDelete: (Int) -> Unit = { index ->
+        error = null
+        rows = rows.filterIndexed { i, _ -> i != index }
+    }
+    val onAdd: () -> Unit = {
+        error = null
+        rows = rows + FactEditorRow(id = nextFactId++)
+    }
+    val onSave: () -> Unit = {
+        try {
+            onWriteRememberedFacts(
+                rows.map { row ->
+                    RememberedFactDraft(
+                        name = row.name,
+                        fact = row.fact,
+                        savedOn = row.savedOn,
+                        originalName = row.originalName,
+                        originalFact = row.originalFact,
+                    )
+                },
+            )
+            onDismiss()
+        } catch (e: Exception) {
+            error = e.message ?: "Could not update saved facts."
+        }
+    }
+
     val spoke = LocalSpokeColors.current
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = spoke.textPrimary,
@@ -1950,200 +1937,162 @@ private fun FactsEditorScreen(
         cursorColor = spoke.textPrimary,
     )
     val listState = rememberLazyListState()
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        var previousCount by remember { mutableIntStateOf(rows.size) }
-        LaunchedEffect(rows.size) {
-            if (rows.size > previousCount && rows.isNotEmpty()) {
-                listState.animateScrollToItem(rows.lastIndex)
-            }
-            previousCount = rows.size
+    var previousCount by remember { mutableIntStateOf(rows.size) }
+    LaunchedEffect(rows.size) {
+        if (rows.size > previousCount && rows.isNotEmpty()) {
+            listState.animateScrollToItem(rows.lastIndex)
         }
-        Column(
+        previousCount = rows.size
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(spoke.surfaceSheet)
+            .pointerInput(Unit) { detectTapGestures(onTap = {}) }
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .background(spoke.surfaceSheet)
-                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)),
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 8.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 8.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Remembered facts",
-                    color = spoke.textPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onSave) {
-                    Text("Save", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Back", color = spoke.textSecondary, fontWeight = FontWeight.SemiBold)
-                }
-            }
             Text(
-                "Each row is a name and a fact. The saved day updates when a row changes. This table is shared by every chat.",
-                color = spoke.textSecondary,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(horizontal = 20.dp),
+                "Remembered facts",
+                color = spoke.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.Start,
+            TextButton(onClick = onSave) {
+                Text("Save", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
+            }
+            TextButton(onClick = onDismiss) {
+                Text("Back", color = spoke.textSecondary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Text(
+            "Each row is a name and a fact. The saved day updates when a row changes. This table is shared by every chat.",
+            color = spoke.textSecondary,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.Start,
+        ) {
+            Surface(
+                onClick = onAdd,
+                color = spoke.accentBlueContainer,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, spoke.accentBlue.copy(alpha = 0.45f)),
             ) {
-                Surface(
-                    onClick = onAdd,
-                    color = spoke.accentBlueContainer,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, spoke.accentBlue.copy(alpha = 0.45f)),
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = spoke.accentBlue,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        "Add fact",
+                        color = spoke.accentBlue,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Name", color = spoke.textMuted, fontSize = 12.sp, modifier = Modifier.weight(0.4f))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Fact", color = spoke.textMuted, fontSize = 12.sp, modifier = Modifier.weight(0.6f))
+            Spacer(modifier = Modifier.width(32.dp))
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .lazyScrollPositionIndicator(listState),
+            contentPadding = PaddingValues(start = 20.dp, end = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (rows.isEmpty()) {
+                item(key = "empty_facts") {
+                    Surface(
+                        color = spoke.surfaceCard,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, spoke.borderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(
-                            Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = spoke.accentBlue,
-                            modifier = Modifier.size(16.dp),
-                        )
                         Text(
-                            "Add fact",
-                            color = spoke.accentBlue,
+                            "No saved facts yet. Tap Add fact to add one manually.",
+                            color = spoke.textSecondary,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(14.dp),
                         )
                     }
                 }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Name", color = spoke.textMuted, fontSize = 12.sp, modifier = Modifier.weight(0.4f))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Fact", color = spoke.textMuted, fontSize = 12.sp, modifier = Modifier.weight(0.6f))
-                Spacer(modifier = Modifier.width(32.dp))
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .lazyScrollPositionIndicator(listState),
-                contentPadding = PaddingValues(start = 20.dp, end = 12.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (rows.isEmpty()) {
-                    item(key = "empty_facts") {
-                        Surface(
-                            color = spoke.surfaceCard,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, spoke.borderSubtle),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    "No saved facts yet. Tap Add fact to add one manually.",
-                                    color = spoke.textSecondary,
-                                    fontSize = 13.sp,
-                                )
-                                TextButton(
-                                    onClick = onAdd,
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Add,
-                                        contentDescription = null,
-                                        tint = spoke.accentBlue,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Add fact", color = spoke.accentBlue, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = row.name,
-                                onValueChange = { onName(index, it) },
-                                placeholder = { Text("Name", color = spoke.textMuted, fontSize = 13.sp) },
-                                singleLine = true,
-                                textStyle = TextStyle(color = spoke.textPrimary, fontSize = 14.sp),
-                                modifier = Modifier.weight(0.4f),
-                                colors = fieldColors,
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            OutlinedTextField(
-                                value = row.fact,
-                                onValueChange = { onFact(index, it) },
-                                placeholder = { Text("Fact", color = spoke.textMuted, fontSize = 13.sp) },
-                                singleLine = true,
-                                textStyle = TextStyle(color = spoke.textPrimary, fontSize = 14.sp),
-                                modifier = Modifier.weight(0.6f),
-                                colors = fieldColors,
-                            )
-                            IconButton(onClick = { onDelete(index) }, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Delete row",
-                                    tint = Color(0xFF9E9E9E),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                    item(key = "add_fact_footer") {
-                        TextButton(
-                            onClick = onAdd,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                        ) {
+            } else {
+                itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = row.name,
+                            onValueChange = { onName(index, it) },
+                            placeholder = { Text("Name", color = spoke.textMuted, fontSize = 13.sp) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = spoke.textPrimary, fontSize = 14.sp),
+                            modifier = Modifier.weight(0.4f),
+                            colors = fieldColors,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedTextField(
+                            value = row.fact,
+                            onValueChange = { onFact(index, it) },
+                            placeholder = { Text("Fact", color = spoke.textMuted, fontSize = 13.sp) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = spoke.textPrimary, fontSize = 14.sp),
+                            modifier = Modifier.weight(0.6f),
+                            colors = fieldColors,
+                        )
+                        IconButton(onClick = { onDelete(index) }, modifier = Modifier.size(32.dp)) {
                             Icon(
-                                Icons.Filled.Add,
-                                contentDescription = null,
-                                tint = Color(0xFF64B5F6),
-                                modifier = Modifier.size(16.dp),
+                                Icons.Filled.Delete,
+                                contentDescription = "Delete row",
+                                tint = spoke.iconMuted,
+                                modifier = Modifier.size(18.dp),
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add fact", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-            if (error != null) {
-                Text(
-                    error,
-                    color = Color(0xFFFFB74D),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                )
-            }
+        }
+        val currentError = error
+        if (currentError != null) {
+            Text(
+                currentError,
+                color = spoke.accentAmber,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            )
         }
     }
 }
