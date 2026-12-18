@@ -138,6 +138,10 @@ open class InferenceCoordinator(internal val context: Context) {
     /** Opt-in `FINISH_IN_BACKGROUND` (`BACKGROUND_BATCH`) lifecycle mode (`SPOKE-27`, `RT-01.4`). */
     internal var finishInBackground: Boolean = false
 
+    /** Policy for retaining prior turns' thinking on follow-up turns (`ENG-01.3.6`). */
+    internal var preservePriorThinkingMode: org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode =
+        org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode.AUTO
+
     /** Auto-generate a short session title on the opening message (`SPOKE-01.11`). */
     internal var autoNameChats: Boolean = true
 
@@ -269,6 +273,8 @@ open class InferenceCoordinator(internal val context: Context) {
             contextTokens,
             pasteConverted = !SpokeTools.isMasterActive(toolSettings, isTextModelLocal) ||
                 !SpokeTools.isDocumentsActive(toolSettings, isTextModelLocal),
+            preservePriorThinking = preservePriorThinkingMode.isEnabledFor(isCloudModel = !isTextModelLocal),
+            targetModelId = resolvedTextModel?.id,
         )
         // INSP-04.2: the in-bubble line starts counting as soon as the turn is waiting.
         conversationTree.nodes[aiNodeId]?.beginBubbleLoad(startTime)
@@ -347,6 +353,9 @@ open class InferenceCoordinator(internal val context: Context) {
                     executionMode = org.bindx.chat.notifications.resolveExecutionMode(finishInBackground),
                     canvasSession = canvasSession,
                     canvasStorage = canvasStorage,
+                    preservePriorThinking = preservePriorThinkingMode.isEnabledFor(
+                        isCloudModel = turn.chosenModel?.isCloud == true,
+                    ),
                 )
                 val turnIsLocal = turn.chosenModel?.isCloud != true
                 val turnMasterActive = SpokeTools.isMasterActive(toolSettings, turnIsLocal)

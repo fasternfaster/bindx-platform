@@ -7,7 +7,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -128,4 +131,74 @@ internal object BackgroundTurnNotifier {
 
     private fun notificationIdFor(sessionId: String): Int =
         10_000 + (sessionId.hashCode() and 0x7FFF)
+}
+
+internal data class BackgroundBatteryAppStatus(
+    val packageName: String,
+    val label: String,
+    val unrestricted: Boolean,
+)
+
+/**
+ * Checks Android Doze / battery optimization exemption status for installed BindX packages and
+ * deep-links directly to each app's App Info screen (Play-safe, no restricted permissions).
+ */
+internal object BackgroundBatteryHelper {
+    private val KNOWN_PACKAGES = listOf(
+        "org.bindx.manager" to "BindX Manager",
+        "org.bindx.runtime" to "BindX",
+    )
+
+    fun inspect(context: Context): List<BackgroundBatteryAppStatus> {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val pkgMgr = context.packageManager
+        val targets = buildList {
+            for ((pkg, label) in KNOWN_PACKAGES) {
+                if (isInstalled(pkgMgr, pkg)) add(pkg to label)
+            }
+            add(context.packageName to "Spoke Chat")
+        }.distinctBy { it.first }
+
+        return targets.map { (pkg, label) ->
+            val unrestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
+                runCatching { pm.isIgnoringBatteryOptimizations(pkg) }.getOrDefault(false)
+            } else {
+                true
+            }
+            BackgroundBatteryAppStatus(
+                packageName = pkg,
+                label = label,
+                unrestricted = unrestricted,
+            )
+        }
+    }
+
+    fun openAppBatterySettings(context: Context, packageName: String) {
+        val detailsIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching {
+            context.startActivity(detailsIntent)
+            true
+        }.getOrDefault(false)
+        if (!launched && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+
+    private fun isInstalled(pm: PackageManager, packageName: String): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(packageName, 0)
+        }
+        true
+    }.getOrDefault(false)
 }

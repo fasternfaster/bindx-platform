@@ -195,14 +195,72 @@ object ConversationEngine {
     }
 
     /**
-     * Assistant turn as later models see it. Prior turn thinking is omitted from
-     * prompt re-prefill (ENG-01.3.6) to save context tokens and avoid contaminating
-     * subsequent reasoning, while keeping on-screen transcript intact.
-     * [answer] is already sanitized.
+     * Policy for carrying prior turns' thinking into follow-up turns (`ENG-01.3.6`).
+     * `AUTO` preserves prior thinking on Web API models (via `reasoning_content` / `thought`)
+     * and omits it on local models to conserve small context windows.
      */
-    fun assistantTranscript(answer: String, thinkingText: String? = null): String {
+    enum class PreservePriorThinkingMode(val prefValue: String, val label: String) {
+        AUTO("auto", "Auto"),
+        ON("on", "On"),
+        OFF("off", "Off"),
+        ;
+
+        fun isEnabledFor(isCloudModel: Boolean): Boolean = when (this) {
+            AUTO -> isCloudModel
+            ON -> true
+            OFF -> false
+        }
+
+        companion object {
+            fun fromPref(raw: String?): PreservePriorThinkingMode =
+                entries.firstOrNull { it.prefValue.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
+        }
+    }
+
+    /** Strips raw model thinking delimiters so switching models mid-chat never leaks foreign tags. */
+    fun stripThinkingMarkers(raw: String): String = raw
+        .replace(Regex("""(?is)</?think>"""), "")
+        .replace(Regex("""(?is)<\|channel>thought\s*"""), "")
+        .replace(Regex("""(?is)<channel\|>"""), "")
+        .trim()
+
+    /** Wraps prior thinking in the target model's native thinking markers when serializing text transcripts. */
+    fun wrapThinkingForModel(thinking: String, targetModelId: String? = null): String {
+        val clean = stripThinkingMarkers(thinking)
+        if (clean.isEmpty()) return ""
+        val isGemma4 = targetModelId != null && (
+            targetModelId.contains("gemma-4", ignoreCase = true) ||
+                targetModelId.contains("gemma4", ignoreCase = true)
+            )
+        return if (isGemma4) {
+            "<|channel>thought\n$clean\n<channel|>"
+        } else {
+            "<think>\n$clean\n</think>"
+        }
+    }
+
+    /**
+     * Assistant turn as later models see it (`ENG-01.3.6`). Prior turn thinking is omitted
+     * unless [preservePriorThinking] is enabled, in which case it is normalized and wrapped
+     * in tags recognized by [targetModelId]. [answer] is already sanitized.
+     */
+    fun assistantTranscript(
+        answer: String,
+        thinkingText: String? = null,
+        preservePriorThinking: Boolean = false,
+        targetModelId: String? = null,
+    ): String {
         val spoken = plainDescription(answer).trim()
-        return "Assistant: $spoken\n\n"
+        if (!preservePriorThinking || thinkingText.isNullOrBlank()) {
+            return "Assistant: $spoken\n\n"
+        }
+        val wrapped = wrapThinkingForModel(thinkingText, targetModelId)
+        if (wrapped.isEmpty()) return "Assistant: $spoken\n\n"
+        return if (spoken.isEmpty()) {
+            "Assistant: $wrapped\n\n"
+        } else {
+            "Assistant: $wrapped\n$spoken\n\n"
+        }
     }
 
     private fun tags(model: ModelOption): Set<String> = model.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()

@@ -571,6 +571,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var includeTime: Boolean by mutableStateOf(true)
     var autoNameChats: Boolean by mutableStateOf(true)
     var finishInBackground: Boolean by mutableStateOf(false)
+    var preservePriorThinkingMode: org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode by mutableStateOf(
+        org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode.AUTO,
+    )
     var verboseTranscript: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
     var expandThinking: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
     var customSystemPrompt: String by mutableStateOf("")
@@ -854,6 +857,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         inferenceCoordinator.autoNameChats = autoNameChats
         finishInBackground = prefs.getBoolean("finish_in_background", false)
         inferenceCoordinator.finishInBackground = finishInBackground
+        preservePriorThinkingMode = org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode.fromPref(
+            prefs.getString("preserve_prior_thinking", null),
+        )
+        inferenceCoordinator.preservePriorThinkingMode = preservePriorThinkingMode
         autoCompress = prefs.getBoolean("auto_compress", true)
         compactionPrompt = prefs.getString(COMPACTION_PROMPT, "") ?: ""
         val storedSteps = prefs.getInt(PRESERVED_STEPS, 0)
@@ -1580,6 +1587,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             offeredToolsChars = offeredToolsChars,
             usedTokens = liveContextTokens,
             windowTokens = effectiveContextWindow,
+            includePriorThinking = preservePriorThinkingMode.isEnabledFor(isCloudModel = !isLocalModel),
         )
     }
 
@@ -2668,6 +2676,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         finishInBackground = enabled
         inferenceCoordinator.finishInBackground = enabled
         prefs.edit().putBoolean("finish_in_background", enabled).apply()
+    }
+
+    fun updatePreservePriorThinkingMode(mode: org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode) {
+        preservePriorThinkingMode = mode
+        inferenceCoordinator.preservePriorThinkingMode = mode
+        prefs.edit().putString("preserve_prior_thinking", mode.prefValue).apply()
     }
 
     suspend fun exportChatBackup(uri: android.net.Uri): Result<org.bindx.chat.data.BackupExportResult> =

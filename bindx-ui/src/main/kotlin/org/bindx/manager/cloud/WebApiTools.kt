@@ -91,7 +91,7 @@ internal object WebApiTools {
             when (message.optString("role")) {
                 "system" -> Unit
                 "assistant" -> {
-                    val text = message.optString("content")
+                    val text = assistantTextWithReasoning(message)
                     if (text.isNotBlank()) {
                         input.put(JSONObject().put("role", "assistant").put("content", text))
                     }
@@ -233,11 +233,19 @@ internal object WebApiTools {
         return tool.optJSONObject("function") ?: tool
     }
 
+    private fun assistantTextWithReasoning(message: JSONObject): String {
+        val text = message.optString("content")
+        val reasoning = message.optString("reasoning_content").trim()
+        if (reasoning.isEmpty()) return text
+        val wrapped = "<think>\n$reasoning\n</think>"
+        return if (text.isBlank()) wrapped else "$wrapped\n$text"
+    }
+
     private fun anthropicAssistant(message: JSONObject): Any {
         val calls = message.optJSONArray("tool_calls")
-        if (calls == null || calls.length() == 0) return message.optString("content")
+        val text = assistantTextWithReasoning(message)
+        if (calls == null || calls.length() == 0) return text
         val blocks = JSONArray()
-        val text = message.optString("content")
         if (text.isNotBlank()) {
             blocks.put(JSONObject().put("type", "text").put("text", text))
         }
@@ -294,6 +302,10 @@ internal object WebApiTools {
 
     private fun geminiModelParts(message: JSONObject): JSONArray {
         val parts = JSONArray()
+        val reasoning = message.optString("reasoning_content").trim()
+        if (reasoning.isNotEmpty()) {
+            parts.put(JSONObject().put("thought", true).put("text", reasoning))
+        }
         val text = message.optString("content")
         if (text.isNotBlank()) parts.put(JSONObject().put("text", text))
         val calls = message.optJSONArray("tool_calls") ?: return parts

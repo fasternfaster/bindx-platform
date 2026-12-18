@@ -60,12 +60,16 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import org.bindx.chat.data.ChatBackupManager
 import org.bindx.chat.data.CompactionSplit
+import org.bindx.chat.notifications.BackgroundBatteryHelper
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.LocalScopeToggle
 import org.bindx.chat.tools.PictureAvailability
@@ -139,6 +144,9 @@ internal fun ChatSettingsSheet(
     onAutoNameChatsChange: (Boolean) -> Unit = {},
     finishInBackground: Boolean = false,
     onFinishInBackgroundChange: (Boolean) -> Unit = {},
+    preservePriorThinkingMode: org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode =
+        org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode.AUTO,
+    onPreservePriorThinkingModeChange: (org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode) -> Unit = {},
     onExportBackup: (Uri) -> Unit = {},
     onRestoreBackup: (Uri) -> Unit = {},
     visionLocalTokenBudget: Int = 0,
@@ -452,6 +460,8 @@ internal fun ChatSettingsSheet(
                             onAutoNameChatsChange = onAutoNameChatsChange,
                             finishInBackground = finishInBackground,
                             onFinishInBackgroundChange = onFinishInBackgroundChange,
+                            preservePriorThinkingMode = preservePriorThinkingMode,
+                            onPreservePriorThinkingModeChange = onPreservePriorThinkingModeChange,
                             onExportBackup = onExportBackup,
                             onRestoreBackup = onRestoreBackup,
                             visionLocalTokenBudget = visionLocalTokenBudget,
@@ -721,6 +731,9 @@ private fun ChatBehaviorSettings(
     onAutoNameChatsChange: (Boolean) -> Unit = {},
     finishInBackground: Boolean = false,
     onFinishInBackgroundChange: (Boolean) -> Unit = {},
+    preservePriorThinkingMode: org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode =
+        org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode.AUTO,
+    onPreservePriorThinkingModeChange: (org.bindx.chat.engine.ConversationEngine.PreservePriorThinkingMode) -> Unit = {},
     onExportBackup: (Uri) -> Unit = {},
     onRestoreBackup: (Uri) -> Unit = {},
     visionLocalTokenBudget: Int = 0,
@@ -1119,74 +1132,179 @@ private fun ChatBehaviorSettings(
 
     if (!isSearching || matches.autoNameChats) {
         val spoke = LocalSpokeColors.current
-        HorizontalDivider(color = spoke.borderSubtle)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            if (!isSearching) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "Preserve prior thinking",
+                            color = spoke.textPrimary,
+                            fontSize = 14.sp,
+                        )
+                        InfoIconButton(
+                            title = "Preserve prior thinking",
+                            infoText = "Auto keeps prior turns' thinking for Web API models (sent via reasoning_content / thought) and omits it on local models to save context. Switching models mid-chat re-wraps thinking into tags the active model understands.",
+                        )
+                    }
+                    PreservePriorThinkingToggle(
+                        value = preservePriorThinkingMode,
+                        onValueChange = onPreservePriorThinkingModeChange,
+                    )
+                }
+            }
+
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = "Auto-name chats",
-                    color = spoke.textPrimary,
-                    fontSize = 14.sp,
-                )
-                InfoIconButton(
-                    title = "Auto-name chats",
-                    infoText = "Generates a short title from your opening message (or picture) in a separate one-shot turn before the main reply starts.",
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = "Auto-name chats",
+                        color = spoke.textPrimary,
+                        fontSize = 14.sp,
+                    )
+                    InfoIconButton(
+                        title = "Auto-name chats",
+                        infoText = "Generates a short title from your opening message (or picture) in a separate one-shot turn before the main reply starts.",
+                    )
+                }
+                CompactSwitch(
+                    checked = autoNameChats,
+                    onCheckedChange = onAutoNameChatsChange,
                 )
             }
-            CompactSwitch(
-                checked = autoNameChats,
-                onCheckedChange = onAutoNameChatsChange,
-            )
+
+            if (!isSearching) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "Finish replies in background",
+                            color = spoke.textPrimary,
+                            fontSize = 14.sp,
+                        )
+                        InfoIconButton(
+                            title = "Finish replies in background",
+                            infoText = "Allows replies to continue after leaving the app via BACKGROUND_BATCH (no wake lock or daemon elevation). Raises a notification when a reply finishes or needs your input.",
+                        )
+                    }
+                    CompactSwitch(
+                        checked = finishInBackground,
+                        onCheckedChange = { enabled ->
+                            onFinishInBackgroundChange(enabled)
+                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    settingsContext,
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (!granted) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 
     if (!isSearching) {
         val spoke = LocalSpokeColors.current
-        HorizontalDivider(color = spoke.borderSubtle)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    text = "Finish replies in background",
-                    color = spoke.textPrimary,
-                    fontSize = 14.sp,
-                )
-                InfoIconButton(
-                    title = "Finish replies in background",
-                    infoText = "Allows replies to continue after leaving the app via BACKGROUND_BATCH (no wake lock or daemon elevation). Raises a notification when a reply finishes or needs your input.",
-                )
+
+        if (finishInBackground) {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            var batteryStatuses by remember {
+                mutableStateOf(BackgroundBatteryHelper.inspect(settingsContext))
             }
-            CompactSwitch(
-                checked = finishInBackground,
-                onCheckedChange = { enabled ->
-                    onFinishInBackgroundChange(enabled)
-                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        val granted = ContextCompat.checkSelfPermission(
-                            settingsContext,
-                            Manifest.permission.POST_NOTIFICATIONS,
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (!granted) {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            DisposableEffect(lifecycleOwner, settingsContext) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        batteryStatuses = BackgroundBatteryHelper.inspect(settingsContext)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+            val needsUnrestricted = batteryStatuses.filter { !it.unrestricted }
+            if (needsUnrestricted.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .background(spoke.surfaceCard, RoundedCornerShape(10.dp))
+                        .border(1.dp, spoke.borderSubtle, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Prevent screen-off disconnects",
+                        color = spoke.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Tap an app below, then tap Battery and select \"Unrestricted\" so Android doesn't drop active replies when the screen locks:",
+                        color = spoke.textMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        needsUnrestricted.forEach { app ->
+                            OutlinedButton(
+                                onClick = {
+                                    BackgroundBatteryHelper.openAppBatterySettings(
+                                        settingsContext,
+                                        app.packageName,
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "${app.label} → Battery",
+                                    fontSize = 11.sp,
+                                    color = spoke.accentBlue,
+                                )
+                            }
                         }
                     }
-                },
-            )
+                }
+            } else if (batteryStatuses.isNotEmpty()) {
+                Text(
+                    text = "✓ All BindX apps set to Unrestricted battery",
+                    color = Color(0xFF4CAF50),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
         }
 
         var backupExpanded by rememberSaveable { mutableStateOf(false) }

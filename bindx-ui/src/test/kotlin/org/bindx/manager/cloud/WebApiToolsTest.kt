@@ -286,4 +286,28 @@ class WebApiToolsTest {
         assertFalse(openAiCall.has("thought_signature"))
         assertFalse(openAiCall.has("thoughtSignature"))
     }
+
+    @Test
+    fun reasoningContentMapsToGeminiThoughtAndAnthropicResponsesThinkBlocks() {
+        val messagesJson = """
+            [{"role":"user","content":"2+2?"},
+             {"role":"assistant","content":"4","reasoning_content":"Add 2 and 2."},
+             {"role":"user","content":"And +1?"}]
+        """.trimIndent()
+
+        val gemini = WebApiTools.gemini(messagesJson, null)
+        val modelParts = gemini.contents.getJSONObject(1).getJSONArray("parts")
+        assertEquals(2, modelParts.length())
+        assertTrue(modelParts.getJSONObject(0).getBoolean("thought"))
+        assertEquals("Add 2 and 2.", modelParts.getJSONObject(0).getString("text"))
+        assertEquals("4", modelParts.getJSONObject(1).getString("text"))
+
+        val anthropic = WebApiTools.anthropic(messagesJson, null)
+        val anthropicAssistantText = anthropic.messages.getJSONObject(1).getString("content")
+        assertEquals("<think>\nAdd 2 and 2.\n</think>\n4", anthropicAssistantText)
+
+        val responses = WebApiTools.responsesInput(messagesJson)
+        val responsesAssistantText = responses.getJSONObject(1).getString("content")
+        assertEquals("<think>\nAdd 2 and 2.\n</think>\n4", responsesAssistantText)
+    }
 }

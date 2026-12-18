@@ -188,4 +188,67 @@ class ConversationEngineTest {
             ConversationEngine.systemText("Be brief.", describeImage = true, imageCount = 2, earlierImages = 0),
         )
     }
+
+    @Test
+    fun preservePriorThinkingModeResolvesAutoOnOffAndRewrapsAcrossModelSwitches() {
+        assertTrue(ConversationEngine.PreservePriorThinkingMode.AUTO.isEnabledFor(isCloudModel = true))
+        assertFalse(ConversationEngine.PreservePriorThinkingMode.AUTO.isEnabledFor(isCloudModel = false))
+        assertTrue(ConversationEngine.PreservePriorThinkingMode.ON.isEnabledFor(isCloudModel = false))
+        assertFalse(ConversationEngine.PreservePriorThinkingMode.OFF.isEnabledFor(isCloudModel = true))
+
+        val gemmaRaw = "<|channel>thought\nCheck color first.\n<channel|>"
+        val forQwen = ConversationEngine.assistantTranscript(
+            answer = "It is brass.",
+            thinkingText = gemmaRaw,
+            preservePriorThinking = true,
+            targetModelId = "webapi://1/Qwen4-35B-A3B",
+        )
+        assertEquals("Assistant: <think>\nCheck color first.\n</think>\nIt is brass.\n\n", forQwen)
+
+        val qwenRaw = "<think>\nCheck color first.\n</think>"
+        val forGemma = ConversationEngine.assistantTranscript(
+            answer = "It is brass.",
+            thinkingText = qwenRaw,
+            preservePriorThinking = true,
+            targetModelId = "gemma-4-E4B",
+        )
+        assertEquals("Assistant: <|channel>thought\nCheck color first.\n<channel|>\nIt is brass.\n\n", forGemma)
+    }
+
+    @Test
+    fun chatToolTranscriptIncludesReasoningContentOnlyWhenPreservePriorThinkingIsEnabled() {
+        val tree = ConversationTree(sessionId = "s")
+        val user = MessageNode(id = "u", sender = "USER", text = "hi")
+        val ai = MessageNode(
+            id = "a",
+            sender = "AI",
+            text = "Hello!",
+            parentId = "u",
+            thinkingText = "<think>Greet politely.</think>",
+        )
+        val next = MessageNode(id = "u2", sender = "USER", text = "follow up", parentId = "a")
+        val reply = MessageNode(id = "a2", sender = "AI", text = "", parentId = "u2")
+        tree.nodes[user.id] = user
+        tree.nodes[ai.id] = ai
+        tree.nodes[next.id] = next
+        tree.nodes[reply.id] = reply
+
+        val omitted = org.bindx.chat.tools.ChatToolTranscript.messagesJson(
+            tree,
+            reply.id,
+            "follow up",
+            "",
+            preservePriorThinking = false,
+        )
+        assertFalse(omitted.contains("reasoning_content"))
+
+        val preserved = org.bindx.chat.tools.ChatToolTranscript.messagesJson(
+            tree,
+            reply.id,
+            "follow up",
+            "",
+            preservePriorThinking = true,
+        )
+        assertTrue(preserved.contains("\"reasoning_content\":\"Greet politely.\""))
+    }
 }

@@ -425,4 +425,37 @@ class SpokeContextCapacityTest {
         assertTrue(b3.toolCallsTokens > b2.toolCallsTokens)
         assertEquals(2_800, b3.toolsAndSystemTokens + b3.toolCallsTokens + b3.thinkingTokens + b3.conversationTokens)
     }
+
+    @Test
+    fun contextBreakdownExcludesPriorTurnsThinkingWhenPreservationIsOff() {
+        val u1 = MessageNode(id = "u1", sender = "USER", text = "First question")
+        val a1 = MessageNode(
+            id = "a1",
+            sender = "AI",
+            text = "Short answer.",
+            thinkingText = "Very long earlier thinking. ".repeat(200),
+        )
+        val u2 = MessageNode(id = "u2", sender = "USER", text = "Follow up")
+        val a2 = MessageNode(id = "a2", sender = "AI", text = "Second answer.", thinkingText = null)
+
+        val omitted = computeContextBreakdown(
+            activeBranch = listOf(u1, a1, u2, a2),
+            systemPrompt = "System",
+            offeredToolsChars = 400,
+            usedTokens = 500,
+            windowTokens = 8192,
+            includePriorThinking = false,
+        )
+        assertEquals(0, omitted.thinkingTokens)
+
+        val preserved = computeContextBreakdown(
+            activeBranch = listOf(u1, a1, u2, a2),
+            systemPrompt = "System",
+            offeredToolsChars = 400,
+            usedTokens = 500,
+            windowTokens = 8192,
+            includePriorThinking = true,
+        )
+        assertTrue(preserved.thinkingTokens > 0)
+    }
 }

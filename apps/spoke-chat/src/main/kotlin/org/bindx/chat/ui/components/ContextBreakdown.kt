@@ -24,6 +24,7 @@ fun computeContextBreakdown(
     offeredToolsChars: Int,
     usedTokens: Int,
     windowTokens: Int,
+    includePriorThinking: Boolean = true,
 ): ContextTokenBreakdown {
     val safeUsed = usedTokens.coerceAtLeast(0)
     val safeWindow = windowTokens.coerceAtLeast(1)
@@ -46,16 +47,17 @@ fun computeContextBreakdown(
     var thinkingChars = 0L
     var conversationChars = 0L
 
-    for (node in slice) {
+    for ((index, node) in slice.withIndex()) {
+        val countThinking = includePriorThinking || index == slice.lastIndex
         for (round in node.toolRounds) {
             toolCallsChars += (round.name.length + round.arguments.length + round.result.length).toLong()
-            thinkingChars += round.thinking.length.toLong()
+            if (countThinking) thinkingChars += round.thinking.length.toLong()
             conversationChars += round.preface.length.toLong()
         }
         if (node.isGenerating && !node.liveToolName.isNullOrBlank()) {
             toolCallsChars += (node.liveToolName!!.length + (node.liveToolArguments?.length ?: 0)).toLong()
         }
-        thinkingChars += (node.thinkingText?.length ?: 0).toLong()
+        if (countThinking) thinkingChars += (node.thinkingText?.length ?: 0).toLong()
         conversationChars += node.text.length.toLong() +
             node.attachments.sumOf { (it.extractedText?.length ?: 0).toLong() }
     }

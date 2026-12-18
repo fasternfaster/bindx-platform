@@ -66,6 +66,7 @@ internal object ChatToolTranscript {
         documents: DocumentLibrary = DocumentLibrary.EMPTY,
         contextTokens: Int = 0,
         pasteConverted: Boolean = false,
+        preservePriorThinking: Boolean = false,
     ): String {
         val arr = JSONArray()
         val aiNode = tree.nodes[aiNodeId]
@@ -94,7 +95,9 @@ internal object ChatToolTranscript {
             contextNodes.isNotEmpty() && contextNodes[0].route == "Context Memory Anchor" -> listOf(contextNodes[0])
             else -> emptyList()
         }
-        for (node in history) appendHistory(arr, node, clockEnabled, documents, contextTokens, pasteConverted)
+        for (node in history) {
+            appendHistory(arr, node, clockEnabled, documents, contextTokens, pasteConverted, preservePriorThinking)
+        }
         arr.put(
             role(
                 "user",
@@ -110,7 +113,7 @@ internal object ChatToolTranscript {
                 ),
             ),
         )
-        aiNode?.toolRounds?.let { appendRounds(arr, it) }
+        aiNode?.toolRounds?.let { appendRounds(arr, it, preservePriorThinking) }
         // The answer pass only. This line is not stored on the tree.
         if (closingUserLine.isNotBlank()) {
             arr.put(role("user", closingUserLine.trim()))
@@ -125,6 +128,7 @@ internal object ChatToolTranscript {
         documents: DocumentLibrary,
         contextTokens: Int,
         pasteConverted: Boolean,
+        preservePriorThinking: Boolean,
     ) {
         when {
             node.route == "Context Memory Anchor" -> arr.put(role("user", node.text.trim()))
@@ -144,14 +148,23 @@ internal object ChatToolTranscript {
                 ),
             )
             node.sender == "AI" -> {
-                appendRounds(arr, node.toolRounds)
+                appendRounds(arr, node.toolRounds, preservePriorThinking)
                 val answer = plain(node.text)
-                if (answer.isNotBlank()) arr.put(role("assistant", answer))
+                if (answer.isNotBlank()) {
+                    val msg = role("assistant", answer)
+                    if (preservePriorThinking) {
+                        val reasoning = node.thinkingText
+                            ?.let { org.bindx.chat.engine.ConversationEngine.stripThinkingMarkers(it) }
+                            .orEmpty()
+                        if (reasoning.isNotEmpty()) msg.put("reasoning_content", reasoning)
+                    }
+                    arr.put(msg)
+                }
             }
         }
     }
 
-    private fun appendRounds(arr: JSONArray, rounds: List<ToolRound>) {
+    private fun appendRounds(arr: JSONArray, rounds: List<ToolRound>, preservePriorThinking: Boolean) {
         var i = 0
         while (i < rounds.size) {
             val first = rounds[i]
@@ -163,12 +176,12 @@ internal object ChatToolTranscript {
                     j++
                 }
             }
-            appendBatch(arr, batch)
+            appendBatch(arr, batch, preservePriorThinking)
             i += batch.size
         }
     }
 
-    private fun appendBatch(arr: JSONArray, batch: List<ToolRound>) {
+    private fun appendBatch(arr: JSONArray, batch: List<ToolRound>, preservePriorThinking: Boolean) {
         val calls = JSONArray()
         for (round in batch) {
             calls.put(
@@ -188,12 +201,15 @@ internal object ChatToolTranscript {
                     },
             )
         }
-        arr.put(
-            JSONObject()
-                .put("role", "assistant")
-                .put("content", batch.first().preface)
-                .put("tool_calls", calls),
-        )
+        val assistantMsg = JSONObject()
+            .put("role", "assistant")
+            .put("content", batch.first().preface)
+            .put("tool_calls", calls)
+        if (preservePriorThinking) {
+            val reasoning = org.bindx.chat.engine.ConversationEngine.stripThinkingMarkers(batch.first().thinking)
+            if (reasoning.isNotEmpty()) assistantMsg.put("reasoning_content", reasoning)
+        }
+        arr.put(assistantMsg)
         for (round in batch) {
             arr.put(
                 JSONObject()

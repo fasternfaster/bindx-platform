@@ -1264,6 +1264,8 @@ fun ChatScreen(
                         onAutoNameChatsChange = { viewModel.updateAutoNameChats(it) },
                         finishInBackground = viewModel.finishInBackground,
                         onFinishInBackgroundChange = { viewModel.updateFinishInBackground(it) },
+                        preservePriorThinkingMode = viewModel.preservePriorThinkingMode,
+                        onPreservePriorThinkingModeChange = { viewModel.updatePreservePriorThinkingMode(it) },
                         onExportBackup = { uri ->
                             scope.launch {
                                 viewModel.exportChatBackup(uri)

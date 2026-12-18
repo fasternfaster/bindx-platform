@@ -39,6 +39,8 @@ internal object InferenceTurnText {
         documents: DocumentLibrary = DocumentLibrary.EMPTY,
         contextTokens: Int = 0,
         pasteConverted: Boolean = false,
+        preservePriorThinking: Boolean = false,
+        targetModelId: String? = null,
     ): String {
         val aiNode = conversationTree.nodes[aiNodeId]
         val ancestors = mutableListOf<MessageNode>()
@@ -75,7 +77,7 @@ internal object InferenceTurnText {
                         modelUserText(node.text, node.timestamp, clockEnabled, node.attachments, false, documents, contextTokens, pasteConverted, node.quotes),
                     ).append("\n")
                 } else if (node.sender == "AI") {
-                    sb.append(assistantWithToolNotes(node))
+                    sb.append(assistantWithToolNotes(node, preservePriorThinking, targetModelId))
                 }
             }
             sb.append("User: ").append(
@@ -130,23 +132,50 @@ internal object InferenceTurnText {
     }
 
     /** Assistant text plus any tool rounds, so a later tools-off turn still sees the results. */
-    internal fun assistantWithToolNotes(node: MessageNode): String {
+    internal fun assistantWithToolNotes(
+        node: MessageNode,
+        preservePriorThinking: Boolean = false,
+        targetModelId: String? = null,
+    ): String {
         if (node.toolRounds.isEmpty()) {
-            return ConversationEngine.assistantTranscript(sanitizeContextText(node.text), node.thinkingText)
+            return ConversationEngine.assistantTranscript(
+                answer = sanitizeContextText(node.text),
+                thinkingText = node.thinkingText,
+                preservePriorThinking = preservePriorThinking,
+                targetModelId = targetModelId,
+            )
         }
         val sb = StringBuilder()
-        node.toolRounds.forEach { sb.append(toolRoundTranscript(it)) }
+        node.toolRounds.forEach { sb.append(toolRoundTranscript(it, preservePriorThinking, targetModelId)) }
         val answer = sanitizeContextText(node.text).trim()
         if (answer.isNotBlank()) {
-            sb.append(ConversationEngine.assistantTranscript(answer, node.thinkingText))
+            sb.append(
+                ConversationEngine.assistantTranscript(
+                    answer = answer,
+                    thinkingText = node.thinkingText,
+                    preservePriorThinking = preservePriorThinking,
+                    targetModelId = targetModelId,
+                ),
+            )
         }
         return sb.toString()
     }
 
-    private fun toolRoundTranscript(round: ToolRound): String {
+    private fun toolRoundTranscript(
+        round: ToolRound,
+        preservePriorThinking: Boolean = false,
+        targetModelId: String? = null,
+    ): String {
         val sb = StringBuilder()
-        if (round.preface.isNotBlank()) {
-            sb.append(ConversationEngine.assistantTranscript(sanitizeContextText(round.preface), null))
+        if (round.preface.isNotBlank() || (preservePriorThinking && round.thinking.isNotBlank())) {
+            sb.append(
+                ConversationEngine.assistantTranscript(
+                    answer = sanitizeContextText(round.preface),
+                    thinkingText = round.thinking.takeIf { it.isNotBlank() },
+                    preservePriorThinking = preservePriorThinking,
+                    targetModelId = targetModelId,
+                ),
+            )
         }
         sb.append("Assistant: ")
             .append(round.name)

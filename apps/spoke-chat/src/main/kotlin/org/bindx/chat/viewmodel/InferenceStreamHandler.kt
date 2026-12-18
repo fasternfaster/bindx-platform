@@ -87,6 +87,7 @@ internal class InferenceStream(
     val canvasSession: org.bindx.chat.tools.CanvasSession? = null,
     val canvasStorage: org.bindx.chat.tools.CanvasStorage? = null,
     val onCanvasUpdated: ((List<org.bindx.chat.tools.CanvasRevision>) -> Unit)? = null,
+    val preservePriorThinking: Boolean = false,
 ) {
     /** The assistant node this stream opened on. A later ask answer continues on a new node. */
     private val openedAiNode = turn.aiNode
@@ -424,6 +425,7 @@ internal class InferenceStream(
                 library,
                 contextTokens,
                 pasteConverted,
+                preservePriorThinking = preservePriorThinking,
             )
 
             offeredTools.isEmpty() -> null
@@ -437,6 +439,7 @@ internal class InferenceStream(
                 documents = library,
                 contextTokens = contextTokens,
                 pasteConverted = pasteConverted,
+                preservePriorThinking = preservePriorThinking,
             )
         }
         val flatPrompt = if (isImageGen) {
@@ -453,6 +456,8 @@ internal class InferenceStream(
                 library,
                 contextTokens,
                 pasteConverted,
+                preservePriorThinking = preservePriorThinking,
+                targetModelId = chosenModel?.id,
             )
             if (messagesJson == null && aiNode.id == openedAiNode.id && descriptions != null) {
                 org.bindx.chat.engine.ConversationEngine.withPictureDescriptions(rebuilt, descriptions)

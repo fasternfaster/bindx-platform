@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.LocalScopeToggle
 import org.bindx.chat.ui.theme.LocalSpokeColors
@@ -73,6 +74,50 @@ private val API_SEGMENTS = listOf(
         activeText = Color(0xFF90CAF9),
     ),
 )
+
+private val PRESERVE_THINKING_SEGMENTS = listOf(
+    ThreeStateSegment(
+        value = ConversationEngine.PreservePriorThinkingMode.OFF,
+        label = "Off",
+        activeBg = Color(0xFF24303A),
+        activeText = Color(0xFFE0E0E0),
+    ),
+    ThreeStateSegment(
+        value = ConversationEngine.PreservePriorThinkingMode.AUTO,
+        label = "Auto",
+        activeBg = Color(0xFF1E3A5F),
+        activeText = Color(0xFF90CAF9),
+    ),
+    ThreeStateSegment(
+        value = ConversationEngine.PreservePriorThinkingMode.ON,
+        label = "On",
+        activeBg = Color(0xFF16384A),
+        activeText = Color(0xFF80D8FF),
+    ),
+)
+
+/** Compact 3-state pill (`Off / Auto / On`) for prior-turn thinking preservation (`ENG-01.3.6`). */
+@Composable
+internal fun PreservePriorThinkingToggle(
+    value: ConversationEngine.PreservePriorThinkingMode,
+    onValueChange: (ConversationEngine.PreservePriorThinkingMode) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val edgeColor = when (value) {
+        ConversationEngine.PreservePriorThinkingMode.OFF -> Color(0xFF3A4A58)
+        ConversationEngine.PreservePriorThinkingMode.AUTO -> Color(0xFF64B5F6)
+        ConversationEngine.PreservePriorThinkingMode.ON -> Color(0xFF4FC3F7)
+    }
+    ThreeStateSegmentedPill(
+        selectedValue = value,
+        segments = PRESERVE_THINKING_SEGMENTS,
+        edgeColor = edgeColor,
+        onSelect = onValueChange,
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
 
 /**
  * Endpoint-aware toggle for `off / on / local` settings (`SPOKE-19`, `SPOKE-19.1`).
