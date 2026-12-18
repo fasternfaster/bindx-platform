@@ -329,7 +329,7 @@ Conversations are isolated per slot using the canonical composite session key: `
 * The client or engine replays the canonical transcript turns to re-prime the KV state, seamlessly restoring context without disk-persisted tensor cache dependencies.
 
 * **Silent Requests:**
-Requests flagged with `InferenceRequest.silent = true` (e.g. background title generation or routing probes) carry `sessionId` and evaluate against the warm RAM cache without mutating session turn history, appending audit records, or displacing resident conversation states.
+Requests flagged with `InferenceRequest.silent = true` evaluate without mutating session turn history or displacing resident conversation states. Skipping Inspector audit records (`InferenceRequest.writesInspectorRow() == false`) is restricted strictly to `ExecutionMode.PRELOAD` and silent voice detection/transcription turns (`silent && audioMemories.isNotEmpty()`); any other request—even if `silent = true`—still writes an Inspector audit row so apps cannot evade audit logging.
 
 ### RT-04.7 Auxiliary Modalities in Worker
 ###### req-rt-04-7

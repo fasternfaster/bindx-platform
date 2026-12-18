@@ -148,6 +148,13 @@ graph TD
 **Summary:** User Stop Keeps the Partial Reply
 *   **User stop keeps the partial reply ([`SPOKE-01.10`](#req-spoke-01-10)):** When the user stops a text or vision turn, Spoke keeps the answer tokens and the thinking text already on that bubble. It appends `(Generation stopped)` after the partial answer. A turn with no answer yet is that line alone, and its thinking block stays open. The bubble is not an error. A stopped image turn that has no saved file drops the preview link and shows the stop line, because those preview files are deleted. Calling stop again does not stack the line.
 
+### SPOKE-01.11 Auto-generated Session Titles
+###### req-spoke-01-11
+**Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** One-shot pre-turn session naming (`SessionTitleGenerator`, `SessionTitleGeneratorTest`). Audited (`silent = false`); controlled by Settings → Chat → **Auto-name chats** (default on).
+**Summary:** Auto-generated Session Titles from Opening Message
+*   **Auto-generated Session Titles ([`SPOKE-01.11`](#req-spoke-01-11)):** On the opening message of a new chat (`title == "New Chat"`), Spoke Chat immediately sets the truncated prompt fallback title and, when **Settings → Chat → Auto-name chats** (default on, `spoke_chat_prefs` key `auto_name_chats`) is enabled, runs a fast one-shot naming turn (`sessionId = null`, `silent = false` so BindX Inspector always records an audit row, no tools, `maxThoughtTokens = 0`, `thoughtTier = "off"`, `temperature = 0.2`, `maxTokens = 48`) **before** the main conversation prompt starts so it never displaces or invalidates the main chat's KV cache. Text messages (including image-generation prompts and text+attachment messages) name from the prompt text; picture-only opening messages send a fast 512px thumbnail to a vision-capable model (falling back to attachment filenames if none is available). The prompt requests strict JSON (`{"title": "..."}`) in 3–7 sentence-case words matching the user's language; parsing tolerates markdown fences and stray `<think>` tags, strips filler punctuation/`Title:` prefixes, ignores errors/timeouts by keeping the fallback title, and never overwrites a manual rename made in the meantime.
+
 #### Hardware Cascade Logic
 
 1.  **`AUTO` (Default):**

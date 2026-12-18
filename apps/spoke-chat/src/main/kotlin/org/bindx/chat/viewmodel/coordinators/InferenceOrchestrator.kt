@@ -235,7 +235,8 @@ class InferenceOrchestrator(
                 }
             }
 
-        if (conversationTree.title == "New Chat" && rawPrompt.isNotBlank()) {
+        val isNewChat = conversationTree.title == "New Chat"
+        if (isNewChat && rawPrompt.isNotBlank()) {
             val titleSource = if (quotes.isNotEmpty()) {
                 InlineQuoteCodec.expandForModel(rawPrompt, quotes).replace("> ", "").trim()
             } else {
@@ -243,6 +244,7 @@ class InferenceOrchestrator(
             }
             conversationTree.title = titleSource.take(28)
         }
+        val autoNameProvisionalTitle = if (isNewChat) conversationTree.title else null
 
         val aiNode = conversationTree.appendChild(userNode.id, "AI", "")
         aiNode.isGenerating = true
@@ -289,6 +291,7 @@ class InferenceOrchestrator(
             voiceAnswerStream = voiceAnswerStream,
             autoSpeakAnswer = autoSpeakAnswer,
             autoSpeakThinking = autoSpeakThinking,
+            autoNameProvisionalTitle = autoNameProvisionalTitle,
         )
         return true
     }
@@ -341,6 +344,7 @@ class InferenceOrchestrator(
         voiceAnswerStream: Boolean,
         autoSpeakAnswer: Boolean,
         autoSpeakThinking: Boolean,
+        autoNameProvisionalTitle: String? = null,
     ) {
         val effectiveSystemPrompt = promptProvider()
         fun replyNodeId(): String = inferenceCoordinator.replyNodeId ?: aiNodeId
@@ -477,6 +481,11 @@ class InferenceOrchestrator(
                 voiceCoordinator.pushLivePcm(sampleRate, pcm)
             },
             onCompleteStats = onCompleteStats,
+            autoNameProvisionalTitle = autoNameProvisionalTitle,
+            onSessionTitleUpdated = {
+                onSessionSave()
+                onDisplayRefresh()
+            },
         )
     }
 

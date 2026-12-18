@@ -138,6 +138,9 @@ open class InferenceCoordinator(internal val context: Context) {
     /** Opt-in `FINISH_IN_BACKGROUND` (`BACKGROUND_BATCH`) lifecycle mode (`SPOKE-27`, `RT-01.4`). */
     internal var finishInBackground: Boolean = false
 
+    /** Auto-generate a short session title on the opening message (`SPOKE-01.11`). */
+    internal var autoNameChats: Boolean = true
+
     fun cancelActiveJob() {
         activeJob?.cancel()
         activeJob = null
@@ -233,6 +236,10 @@ open class InferenceCoordinator(internal val context: Context) {
         onAudioChunk: ((ByteArray, Int) -> Unit)? = null,
         /** Emits terminal turn stats including active loaded context window & grow notice flag. */
         onCompleteStats: ((org.bindx.core.InferenceStats) -> Unit)? = null,
+        /** Provisional title set for a brand-new chat; non-null triggers one-shot auto-naming (`SPOKE-01.11`). */
+        autoNameProvisionalTitle: String? = null,
+        /** Called when auto-naming replaces the provisional session title. */
+        onSessionTitleUpdated: (() -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
         replyNodeId = aiNodeId
@@ -281,6 +288,19 @@ open class InferenceCoordinator(internal val context: Context) {
         activeJob = scope.launch {
             yield()
             val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
+            if (autoNameChats && autoNameProvisionalTitle != null) {
+                runAutoNameSession(
+                    client = client,
+                    conversationTree = conversationTree,
+                    aiNodeId = aiNodeId,
+                    currentModelName = currentModelName,
+                    availableModels = availableModels,
+                    selectedVisionModelId = selectedVisionModelId,
+                    provisionalTitle = autoNameProvisionalTitle,
+                    onHubParkingStatus = onHubParkingStatus,
+                    onSessionTitleUpdated = { onSessionTitleUpdated?.invoke() },
+                )
+            }
             var forceFullVisionFrames = false
             while (true) {
                 val turn = routeInferenceTurn(

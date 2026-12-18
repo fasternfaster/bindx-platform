@@ -1,6 +1,7 @@
 package org.bindx.runtime.service
 
 import android.os.ParcelFileDescriptor
+import android.os.SharedMemory
 import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.ConcurrentHashMap
@@ -187,7 +188,7 @@ class SessionNamespacingAuditTest {
     }
 
     @Test
-    fun `silent text turn writes no audit row`() = runBlocking {
+    fun `silent text turn without audio still writes audit row`() = runBlocking {
         val audits = mutableListOf<InferenceAuditLog>()
         val worker = mockk<IInferenceWorker>(relaxed = true)
         every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
@@ -202,6 +203,34 @@ class SessionNamespacingAuditTest {
                 modality = "TEXT_LLM",
                 sessionId = "chat-file",
                 silent = true,
+            ),
+            selectedModel = dummyModel(),
+            appInfo = AuthorizedApp("org.bindx.chat", "cert", "Spoke Chat", "TEXT_LLM"),
+            callback = PipedCallback(mockk(relaxed = true), null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertEquals(1, audits.size)
+        assertEquals("silent", audits.first().requestId)
+    }
+
+    @Test
+    fun `silent voice detection turn with audio writes no audit row`() = runBlocking {
+        val audits = mutableListOf<InferenceAuditLog>()
+        val worker = mockk<IInferenceWorker>(relaxed = true)
+        every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+            val cb = invocation.args[3] as IInferenceWorkerCallback
+            cb.onExecutionFinished(1, 5, 20L, """{"responseText":"hello","completionTokens":1}""")
+        }
+        val path = createTextPath(audits, worker)
+        path.execute(
+            request = InferenceRequest(
+                requestId = "silent-voice",
+                prompt = "Transcribe the audio.",
+                modality = "TEXT_LLM",
+                sessionId = null,
+                silent = true,
+                audioMemories = listOf(mockk<SharedMemory>(relaxed = true)),
             ),
             selectedModel = dummyModel(),
             appInfo = AuthorizedApp("org.bindx.chat", "cert", "Spoke Chat", "TEXT_LLM"),

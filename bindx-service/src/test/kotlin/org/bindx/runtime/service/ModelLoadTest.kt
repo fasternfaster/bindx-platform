@@ -1,5 +1,7 @@
 package org.bindx.runtime.service
 
+import android.os.SharedMemory
+import io.mockk.mockk
 import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
@@ -37,8 +39,19 @@ class ModelLoadTest {
     }
 
     @Test
-    fun aSilentTurnDoesNotWriteAnInspectorRow() {
+    fun aSilentTextTurnStillWritesAnInspectorRow() {
         val request = InferenceRequest(requestId = "req-4", prompt = "heard", silent = true)
+        assertTrue(request.writesInspectorRow())
+    }
+
+    @Test
+    fun aSilentVoiceDetectionTurnDoesNotWriteAnInspectorRow() {
+        val request = InferenceRequest(
+            requestId = "req-5",
+            prompt = "Transcribe",
+            silent = true,
+            audioMemories = listOf(mockk<SharedMemory>(relaxed = true)),
+        )
         assertFalse(request.writesInspectorRow())
     }
 }

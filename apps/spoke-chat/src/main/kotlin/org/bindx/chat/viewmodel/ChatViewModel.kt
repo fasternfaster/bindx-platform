@@ -569,6 +569,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var visionLocalTokenBudget: Int by mutableStateOf(0)
     var visionCloudMaxEdge: Int by mutableStateOf(2048)
     var includeTime: Boolean by mutableStateOf(true)
+    var autoNameChats: Boolean by mutableStateOf(true)
     var finishInBackground: Boolean by mutableStateOf(false)
     var verboseTranscript: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
     var expandThinking: LocalScopeToggle by mutableStateOf(LocalScopeToggle.OFF)
@@ -849,6 +850,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
         allowWebInCodePreview = prefs.getBoolean(org.bindx.chat.tools.CanvasSmokePolicy.PREF_ALLOW_WEB_PREVIEW, false)
         refreshCanvasRevisions()
+        autoNameChats = prefs.getBoolean("auto_name_chats", true)
+        inferenceCoordinator.autoNameChats = autoNameChats
         finishInBackground = prefs.getBoolean("finish_in_background", false)
         inferenceCoordinator.finishInBackground = finishInBackground
         autoCompress = prefs.getBoolean("auto_compress", true)
@@ -2653,6 +2656,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun updateAutoNameChats(enabled: Boolean) {
+        autoNameChats = enabled
+        inferenceCoordinator.autoNameChats = enabled
+        prefs.edit().putBoolean("auto_name_chats", enabled).apply()
     }
 
     fun updateFinishInBackground(enabled: Boolean) {

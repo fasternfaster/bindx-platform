@@ -135,6 +135,8 @@ internal fun ChatSettingsSheet(
     onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
+    autoNameChats: Boolean = true,
+    onAutoNameChatsChange: (Boolean) -> Unit = {},
     finishInBackground: Boolean = false,
     onFinishInBackgroundChange: (Boolean) -> Unit = {},
     onExportBackup: (Uri) -> Unit = {},
@@ -446,6 +448,8 @@ internal fun ChatSettingsSheet(
                             onPreservedStepsChange = onPreservedStepsChange,
                             includeTime = includeTime,
                             onIncludeTimeChange = onIncludeTimeChange,
+                            autoNameChats = autoNameChats,
+                            onAutoNameChatsChange = onAutoNameChatsChange,
                             finishInBackground = finishInBackground,
                             onFinishInBackgroundChange = onFinishInBackgroundChange,
                             onExportBackup = onExportBackup,
@@ -713,6 +717,8 @@ private fun ChatBehaviorSettings(
     onPreservedStepsChange: (Int) -> Unit,
     includeTime: Boolean,
     onIncludeTimeChange: (Boolean) -> Unit,
+    autoNameChats: Boolean = true,
+    onAutoNameChatsChange: (Boolean) -> Unit = {},
     finishInBackground: Boolean = false,
     onFinishInBackgroundChange: (Boolean) -> Unit = {},
     onExportBackup: (Uri) -> Unit = {},
@@ -1109,6 +1115,37 @@ private fun ChatBehaviorSettings(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) onRestoreBackup(uri)
+    }
+
+    if (!isSearching || matches.autoNameChats) {
+        val spoke = LocalSpokeColors.current
+        HorizontalDivider(color = spoke.borderSubtle)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = "Auto-name chats",
+                    color = spoke.textPrimary,
+                    fontSize = 14.sp,
+                )
+                InfoIconButton(
+                    title = "Auto-name chats",
+                    infoText = "Generates a short title from your opening message (or picture) in a separate one-shot turn before the main reply starts.",
+                )
+            }
+            CompactSwitch(
+                checked = autoNameChats,
+                onCheckedChange = onAutoNameChatsChange,
+            )
+        }
     }
 
     if (!isSearching) {

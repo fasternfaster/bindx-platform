@@ -95,6 +95,7 @@ internal object SettingsSearch {
         val expandThinking: Boolean,
         val includeTime: Boolean,
         val visionResolution: Boolean = false,
+        val autoNameChats: Boolean = false,
         val persona: Boolean,
     ) {
         val contextAny: Boolean
@@ -104,7 +105,7 @@ internal object SettingsSearch {
             get() = verboseTranscript || expandThinking
 
         val any: Boolean
-            get() = contextAny || toolExecutionAny || visionResolution || persona
+            get() = contextAny || toolExecutionAny || visionResolution || autoNameChats || persona
 
         val count: Int
             get() = listOf(
@@ -115,6 +116,7 @@ internal object SettingsSearch {
                 expandThinking,
                 includeTime,
                 visionResolution,
+                autoNameChats,
                 persona,
             ).count { it }
     }
@@ -485,6 +487,12 @@ internal object SettingsSearch {
                 "High Resolution",
                 "Max Image Edge",
                 "Token Budget",
+            ),
+            autoNameChats = tabMatch || matches(
+                query,
+                "Auto-name chats",
+                "Generate short session title from opening message",
+                "session title",
             ),
             persona = tabMatch || matches(query, *personaFields.toTypedArray()),
         )

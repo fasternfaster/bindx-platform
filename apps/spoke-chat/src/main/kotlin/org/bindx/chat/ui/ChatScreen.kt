@@ -1251,6 +1251,8 @@ fun ChatScreen(
                         onPreservedStepsChange = { viewModel.updatePreservedSteps(it) },
                         includeTime = viewModel.includeTime,
                         onIncludeTimeChange = { viewModel.updateIncludeTime(it) },
+                        autoNameChats = viewModel.autoNameChats,
+                        onAutoNameChatsChange = { viewModel.updateAutoNameChats(it) },
                         finishInBackground = viewModel.finishInBackground,
                         onFinishInBackgroundChange = { viewModel.updateFinishInBackground(it) },
                         onExportBackup = { uri ->
