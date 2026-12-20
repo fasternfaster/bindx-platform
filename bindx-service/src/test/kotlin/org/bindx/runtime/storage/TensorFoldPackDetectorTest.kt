@@ -134,4 +134,90 @@ class TensorFoldPackDetectorTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `detects MiniCPM5-15B sharded, LFM3, Llama, and Inkling2 packs while rejecting unsupported architectures`() {
+        fun makePackFiles(
+            dirKey: String,
+            folderName: String,
+            configJson: String,
+            sharded: Boolean,
+        ): List<ScannedFile> {
+            val out = mutableListOf(
+                ScannedFile(
+                    name = "config.json",
+                    length = 12_000L,
+                    uriString = "file://$dirKey/config.json",
+                    parentDirName = folderName,
+                    dirKey = dirKey,
+                    openStream = { ByteArrayInputStream(configJson.toByteArray()) },
+                ),
+                ScannedFile(
+                    name = "tokenizer.json",
+                    length = 4_000_000L,
+                    uriString = "file://$dirKey/tokenizer.json",
+                    parentDirName = folderName,
+                    dirKey = dirKey,
+                    openStream = { ByteArrayInputStream("{}".toByteArray()) },
+                ),
+            )
+            if (sharded) {
+                out.add(
+                    ScannedFile(
+                        name = "model.safetensors.index.json",
+                        length = 500_000L,
+                        uriString = "file://$dirKey/model.safetensors.index.json",
+                        parentDirName = folderName,
+                        dirKey = dirKey,
+                        openStream = { ByteArrayInputStream("{}".toByteArray()) },
+                    ),
+                )
+                out.add(
+                    ScannedFile(
+                        name = "model-00001-of-00002.safetensors",
+                        length = 5_000_000_000L,
+                        uriString = "file://$dirKey/model-00001-of-00002.safetensors",
+                        parentDirName = folderName,
+                        dirKey = dirKey,
+                        openStream = { ByteArrayInputStream(ByteArray(0)) },
+                    ),
+                )
+            } else {
+                out.add(
+                    ScannedFile(
+                        name = "model.safetensors",
+                        length = 3_500_000_000L,
+                        uriString = "file://$dirKey/model.safetensors",
+                        parentDirName = folderName,
+                        dirKey = dirKey,
+                        openStream = { ByteArrayInputStream(ByteArray(0)) },
+                    ),
+                )
+            }
+            return out
+        }
+
+        val minicpmCfg = """{"architectures":["MiniCPM5MoEForCausalLM"],"max_position_embeddings":32768}"""
+        val lfm3Cfg = """{"architectures":["Lfm3ForCausalLM"],"max_position_embeddings":16384}"""
+        val llamaCfg = """{"architectures":["LlamaForCausalLM"],"max_position_embeddings":8192}"""
+        val inklingCfg = """{"architectures":["Inkling2LoopForConditionalGeneration"],"model_type":"inkling2_loop","max_position_embeddings":32768}"""
+        val gemmaCfg = """{"architectures":["Gemma4ForConditionalGeneration"],"model_type":"gemma4"}"""
+
+        val files =
+            makePackFiles("/sdcard/Models/MiniCPM5-15B", "MiniCPM5-15B", minicpmCfg, sharded = true) +
+                makePackFiles("/sdcard/Models/LFM3-1.7B", "LFM3-1.7B", lfm3Cfg, sharded = false) +
+                makePackFiles("/sdcard/Models/Llama-Dense", "Llama-Dense", llamaCfg, sharded = false) +
+                makePackFiles("/sdcard/Models/Inkling2-Mini", "Inkling2-Mini", inklingCfg, sharded = true) +
+                makePackFiles("/sdcard/Models/Gemma4-Unsupported", "Gemma4-Unsupported", gemmaCfg, sharded = false)
+
+        val packs = TensorFoldPackDetector.detect(files)
+        assertEquals(4, packs.size)
+        val byId = packs.associateBy { it.modelId }
+        assertEquals("minicpm5", byId["tf-minicpm5-15b"]?.family)
+        assertEquals(32768, byId["tf-minicpm5-15b"]?.contextWindow)
+        assertEquals("lfm3", byId["tf-lfm3-1.7b"]?.family)
+        assertEquals("llama", byId["tf-llama-dense"]?.family)
+        assertEquals("inkling2", byId["tf-inkling2-mini"]?.family)
+        assertFalse(byId.containsKey("tf-gemma4-unsupported"))
+    }
 }

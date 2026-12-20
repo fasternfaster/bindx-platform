@@ -25,6 +25,7 @@ enum class LiveModality(val label: String, val pipelineTag: String) {
 enum class LiveFormat(val label: String) {
     GGUF("GGUF"),
     LITERT("LiteRT"),
+    TENSORFOLD("TensorFold"),
     WHISPER("Whisper"),
     SHERPA("Sherpa"),
     PIPER("Piper"),
@@ -77,6 +78,7 @@ internal data class RamCandidate(
     val bytes: Long,
     val path: String,
     val gguf: Boolean,
+    val tensorFold: Boolean = false,
 )
 
 /** Short badge and the sentence shown when that badge is tapped. */
@@ -93,7 +95,7 @@ internal object HubSearch {
     const val EMPTY_PAGE_SKIPS = 2
 
     fun formatsFor(modality: LiveModality): List<LiveFormat> = when (modality) {
-        LiveModality.TEXT -> listOf(LiveFormat.GGUF, LiveFormat.LITERT, LiveFormat.ALL)
+        LiveModality.TEXT -> listOf(LiveFormat.GGUF, LiveFormat.LITERT, LiveFormat.TENSORFOLD, LiveFormat.ALL)
         LiveModality.VISION -> listOf(LiveFormat.GGUF, LiveFormat.LITERT, LiveFormat.LFM3, LiveFormat.ALL)
         LiveModality.STT -> listOf(LiveFormat.WHISPER, LiveFormat.SHERPA, LiveFormat.ALL)
         LiveModality.TTS -> listOf(LiveFormat.PIPER, LiveFormat.LFM3, LiveFormat.ALL)
@@ -115,6 +117,11 @@ internal object HubSearch {
                 pageUrl(query, litertFilter = "litert-lm"),
                 pageUrl(query, litertFilter = "litertlm"),
             )
+        }
+        if (query.format == LiveFormat.TENSORFOLD && typed.isEmpty()) {
+            return listOf("MiniCPM5", "Qwen4", "LFM3", "Inkling").map { term ->
+                pageUrl(query.copy(search = term))
+            }
         }
         if (query.modality == LiveModality.VISION && query.format == LiveFormat.GGUF && typed.isEmpty()) {
             return listOf(
@@ -151,6 +158,7 @@ internal object HubSearch {
             when (query.format) {
                 LiveFormat.GGUF -> params += "filter=gguf"
                 LiveFormat.LITERT -> params += "filter=${encode(litertFilter)}"
+                LiveFormat.TENSORFOLD -> params += "filter=safetensors"
                 LiveFormat.WHISPER -> params += "filter=${encode("whisper.cpp")}"
                 LiveFormat.SHERPA -> params += "filter=sherpa-onnx"
                 LiveFormat.PIPER -> params += "filter=piper"
@@ -523,7 +531,7 @@ internal object HubSearch {
             val path = repoPath(variant.downloadUrl)
             if (path.isEmpty() || isGgufPath(path)) continue
             val bytes = weightBytes(applyFileSizes(listOf(variant), sizes).single())
-            if (bytes > 0L) candidates += RamCandidate(bytes, path, false)
+            if (bytes > 0L) candidates += RamCandidate(bytes, path, gguf = false, tensorFold = variant.format == "TensorFold")
         }
         return candidates.sortedBy { it.bytes }
     }
@@ -574,10 +582,11 @@ internal object HubSearch {
         val reads = mutableListOf<Pair<Long, WeightClass>>()
         val kinds = linkedMapOf<String, WeightKind>()
         for (candidate in candidates) {
-            val weight = if (candidate.gguf) classOf(candidate.path) else WeightClass(WeightKind.TEXT_MODEL)
-            reads += candidate.bytes to weight
+            val weight = if (candidate.gguf || candidate.tensorFold) classOf(candidate.path) else WeightClass(WeightKind.TEXT_MODEL)
+            val effectiveBytes = if (weight.ramEstimateBytes > 0L) weight.ramEstimateBytes else candidate.bytes
+            reads += effectiveBytes to weight
             kinds[candidate.path] = weight.kind
-            if (walk.add(candidate.bytes, weight.kind)) break
+            if (walk.add(effectiveBytes, weight.kind)) break
         }
         val over = walk.fit() == RamFit.OVER
         if (over && !includeExcluded) return null
@@ -919,6 +928,43 @@ internal object HubSearch {
                     packageFiles = packPaths.map { PackageFile(it, resolveUrl(repoId, it)) },
                 )
             }
+            val configPath = bases["config.json"]
+            val safetensorsPaths = paths.filter { it.substringAfterLast('/').lowercase().endsWith(".safetensors") }
+            val compatPrefix = "${if (dir.isEmpty()) "" else "$dir/"}tokenizer-compat/"
+            val compatFiles = files.filter { it.startsWith(compatPrefix, ignoreCase = true) }
+            val hasTokenizer = "tokenizer.json" in bases ||
+                compatFiles.any { it.substringAfterLast('/').equals("tokenizer.json", ignoreCase = true) }
+            if (configPath != null && safetensorsPaths.isNotEmpty() && hasTokenizer) {
+                val allowedMeta = setOf(
+                    "config.json",
+                    "model.safetensors.index.json",
+                    "hf_quant_config.json",
+                    "generation_config.json",
+                    "tokenizer.json",
+                    "tokenizer_config.json",
+                    "chat_template.jinja",
+                    "special_tokens_map.json",
+                    "vocab.json",
+                    "merges.txt",
+                    "tokenizer.model",
+                )
+                val metaPaths = paths.filter { it.substringAfterLast('/').lowercase() in allowedMeta }
+                val packPaths = (listOf(configPath) + metaPaths + compatFiles + safetensorsPaths).distinct()
+                val dirPrefixLower = if (dir.isEmpty()) "" else "${dir.lowercase()}/"
+                variants.removeAll { existing ->
+                    existing.format == "Safetensors" &&
+                        repoPath(existing.downloadUrl).lowercase().let { p ->
+                            if (dirPrefixLower.isEmpty()) '/' !in p else p.startsWith(dirPrefixLower) && '/' !in p.removePrefix(dirPrefixLower)
+                        }
+                }
+                variants += ModelVariant(
+                    quant = "TensorFold",
+                    format = "TensorFold",
+                    sizeText = "",
+                    downloadUrl = resolveUrl(repoId, configPath),
+                    packageFiles = packPaths.map { PackageFile(it, resolveUrl(repoId, it)) },
+                )
+            }
         }
     }
 
@@ -1078,6 +1124,7 @@ internal object HubSearch {
             val path = repoPath(variant.downloadUrl)
             val group = groups.firstOrNull { path in it }
             if (group == null) {
+                if (variant.format == "TensorFold" && kinds[path] == WeightKind.OTHER) continue
                 shown += variant
                 continue
             }

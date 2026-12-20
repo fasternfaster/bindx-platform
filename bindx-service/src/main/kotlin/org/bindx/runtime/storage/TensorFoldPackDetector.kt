@@ -15,29 +15,40 @@ internal data class TensorFoldPackInfo(
 )
 
 /**
- * Detects multi-file HuggingFace safetensors / NVFP4 directories compatible with
- * TensorFold Vulkan (`ENG-01.9.2`), summing shard bytes and suppressing individual
- * shard files from emitting separate catalog rows.
+ * Detects HuggingFace safetensors directories compatible with TensorFold Vulkan (`ENG-01.9.2`,
+ * `android-0.6`: Qwen 4 MoE, MiniCPM5-15B MoE, Inkling 2 Mini EXL3, LFM3-1.7B, MiniCPM5-2B / Llama),
+ * summing shard bytes and suppressing individual shard files from emitting separate catalog rows.
  */
 internal object TensorFoldPackDetector {
     private const val CONFIG_FILE = "config.json"
     private const val INDEX_FILE = "model.safetensors.index.json"
-    private const val QUANT_CONFIG_FILE = "hf_quant_config.json"
     private const val TOKENIZER_FILE = "tokenizer.json"
 
-    fun isTensorFoldConfigJson(rawJson: String): Boolean = runCatching {
+    fun detectFamily(rawJson: String): String? = runCatching {
         val obj = JSONObject(rawJson)
-        if (obj.optString("model_type").equals("qwen4_moe", ignoreCase = true)) {
-            return@runCatching true
+        val modelType = obj.optString("model_type").lowercase()
+        when (modelType) {
+            "qwen4_moe" -> return@runCatching "qwen4"
+            "minicpm5_moe" -> return@runCatching "minicpm5"
+            "inkling2_loop" -> return@runCatching "inkling2"
         }
-        val archs = obj.optJSONArray("architectures") ?: return@runCatching false
+        val archs = obj.optJSONArray("architectures") ?: return@runCatching null
         for (i in 0 until archs.length()) {
-            if (archs.optString(i).equals("Qwen4MoeForConditionalGeneration", ignoreCase = true)) {
-                return@runCatching true
+            val arch = archs.optString(i)
+            when {
+                arch.equals("Qwen4MoeForConditionalGeneration", ignoreCase = true) -> return@runCatching "qwen4"
+                arch.equals("MiniCPM5MoEForCausalLM", ignoreCase = true) -> return@runCatching "minicpm5"
+                arch.equals("Inkling2LoopForConditionalGeneration", ignoreCase = true) -> return@runCatching "inkling2"
+                arch.equals("Lfm3ForCausalLM", ignoreCase = true) -> return@runCatching "lfm3"
+                arch.equals("LlamaForCausalLM", ignoreCase = true) -> {
+                    return@runCatching if (modelType.contains("minicpm")) "minicpm5" else "llama"
+                }
             }
         }
-        false
-    }.getOrDefault(false)
+        null
+    }.getOrNull()
+
+    fun isTensorFoldConfigJson(rawJson: String): Boolean = detectFamily(rawJson) != null
 
     fun extractContextWindow(rawJson: String): Int = runCatching {
         val obj = JSONObject(rawJson)
@@ -59,13 +70,10 @@ internal object TensorFoldPackDetector {
             if (dirKey.isBlank() || dirKey in normalizedClaimed) continue
             val configFile = files.firstOrNull { it.name.equals(CONFIG_FILE, ignoreCase = true) } ?: continue
 
-            val hasIndexOrQuant =
+            val hasWeights =
                 files.any { it.name.equals(INDEX_FILE, ignoreCase = true) } ||
-                    (
-                        files.any { it.name.equals(QUANT_CONFIG_FILE, ignoreCase = true) } &&
-                            files.any { it.name.endsWith(".safetensors", ignoreCase = true) }
-                        )
-            if (!hasIndexOrQuant) continue
+                    files.any { it.name.endsWith(".safetensors", ignoreCase = true) }
+            if (!hasWeights) continue
 
             val compatDirKey = "$dirKey/tokenizer-compat"
             val compatFiles = byDir[compatDirKey].orEmpty()
@@ -77,15 +85,16 @@ internal object TensorFoldPackDetector {
             val configText = runCatching {
                 configFile.openStream()?.bufferedReader()?.use { it.readText() }
             }.getOrNull().orEmpty()
-            if (configText.isBlank() || !isTensorFoldConfigJson(configText)) continue
+            val family = if (configText.isNotBlank()) detectFamily(configText) else null
+            if (family == null) continue
 
             val allPackFiles = (files + compatFiles).distinctBy { it.uriString }
             val folderName = configFile.parentDirName?.takeIf { it.isNotBlank() }
-                ?: dirKey.substringAfterLast('/').ifBlank { "Qwen4-MoE-TensorFold" }
+                ?: dirKey.substringAfterLast('/').ifBlank { "TensorFold-Model" }
             val sanitizedId = folderName.lowercase()
                 .replace(Regex("[^a-z0-9._-]+"), "-")
                 .trim('-')
-                .ifBlank { "qwen4-tensorfold" }
+                .ifBlank { "tensorfold-model" }
 
             packs.add(
                 TensorFoldPackInfo(
@@ -96,7 +105,7 @@ internal object TensorFoldPackDetector {
                     primaryFileUri = configFile.uriString,
                     totalSize = allPackFiles.sumOf { it.length },
                     contextWindow = extractContextWindow(configText),
-                    family = "qwen4",
+                    family = family,
                     componentUris = allPackFiles.map { it.uriString }.toSet(),
                 ),
             )

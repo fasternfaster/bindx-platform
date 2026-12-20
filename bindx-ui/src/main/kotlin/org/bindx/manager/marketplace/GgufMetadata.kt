@@ -39,6 +39,7 @@ internal data class WeightClass(
     val kind: WeightKind,
     val architecture: String = "",
     val unsupportedArchitecture: Boolean = false,
+    val ramEstimateBytes: Long = 0L,
 )
 
 internal object GgufMetadata {

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Cross-compiles libtensorfold_vulkan.so (arm64-v8a, Android API 28, 16 KB page-aligned)
-    from ThinkOffApp/TensorFold (branch android-0.4.2, Apache-2.0) and places it into
+    from ThinkOffApp/TensorFold (branch android-0.6, Apache-2.0) and places it into
     engine-tensorfold/src/main/jniLibs/arm64-v8a/.
 #>
 param(
@@ -39,7 +39,12 @@ New-Item -ItemType Directory -Force -Path $SpvDir | Out-Null
 
 Get-ChildItem -Path $ShaderDir -Filter "*.comp" | ForEach-Object {
     $spv = Join-Path $SpvDir ($_.BaseName + ".spv")
-    & $Glslc "--target-env=vulkan1.2" "-O" $_.FullName "-o" $spv
+    # Dense engine shaders (dn_*) must be compiled without glslc -O (upstream toolchain.sh rule)
+    if ($_.BaseName -like "dn_*") {
+        & $Glslc "--target-env=vulkan1.2" $_.FullName "-o" $spv
+    } else {
+        & $Glslc "--target-env=vulkan1.2" "-O" $_.FullName "-o" $spv
+    }
     if ($LASTEXITCODE -ne 0) { throw "glslc failed on $($_.Name)" }
 }
 

@@ -29,10 +29,11 @@ internal object TensorFoldPackPath {
         if (!dir.isDirectory) return false
         val configFile = File(dir, "config.json")
         if (!configFile.isFile) return false
-        val hasIndexOrQuant =
+        val hasWeights =
             File(dir, "model.safetensors.index.json").isFile ||
-                File(dir, "hf_quant_config.json").isFile
-        if (!hasIndexOrQuant) return false
+                File(dir, "hf_quant_config.json").isFile ||
+                dir.listFiles()?.any { it.isFile && it.name.endsWith(".safetensors", ignoreCase = true) } == true
+        if (!hasWeights) return false
         val hasTokenizer =
             File(dir, "tokenizer.json").isFile ||
                 File(dir, "tokenizer-compat/tokenizer.json").isFile

@@ -35,6 +35,7 @@ object HuggingFaceMarketplace {
     private val headerCache = ConcurrentHashMap<String, ProjectorHeader>()
     private val modelHeaderCache = ConcurrentHashMap<String, ModelHeader>()
     private val weightKindCache = ConcurrentHashMap<String, WeightClass>()
+    private val tensorFoldConfigCache = ConcurrentHashMap<String, WeightClass>()
     private val litertCache = ConcurrentHashMap<String, LitertSections>()
     private val modalityCache = ConcurrentHashMap<String, List<String>>()
     private const val GGUF_PREFIX_BYTES = 1024 * 1024
@@ -276,13 +277,14 @@ object HuggingFaceMarketplace {
         val kinds = linkedMapOf<String, WeightClass>()
         for (candidate in HubSearch.ramCandidates(repoId, sizes, deviceSoc)) {
             coroutineContext.ensureActive()
-            val weight = if (candidate.gguf) {
-                readWeightClass(HubSearch.resolveUrl(repoId, candidate.path))
-            } else {
-                WeightClass(WeightKind.TEXT_MODEL)
+            val weight = when {
+                candidate.gguf -> readWeightClass(HubSearch.resolveUrl(repoId, candidate.path))
+                candidate.tensorFold -> readTensorFoldConfigClass(HubSearch.resolveUrl(repoId, candidate.path), candidate.bytes)
+                else -> WeightClass(WeightKind.TEXT_MODEL)
             }
+            val effectiveBytes = if (weight.ramEstimateBytes > 0L) weight.ramEstimateBytes else candidate.bytes
             kinds[candidate.path] = weight
-            if (walk.add(candidate.bytes, weight.kind)) break
+            if (walk.add(effectiveBytes, weight.kind)) break
         }
         return kinds
     }
@@ -303,6 +305,21 @@ object HuggingFaceMarketplace {
             WeightClass(WeightKind.UNKNOWN)
         }
         if (weight.kind != WeightKind.UNKNOWN) weightKindCache[clean] = weight
+        weight
+    }
+
+    internal suspend fun readTensorFoldConfigClass(url: String, diskBytes: Long): WeightClass = withContext(Dispatchers.IO) {
+        val clean = url.trim()
+        if (clean.isBlank()) return@withContext WeightClass(WeightKind.UNKNOWN)
+        tensorFoldConfigCache["$clean#$diskBytes"]?.let { return@withContext it }
+        val weight = try {
+            TensorFoldConfigCheck.classify(httpGet(clean), diskBytes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            WeightClass(WeightKind.UNKNOWN)
+        }
+        if (weight.kind != WeightKind.UNKNOWN) tensorFoldConfigCache["$clean#$diskBytes"] = weight
         weight
     }
 
