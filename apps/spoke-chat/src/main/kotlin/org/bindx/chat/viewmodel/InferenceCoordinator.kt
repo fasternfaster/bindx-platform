@@ -61,6 +61,7 @@ import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolApproval
 import org.bindx.chat.tools.ToolAudit
 import org.bindx.chat.tools.ToolCallGate
+import org.bindx.chat.tools.ToolDiscovery
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolLoopDecision
 import org.bindx.chat.tools.ToolRound
@@ -384,6 +385,7 @@ open class InferenceCoordinator(internal val context: Context) {
                 var retryColdMedia = false
                 try {
                     var executed = 0
+                    var discoveryCalls = 0
                     var answerOnly = false
                     var security = TurnSecurityState()
                     while (true) {
@@ -480,10 +482,14 @@ open class InferenceCoordinator(internal val context: Context) {
                                         mcpServers = currentMcpServers,
                                         mcpStates = currentMcpStates,
                                         localModel = turnIsLocal,
+                                        deferredTools = stream.deferredTools,
+                                        unlockedDeferredNames = stream.unlockedDeferredTools,
+                                        argumentsJson = c.arguments,
                                     )
                                     if (gate == null && (
                                             SpokeTools.leavesPhone(c.name) ||
-                                                stream.offeredTools.any { it.functionName == c.name && it.leavesPhone }
+                                                stream.offeredTools.any { it.functionName == c.name && it.leavesPhone } ||
+                                                stream.deferredTools.any { it.functionName == c.name && it.leavesPhone }
                                             )
                                     ) {
                                         stream.aiNode.usedWeb = true
@@ -494,15 +500,37 @@ open class InferenceCoordinator(internal val context: Context) {
                                 stream.onDisplayRefresh()
 
                                 suspend fun executeBatchCall(call: ParsedToolCall): ToolRun {
-                                    val gate = ToolCallGate.check(
-                                        callName = call.name,
-                                        offeredTools = stream.offeredTools,
-                                        settings = currentSettings,
-                                        mcpServers = currentMcpServers,
-                                        mcpStates = currentMcpStates,
-                                        localModel = turnIsLocal,
-                                    )
+                                    val gate = synchronized(stream.unlockedDeferredTools) {
+                                        ToolCallGate.check(
+                                            callName = call.name,
+                                            offeredTools = stream.offeredTools,
+                                            settings = currentSettings,
+                                            mcpServers = currentMcpServers,
+                                            mcpStates = currentMcpStates,
+                                            localModel = turnIsLocal,
+                                            deferredTools = stream.deferredTools,
+                                            unlockedDeferredNames = stream.unlockedDeferredTools,
+                                            argumentsJson = call.arguments,
+                                        )
+                                    }
                                     if (gate != null) return gate
+                                    if (call.name == ToolDiscovery.LOAD_TOOLS_FUNCTION_NAME) {
+                                        return synchronized(stream.unlockedDeferredTools) {
+                                            if (discoveryCalls >= ToolDiscovery.MAX_DISCOVERY_ROUNDS) {
+                                                ToolRun(
+                                                    "Error: Discovery limit reached (${ToolDiscovery.MAX_DISCOVERY_ROUNDS} calls). Call one of the loaded tools or answer directly.",
+                                                    error = true,
+                                                )
+                                            } else {
+                                                discoveryCalls++
+                                                ToolDiscovery.executeLoadTools(
+                                                    argumentsJson = call.arguments,
+                                                    deferredTools = stream.deferredTools,
+                                                    unlockedOut = stream.unlockedDeferredTools,
+                                                )
+                                            }
+                                        }
+                                    }
                                     return try {
                                         runApproved(call.name, call.arguments, security) { name, arguments ->
                                             val matchedSkill = if (
@@ -699,8 +727,8 @@ open class InferenceCoordinator(internal val context: Context) {
                                     }
                                 }
                                 stream.onDisplayRefresh()
-                                stream.refreshVisionTools(client)
-                                executed += decision.calls.size
+                                stream.refreshTurnTools(client)
+                                executed += decision.calls.count { it.name != ToolDiscovery.LOAD_TOOLS_FUNCTION_NAME }
                                 answerOnly = stream.maxToolRounds > SpokeTools.UNLIMITED_ROUNDS &&
                                     executed >= stream.maxToolRounds
                                 continue
@@ -712,10 +740,16 @@ open class InferenceCoordinator(internal val context: Context) {
                                 mcpServers = mcpManager?.servers().orEmpty(),
                                 mcpStates = mcpManager?.states().orEmpty(),
                                 localModel = turnIsLocal,
+                                deferredTools = stream.deferredTools,
+                                unlockedDeferredNames = stream.unlockedDeferredTools,
+                                argumentsJson = decision.call.arguments,
                             )
                             if (gateRejection == null && (
                                     SpokeTools.leavesPhone(decision.call.name) ||
                                         stream.offeredTools.any {
+                                            it.functionName == decision.call.name && it.leavesPhone
+                                        } ||
+                                        stream.deferredTools.any {
                                             it.functionName == decision.call.name && it.leavesPhone
                                         }
                                 )
@@ -751,6 +785,7 @@ open class InferenceCoordinator(internal val context: Context) {
                                 AskFollowUp.Continued -> {
                                     // The choice is a new user turn. The next reply has its own tool budget.
                                     executed = 0
+                                    discoveryCalls = 0
                                     answerOnly = false
                                     security = TurnSecurityState()
                                     continue
@@ -774,6 +809,22 @@ open class InferenceCoordinator(internal val context: Context) {
                                 try {
                                     runApproved(decision.call.name, decision.call.arguments, security) { name, arguments ->
                                         when (name) {
+                                            ToolDiscovery.LOAD_TOOLS_FUNCTION_NAME -> {
+                                                if (discoveryCalls >= ToolDiscovery.MAX_DISCOVERY_ROUNDS) {
+                                                    ToolRun(
+                                                        "Error: Discovery limit reached (${ToolDiscovery.MAX_DISCOVERY_ROUNDS} calls). Call one of the loaded tools or answer directly.",
+                                                        error = true,
+                                                    )
+                                                } else {
+                                                    discoveryCalls++
+                                                    ToolDiscovery.executeLoadTools(
+                                                        argumentsJson = arguments,
+                                                        deferredTools = stream.deferredTools,
+                                                        unlockedOut = stream.unlockedDeferredTools,
+                                                    )
+                                                }
+                                            }
+
                                             SpokeTools.GENERATE_IMAGE.functionName -> {
                                                 val imageModel = PictureTools.imageModel(availableModels, selectedImageGenModelId)
                                                 if (imageModel == null) {
@@ -1051,8 +1102,10 @@ open class InferenceCoordinator(internal val context: Context) {
                                 )
                             }
                             stream.onDisplayRefresh()
-                            stream.refreshVisionTools(client)
-                            executed++
+                            stream.refreshTurnTools(client)
+                            if (decision.call.name != ToolDiscovery.LOAD_TOOLS_FUNCTION_NAME) {
+                                executed++
+                            }
                             // One more generation writes the answer. It does not count as a tool round.
                             answerOnly = stream.maxToolRounds > SpokeTools.UNLIMITED_ROUNDS &&
                                 executed >= stream.maxToolRounds

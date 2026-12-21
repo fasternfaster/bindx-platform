@@ -27,6 +27,8 @@ import org.bindx.chat.tools.SpokeSkill
 import org.bindx.chat.tools.SpokeSkills
 import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolCallGate
+import org.bindx.chat.tools.ToolDiscovery
 import org.bindx.chat.tools.ToolLoop
 import org.bindx.chat.tools.ToolSupport
 import org.bindx.chat.tools.VisionZoomSession
@@ -140,6 +142,9 @@ internal class InferenceStream(
     var gotComplete = false
     var gotError = false
     var offeredTools: List<OfferedTool> = emptyList()
+    var deferredTools: List<OfferedTool> = emptyList()
+    var deferredCatalogPrompt: String = ""
+    val unlockedDeferredTools: MutableSet<String> = LinkedHashSet()
     var apiOnlyToolsNote: String = ""
     var maxToolRounds: Int = SpokeTools.DEFAULT_MAX_ROUNDS
     var pendingToolCallsJson: String = ""
@@ -239,6 +244,8 @@ internal class InferenceStream(
         val masterActive = SpokeTools.isMasterActive(settings, isLocalModel)
         if (!masterActive || isImageGen || requestAudio.isNotEmpty()) {
             offeredTools = emptyList()
+            deferredTools = emptyList()
+            deferredCatalogPrompt = ""
         } else {
             val resident = if (model == null || model.isCloud || !ToolSupport.isGguf(model)) {
                 -1
@@ -250,6 +257,11 @@ internal class InferenceStream(
             }
             val store = documentStore()
             val documentsInChat = DocumentPrompt.idsIn(conversationTree).any { store.exists(it) }
+            val pagesOpenedInChat = hasSuccessfulToolInBranch(SpokeTools.OPEN_PAGE.functionName)
+            val canvasActiveInChat = canvasSession?.activeContextLine() != null
+            val viewedPageActive = aiNode.toolRounds.any {
+                it.name == SpokeTools.VIEW_PAGE.functionName && !it.error
+            }
             val skillTools = SpokeSkills.offeredTools(
                 skills = skills,
                 masterEnabled = masterActive && SpokeSkills.readMasterMode(prefs).isActive(isLocalModel),
@@ -260,7 +272,7 @@ internal class InferenceStream(
                 hasDownscaledImage = visionZoomSession?.hasDownscaledImages() == true,
                 hasZoomedView = visionZoomSession?.hasZoomedViews() == true,
             )
-            offeredTools = ToolSupport.toolsForTurn(
+            val allTurnTools = ToolSupport.toolsForTurn(
                 model,
                 settings,
                 resident,
@@ -268,7 +280,19 @@ internal class InferenceStream(
                 factsInPrompt,
                 documentsInChat,
                 extraTools = skillTools + mcpTools + platformTools,
+                pagesOpenedInChat = pagesOpenedInChat,
+                canvasActiveInChat = canvasActiveInChat,
+                viewedPageActive = viewedPageActive,
             )
+            val partition = ToolDiscovery.partition(
+                allEnabled = allTurnTools,
+                discoveryEnabled = settings.deferredDiscovery.isActive(isLocalModel),
+                unlockedNames = unlockedDeferredTools,
+                promoteUnlockedToEager = !isLocalModel,
+            )
+            offeredTools = partition.eagerTools
+            deferredTools = partition.deferredTools
+            deferredCatalogPrompt = partition.catalogPrompt
         }
         apiOnlyToolsNote = if (!isImageGen && nativeFrames.isEmpty() && requestAudio.isEmpty()) {
             val apiOnly = ApiOnlyToolsPrompt.collect(
@@ -291,6 +315,21 @@ internal class InferenceStream(
     fun refreshVisionTools(client: BindXClient) {
         if (visionZoomSession == null) return
         configureTools(client, lastPictures, lastSkills, lastMcpTools, lastMcpServers, lastMcpStates, lastPlatformTools)
+    }
+
+    fun refreshTurnTools(client: BindXClient) {
+        configureTools(client, lastPictures, lastSkills, lastMcpTools, lastMcpServers, lastMcpStates, lastPlatformTools)
+    }
+
+    private fun hasSuccessfulToolInBranch(functionName: String): Boolean {
+        if (aiNode.toolRounds.any { it.name == functionName && !it.error }) return true
+        var currId = aiNode.parentId
+        while (currId != null) {
+            val node = conversationTree.nodes[currId] ?: break
+            if (node.toolRounds.any { it.name == functionName && !it.error }) return true
+            currId = node.parentId
+        }
+        return false
     }
 
     private fun documentStore() = DocumentStore(context.filesDir)
@@ -402,7 +441,12 @@ internal class InferenceStream(
         } else {
             ""
         }
-        val modelSystem = listOf(baseModelSystem.trim(), if (!isImageGen) apiOnlyToolsNote.trim() else "", canvasNote)
+        val modelSystem = listOf(
+            baseModelSystem.trim(),
+            if (!isImageGen) apiOnlyToolsNote.trim() else "",
+            canvasNote,
+            if (!isImageGen && !answerOnly) deferredCatalogPrompt else "",
+        )
             .filter { it.isNotEmpty() }
             .joinToString("\n")
         val effectiveSystemPrompt = if (isImageGen) {

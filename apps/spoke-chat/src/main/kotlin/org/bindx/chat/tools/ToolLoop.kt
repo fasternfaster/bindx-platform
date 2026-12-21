@@ -499,6 +499,9 @@ internal object ToolSupport {
         factsInPrompt: Boolean = false,
         documentsInChat: Boolean = false,
         extraTools: List<OfferedTool> = emptyList(),
+        pagesOpenedInChat: Boolean = true,
+        canvasActiveInChat: Boolean = true,
+        viewedPageActive: Boolean = true,
     ): List<OfferedTool> {
         val isLocalModel = model?.isCloud != true
         val builtIns = SpokeTools.offered(
@@ -509,6 +512,9 @@ internal object ToolSupport {
             contextTokens = model?.contextWindow ?: 0,
             localModel = isLocalModel,
             documentsInChat,
+            pagesOpenedInChat = pagesOpenedInChat,
+            canvasActiveInChat = canvasActiveInChat,
+            viewedPageActive = viewedPageActive,
         )
         val masterActive = SpokeTools.isMasterActive(settings, isLocalModel)
         val seen = builtIns.mapTo(HashSet()) { it.functionName }

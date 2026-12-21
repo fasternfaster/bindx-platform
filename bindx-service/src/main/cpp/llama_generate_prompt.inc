@@ -222,6 +222,7 @@
     double prefill_ms = 0.0;
     MediaEvalStats media_stats;
     if (!frame_bitmaps.empty()) {
+        g_kv_tokens.clear();
         std::shared_lock<std::shared_mutex> mtmd_lock(g_mtmd_mutex);
         if (g_active.mtmd == nullptr) return JNI_FALSE;
         const char* marker = mtmd_get_marker(g_active.mtmd);
@@ -278,22 +279,58 @@
     __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt tokenized into %d tokens. First tokens: [%s]", n_tokens, token_ids_str.c_str());
     __android_log_print(ANDROID_LOG_INFO, TAG, "Formatted prompt prefix (first 120 chars): '%s'", formatted_prompt.substr(0, 120).c_str());
 
-    // Clear KV memory before evaluating a new prompt. A warm suffix keeps the cache.
+    // Tool stops are checked on the plain sample loop. MTP would skip that check.
+    const bool use_mtp = g_active.spec != nullptr && jmixed_audio != JNI_TRUE && n_tokens > 0 && tools_json.empty();
+    size_t lcp_reused = 0;
+
+    // Reuse cached KV prefix when possible on non-warm structured/tool turns; otherwise clear KV.
     if (!warm) {
         ScopedGpuComputeLock gpu(LockRole::Chat);
         llama_memory_t mem = llama_get_memory(g_active.ctx);
-        if (mem) {
-            llama_memory_clear(mem, true);
-        }
-        // Gemma 4 MTP shares the target KV, so the clear above covers it. A separate draft cache is cleared too.
-        if (g_active.draft_ctx != nullptr) {
-            llama_memory_t draft_mem = llama_get_memory(g_active.draft_ctx);
-            if (draft_mem != nullptr && draft_mem != mem) {
-                llama_memory_clear(draft_mem, true);
+        if (!use_mtp && jmixed_audio != JNI_TRUE && !g_kv_tokens.empty() && mem != nullptr) {
+            const size_t max_common = std::min(g_kv_tokens.size(), prompt_tokens.size());
+            size_t lcp = 0;
+            while (lcp < max_common && g_kv_tokens[lcp] == prompt_tokens[lcp]) {
+                ++lcp;
+            }
+            // Must evaluate at least 1 suffix token so logits are produced for sampling.
+            if (lcp == prompt_tokens.size() && lcp > 0) {
+                --lcp;
+            }
+            const llama_pos pos_max = llama_memory_seq_pos_max(mem, 0);
+            const bool kv_matches = pos_max + 1 == static_cast<llama_pos>(g_kv_tokens.size());
+            if (lcp > 0 && kv_matches && llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(lcp), -1)) {
+                bool draft_ok = true;
+                if (g_active.draft_ctx != nullptr) {
+                    llama_memory_t draft_mem = llama_get_memory(g_active.draft_ctx);
+                    if (draft_mem != nullptr && draft_mem != mem) {
+                        draft_ok = llama_memory_seq_rm(draft_mem, 0, static_cast<llama_pos>(lcp), -1);
+                    }
+                }
+                if (draft_ok) {
+                    lcp_reused = lcp;
+                    context_base = static_cast<int>(lcp);
+                    __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_LCP_HIT reused=%zu suffix=%zu total=%d",
+                                        lcp_reused, prompt_tokens.size() - lcp_reused, n_tokens);
+                }
             }
         }
-        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_PREFILL");
+        if (lcp_reused == 0) {
+            g_kv_tokens.clear();
+            if (mem) {
+                llama_memory_clear(mem, true);
+            }
+            // Gemma 4 MTP shares the target KV, so the clear above covers it. A separate draft cache is cleared too.
+            if (g_active.draft_ctx != nullptr) {
+                llama_memory_t draft_mem = llama_get_memory(g_active.draft_ctx);
+                if (draft_mem != nullptr && draft_mem != mem) {
+                    llama_memory_clear(draft_mem, true);
+                }
+            }
+            __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_PREFILL");
+        }
     } else {
+        g_kv_tokens.clear();
         llama_memory_t mem = llama_get_memory(g_active.ctx);
         if (mem) {
             llama_pos pos = llama_memory_seq_pos_max(mem, 0);
@@ -303,8 +340,6 @@
 
     // Process prompt in batches. draft-mtp holds the last prompt token out of the KV until the first verify.
     auto t_prefill_start = std::chrono::steady_clock::now();
-    // Tool stops are checked on the plain sample loop. MTP would skip that check.
-    const bool use_mtp = g_active.spec != nullptr && jmixed_audio != JNI_TRUE && n_tokens > 0 && tools_json.empty();
     int evaluated = n_tokens;
     if (use_mtp) {
         mtp_id_last = prompt_tokens.back();
@@ -337,19 +372,26 @@
         mtp_active = true;
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_ENG_01_6_MTP prefill held=%d n_past=%d", evaluated, mtp_n_past);
     } else {
+        const int suffix_len = n_tokens - static_cast<int>(lcp_reused);
         const int n_batch = g_active.n_batch > 0 ? g_active.n_batch : 512;
-        for (int i = 0; i < n_tokens; i += n_batch) {
+        for (int i = 0; i < suffix_len; i += n_batch) {
             pause_chat_for_live_asr();
-            int chunk_size = std::min(n_batch, n_tokens - i);
-            llama_batch batch = llama_batch_get_one(prompt_tokens.data() + i, chunk_size);
+            int chunk_size = std::min(n_batch, suffix_len - i);
+            llama_batch batch = llama_batch_get_one(prompt_tokens.data() + lcp_reused + i, chunk_size);
             if (call_or_gpu_fault("prefill", [&] {
                     ScopedGpuComputeLock gpu(LockRole::Chat);
                     return llama_decode(g_active.ctx, batch);
                 }) != 0) {
+                    g_kv_tokens.clear();
                     __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed on prompt chunk");
                     return JNI_FALSE;
                 }
             call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
+        }
+        n_tokens = suffix_len;
+        evaluated = suffix_len;
+        if (!warm && jmixed_audio != JNI_TRUE) {
+            g_kv_tokens = prompt_tokens;
         }
     }
     auto t_prefill_end = std::chrono::steady_clock::now();

@@ -118,6 +118,7 @@ data class SpokeToolSettings(
     val categoryWorkspace: Boolean = false,
     val categoryWeb: Boolean = false,
     val categoryCode: Boolean = false,
+    val deferredDiscovery: LocalScopeToggle = LocalScopeToggle.LOCAL,
     val apiOnlyKeys: Set<String> = emptySet(),
     val alwaysApprovedTools: Set<String> = emptySet(),
     val webSearchEngine: WebSearchEngine = WebSearchEngine.DUCKDUCKGO,
@@ -249,6 +250,7 @@ internal object SpokeTools {
     const val KEY_WEB_SEARCH_CUSTOM_URL = "tools_web_search_custom_url"
     const val KEY_WEB_SEARCH_CUSTOM_HEADERS = "tools_web_search_custom_headers_json"
     const val KEY_ALWAYS_APPROVED_TOOLS = "tools_always_approved"
+    const val KEY_DEFERRED_DISCOVERY = "tools_deferred_discovery"
 
     const val DEFAULT_MAX_ROUNDS = 8
     const val UNLIMITED_ROUNDS = 0
@@ -1235,6 +1237,9 @@ internal object SpokeTools {
     fun isCanvasActive(settings: SpokeToolSettings, localModel: Boolean): Boolean =
         canvasMode(settings).isActive(localModel)
 
+    fun withDeferredDiscoveryMode(settings: SpokeToolSettings, mode: LocalScopeToggle): SpokeToolSettings =
+        settings.copy(deferredDiscovery = mode)
+
     fun isAlwaysApproved(settings: SpokeToolSettings, functionName: String): Boolean =
         functionName in settings.alwaysApprovedTools
 
@@ -1377,6 +1382,9 @@ internal object SpokeTools {
         contextTokens: Int = 0,
         localModel: Boolean = false,
         documentsInChat: Boolean = false,
+        pagesOpenedInChat: Boolean = true,
+        canvasActiveInChat: Boolean = true,
+        viewedPageActive: Boolean = true,
     ): List<SpokeTool> {
         if (!templateSupportsTools || !isMasterActive(settings, localModel)) return emptyList()
         val enabled = CATALOG.filter { tool ->
@@ -1402,18 +1410,23 @@ internal object SpokeTools {
                         savedMode(settings, SpokeToolId.ZOOM_TILE).isActive(localModel)
                     zoomActive && pictures.centerSeesImages && pictures.hasZoomedView
                 }
+                SpokeToolId.SEARCH_PAGE,
+                SpokeToolId.READ_PAGE,
+                -> isWebAccessActive(settings, localModel) && modeActive && pagesOpenedInChat
                 SpokeToolId.VIEW_PAGE,
+                -> isWebAccessActive(settings, localModel) && modeActive && pictures.centerSeesImages && !localModel
                 SpokeToolId.SCROLL_PAGE,
                 SpokeToolId.CLICK_PAGE,
                 SpokeToolId.TYPE_PAGE,
-                -> isWebAccessActive(settings, localModel) && modeActive && pictures.centerSeesImages && !localModel
+                -> isWebAccessActive(settings, localModel) && modeActive && pictures.centerSeesImages && !localModel && viewedPageActive
                 SpokeToolId.READ_DOCUMENT,
                 SpokeToolId.SEARCH_DOCUMENT,
                 -> isDocumentsActive(settings, localModel) && documentsInChat
                 SpokeToolId.CANVAS_WRITE,
+                -> isCanvasActive(settings, localModel)
                 SpokeToolId.CANVAS_EDIT,
                 SpokeToolId.CANVAS_READ,
-                -> isCanvasActive(settings, localModel)
+                -> isCanvasActive(settings, localModel) && canvasActiveInChat
                 else -> enabledForModel(settings, tool.id, localModel)
             }
         }
@@ -1473,6 +1486,9 @@ internal object SpokeTools {
         modelLoaded: Boolean = false,
         compactNames: Set<String> = emptySet(),
         documentsInChat: Boolean = false,
+        pagesOpenedInChat: Boolean = true,
+        canvasActiveInChat: Boolean = true,
+        viewedPageActive: Boolean = true,
     ): SchemaDelivery? {
         if (!modelLoaded || !templateSupportsTools || !settings.master) return null
         if (!saved(settings, tool.id)) return null
@@ -1488,12 +1504,25 @@ internal object SpokeTools {
         ) {
             return null
         }
+        if ((tool.id == SpokeToolId.SEARCH_PAGE || tool.id == SpokeToolId.READ_PAGE) && !pagesOpenedInChat) {
+            return null
+        }
         if ((tool.id == SpokeToolId.VIEW_PAGE ||
                 tool.id == SpokeToolId.SCROLL_PAGE ||
                 tool.id == SpokeToolId.CLICK_PAGE ||
                 tool.id == SpokeToolId.TYPE_PAGE) &&
             (!pictures.centerSeesImages || localModel)
         ) {
+            return null
+        }
+        if ((tool.id == SpokeToolId.SCROLL_PAGE ||
+                tool.id == SpokeToolId.CLICK_PAGE ||
+                tool.id == SpokeToolId.TYPE_PAGE) &&
+            !viewedPageActive
+        ) {
+            return null
+        }
+        if ((tool.id == SpokeToolId.CANVAS_EDIT || tool.id == SpokeToolId.CANVAS_READ) && !canvasActiveInChat) {
             return null
         }
         if (tool.needsWorkspace && settings.workspaceUri.isBlank()) return null
@@ -1509,6 +1538,9 @@ internal object SpokeTools {
             contextTokens,
             localModel,
             documentsInChat,
+            pagesOpenedInChat,
+            canvasActiveInChat,
+            viewedPageActive,
         ).any { it.id == tool.id }
         if (!included) {
             if (tool.id == SpokeToolId.GENERATE_IMAGE ||
@@ -1529,7 +1561,7 @@ internal object SpokeTools {
         SchemaDelivery.FULL ->
             "This model is given the full instructions for how to call this tool."
         SchemaDelivery.COMPACT ->
-            "This model is given only a one-line signature for this tool. It calls the tool by name through Use extra tool."
+            "Deferred (on-demand): this model receives only a one-line summary until it calls load_tools to inspect full parameters."
         SchemaDelivery.OMITTED ->
             "This model is not offered this tool for the current chat. The switch stays where you set it."
     }
@@ -1766,6 +1798,13 @@ internal object SpokeTools {
         } else {
             runJavascript || runPython
         }
+        val hasDeferredKey = prefs.contains(KEY_DEFERRED_DISCOVERY) ||
+            prefs.contains(EndpointTogglePrefs.modeKey(KEY_DEFERRED_DISCOVERY))
+        val deferredDiscovery = if (hasDeferredKey) {
+            EndpointTogglePrefs.readLocalScope(prefs, KEY_DEFERRED_DISCOVERY, defaultOn = false)
+        } else {
+            LocalScopeToggle.LOCAL
+        }
         return normalize(
             SpokeToolSettings(
                 master = on(KEY_MASTER),
@@ -1811,6 +1850,7 @@ internal object SpokeTools {
                 categoryWorkspace = prefs.getBoolean(KEY_CATEGORY_WORKSPACE, false),
                 categoryWeb = prefs.getBoolean(KEY_CATEGORY_WEB, false),
                 categoryCode = prefs.getBoolean(KEY_CATEGORY_CODE, false),
+                deferredDiscovery = deferredDiscovery,
                 apiOnlyKeys = apiOnly,
                 alwaysApprovedTools = readStringSet(prefs.getString(KEY_ALWAYS_APPROVED_TOOLS, null)),
                 webSearchEngine = WebSearchEngine.fromId(prefs.getString(KEY_WEB_SEARCH_ENGINE, null)),
@@ -1852,6 +1892,7 @@ internal object SpokeTools {
             val mode = modeForFlag(flagForKey(next, key), key, next.apiOnlyKeys)
             EndpointTogglePrefs.writeApiScope(editor, key, mode)
         }
+        EndpointTogglePrefs.writeLocalScope(editor, KEY_DEFERRED_DISCOVERY, next.deferredDiscovery)
         editor.apply()
     }
 

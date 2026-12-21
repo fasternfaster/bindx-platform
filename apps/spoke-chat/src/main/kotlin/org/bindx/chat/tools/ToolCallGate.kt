@@ -32,8 +32,37 @@ internal object ToolCallGate {
         mcpServers: List<McpServerConfig>,
         mcpStates: Map<String, McpServerState>,
         localModel: Boolean,
+        deferredTools: List<OfferedTool> = emptyList(),
+        unlockedDeferredNames: MutableSet<String>? = null,
+        argumentsJson: String = "",
     ): ToolRun? {
         if (isOffered(callName, offeredTools)) return null
+
+        val deferredMatch = deferredTools.firstOrNull { it.functionName == callName }
+            ?: if (callName == "grep") {
+                deferredTools.firstOrNull { it.functionName == SpokeTools.SEARCH_FILES.functionName }
+            } else {
+                null
+            }
+        if (deferredMatch != null) {
+            if (unlockedDeferredNames != null && deferredMatch.functionName in unlockedDeferredNames) {
+                return null
+            }
+            val missing = ToolDiscovery.missingRequiredArgs(deferredMatch, argumentsJson)
+            unlockedDeferredNames?.add(deferredMatch.functionName)
+            if (missing != null && missing.isEmpty()) {
+                return null
+            }
+            val detail = if (missing == null) {
+                "Invalid JSON arguments for '${deferredMatch.functionName}'."
+            } else {
+                "Missing required parameters for '${deferredMatch.functionName}': ${missing.joinToString(", ")}."
+            }
+            return ToolRun(
+                "Error: $detail Full schema:\n${ChatToolTranscript.toolJson(deferredMatch)}",
+                error = true,
+            )
+        }
 
         val masterIsApi = SpokeTools.masterMode(settings) == ApiScopeToggle.API
         val webGateIsApi = SpokeTools.webAccessMode(settings) == ApiScopeToggle.API

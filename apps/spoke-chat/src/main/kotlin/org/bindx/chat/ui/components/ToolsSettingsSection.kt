@@ -77,6 +77,8 @@ import org.bindx.chat.tools.AndroidPhoneDataProviders
 import org.bindx.chat.tools.ApiScopeToggle
 import org.bindx.chat.tools.CostEstimate
 import org.bindx.chat.tools.DynamicTool
+import org.bindx.chat.tools.LocalScopeToggle
+import org.bindx.chat.tools.OfferedTool
 import org.bindx.chat.tools.PictureAvailability
 import org.bindx.chat.tools.PlatformToolManager
 import org.bindx.chat.tools.RememberedFact
@@ -87,6 +89,7 @@ import org.bindx.chat.tools.SpokeTool
 import org.bindx.chat.tools.SpokeToolId
 import org.bindx.chat.tools.SpokeToolSettings
 import org.bindx.chat.tools.SpokeTools
+import org.bindx.chat.tools.ToolDiscovery
 import org.bindx.chat.tools.ToolTokenEstimator
 import org.bindx.chat.tools.WebAddress
 import org.bindx.chat.tools.WebSearchEngine
@@ -476,6 +479,19 @@ internal fun ToolsSettingsSection(
                         lastFiniteRounds = clamped
                     }
                     onSettingsChange(settings.copy(maxRounds = clamped))
+                },
+            )
+        }
+        if (!isSearching) {
+            DeferredDiscoveryRow(
+                mode = settings.deferredDiscovery,
+                showThreeState = hasWebApiEndpoints,
+                enabled = toolsSupported,
+                onInfo = {
+                    showInfo("Deferred tool discovery", ToolTokenEstimator.DEFERRED_DISCOVERY_INFO, null)
+                },
+                onModeChange = {
+                    onSettingsChange(SpokeTools.withDeferredDiscoveryMode(settings, it))
                 },
             )
         }
@@ -1651,17 +1667,74 @@ private fun contextDelivery(
     factsInPrompt: Boolean,
     pictures: PictureAvailability,
     documentsInChat: Boolean = false,
-): SchemaDelivery? = SpokeTools.contextDelivery(
-    tool,
-    settings,
-    toolsSupported,
-    pictures,
-    factsInPrompt,
-    contextTokens,
-    localModel,
-    modelLoaded,
-    documentsInChat = documentsInChat,
-)
+): SchemaDelivery? {
+    val compactNames = if (modelLoaded && toolsSupported && settings.deferredDiscovery.isActive(localModel)) {
+        val enabledBuiltIns = SpokeTools.offered(
+            settings = settings,
+            templateSupportsTools = true,
+            pictures = pictures,
+            factsInPrompt = factsInPrompt,
+            contextTokens = contextTokens,
+            localModel = localModel,
+            documentsInChat = documentsInChat,
+        )
+        ToolDiscovery.partition(enabledBuiltIns, discoveryEnabled = true)
+            .deferredTools
+            .mapTo(HashSet()) { it.functionName }
+    } else {
+        emptySet()
+    }
+    return SpokeTools.contextDelivery(
+        tool,
+        settings,
+        toolsSupported,
+        pictures,
+        factsInPrompt,
+        contextTokens,
+        localModel,
+        modelLoaded,
+        compactNames = compactNames,
+        documentsInChat = documentsInChat,
+    )
+}
+
+@Composable
+private fun DeferredDiscoveryRow(
+    mode: LocalScopeToggle,
+    showThreeState: Boolean,
+    enabled: Boolean,
+    onInfo: () -> Unit,
+    onModeChange: (LocalScopeToggle) -> Unit,
+) {
+    val spoke = LocalSpokeColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Deferred tool discovery",
+                color = if (enabled) spoke.textPrimary else spoke.textMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            InfoIcon(
+                contentDescription = "About deferred tool discovery",
+                onClick = onInfo,
+            )
+        }
+        LocalScopeSwitch(
+            value = mode,
+            onValueChange = onModeChange,
+            showThreeState = showThreeState,
+            enabled = enabled,
+        )
+    }
+}
 
 private fun omissionNote(
     tool: SpokeTool,

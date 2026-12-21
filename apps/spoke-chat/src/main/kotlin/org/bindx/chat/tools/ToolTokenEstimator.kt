@@ -54,6 +54,10 @@ internal object ToolTokenEstimator {
         "Enabled skills are offered on the tool loop when Tools are on. Each enabled skill adds its " +
             "function schema and description to every turn's prompt."
 
+    const val DEFERRED_DISCOVERY_INFO =
+        "Replaces full schemas for rarely used built-in tools and MCP servers with a compact one-line summary. " +
+            "The model calls load_tools to inspect full parameters only when relevant, cutting local prefill time."
+
     fun estimateTokens(chars: Int): Int = if (chars <= 0) 0 else (chars + 3) / 4
 
     fun offeredToolCost(tool: OfferedTool): CostEstimate =
@@ -216,6 +220,58 @@ internal object ToolTokenEstimator {
     ): CostEstimate {
         val masterActive = if (localModel != null) SpokeTools.isMasterActive(settings, localModel) else settings.master
         if (!masterActive) return CostEstimate.ZERO
+        val discoveryActive = localModel != null && settings.deferredDiscovery.isActive(localModel)
+        if (discoveryActive) {
+            val activeTools = ArrayList<OfferedTool>()
+            for (tool in SpokeTools.CATALOG) {
+                if (!tool.inSettings || tool.documentReader) continue
+                if (SpokeTools.enabledForModel(settings, tool.id, localModel)) {
+                    activeTools.add(tool)
+                }
+            }
+            if (SpokeTools.isDocumentsActive(settings, localModel)) {
+                activeTools.add(SpokeTools.READ_DOCUMENT)
+                activeTools.add(SpokeTools.SEARCH_DOCUMENT)
+            }
+            if (SpokeTools.isCanvasActive(settings, localModel)) {
+                activeTools.add(SpokeTools.CANVAS_WRITE)
+                activeTools.add(SpokeTools.CANVAS_EDIT)
+                activeTools.add(SpokeTools.CANVAS_READ)
+            }
+            val webActive = SpokeTools.isWebAccessActive(settings, localModel)
+            for (server in mcpServers) {
+                if (!McpAddressPolicy.isAllowedNow(server.url, webActive)) continue
+                val state = mcpStates[server.id] ?: continue
+                if (state.status != McpConnectionStatus.CONNECTED) continue
+                for (tool in state.tools) {
+                    if (server.toolMode(tool.remoteName).isActive(localModel)) {
+                        val desc = if (tool.description.isBlank()) {
+                            "[${server.name}] ${tool.remoteName}"
+                        } else {
+                            "[${server.name}] ${tool.description}"
+                        }
+                        activeTools.add(
+                            DynamicTool(
+                                functionName = tool.functionName,
+                                title = "${tool.remoteName} · ${server.name}",
+                                modelDescription = desc,
+                                parametersJson = tool.inputSchemaJson,
+                                leavesPhone = tool.leavesPhone,
+                            ),
+                        )
+                    }
+                }
+            }
+            val partition = ToolDiscovery.partition(activeTools, discoveryEnabled = true)
+            if (partition.deferredActive) {
+                var chars = 0
+                for (tool in partition.eagerTools) {
+                    chars += offeredToolCost(tool).chars
+                }
+                chars += partition.catalogPrompt.length
+                return CostEstimate.fromChars(chars)
+            }
+        }
         var totalChars = 0
         for (tool in SpokeTools.CATALOG) {
             if (!tool.inSettings || tool.documentReader) continue

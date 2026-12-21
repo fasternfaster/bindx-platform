@@ -32,9 +32,11 @@
     // <|mixed_start|>, the other mixed markers, and audio embeddings share the chat sequence.
     // Drop them before the next warm turn, or a follow-up speaks the previous session.
     if (mixed_kv_unsafe) {
+        g_kv_tokens.clear();
         mixed_span_invalid = true;
         __android_log_print(ANDROID_LOG_WARN, TAG, "LFM3 mixed KV left in place; next turn prefills clean");
     } else if (!mixed_drop.empty()) {
+        g_kv_tokens.clear();
         llama_memory_t mem = llama_get_memory(g_active.ctx);
         bool excised = mem != nullptr && llama_memory_can_shift(mem);
         if (excised) {
@@ -139,6 +141,7 @@
         (hit_cap || thought_cut_by_max_tokens) ? 1 : 0,
         media_stats);
     if (g_vulkan_fault_this_call) {
+        g_kv_tokens.clear();
         __android_log_print(ANDROID_LOG_ERROR, TAG, "GPU_FAULT generate aborted; caller reloads without Vulkan");
         return JNI_FALSE;
     }

@@ -70,6 +70,8 @@ static std::condition_variable g_live_pause_cv;
 static bool g_thought_span_known = true;
 static llama_pos g_thought_lo = -1;
 static llama_pos g_thought_hi = -1;
+// Token IDs currently resident in g_active.ctx KV cache (sequence 0) for LCP prefix reuse across tool/structured turns.
+static std::vector<llama_token> g_kv_tokens;
 
 // Pauses chat decode while live ASR is active so both 4-thread CPU contexts do not saturate
 // LPDDR5X bandwidth and cause LIVE_ASR_TAIL_LOST. Caller must NOT hold g_gpu_gate.
@@ -701,6 +703,7 @@ static void unload_locked() {
     g_thought_span_known = false;
     g_thought_lo = -1;
     g_thought_hi = -1;
+    g_kv_tokens.clear();
     if (g_active.ctx != nullptr) {
         try {
             llama_free(g_active.ctx);

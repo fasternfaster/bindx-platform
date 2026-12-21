@@ -101,6 +101,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_clearKvNative(JNIEnv*, jobject) {
     g_thought_span_known = true;
     g_thought_lo = -1;
     g_thought_hi = -1;
+    g_kv_tokens.clear();
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -152,5 +153,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_restoreStateNative(JNIEnv* env, jobjec
         ScopedGpuComputeLock gpu(LockRole::Other);
         read = llama_state_set_data(g_active.ctx, buf.data(), static_cast<size_t>(n));
     }
-    return read > 0 ? JNI_TRUE : JNI_FALSE;
+    if (read > 0) {
+        g_kv_tokens.clear();
+        return JNI_TRUE;
+    }
+    return JNI_FALSE;
 }

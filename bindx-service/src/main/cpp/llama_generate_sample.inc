@@ -397,10 +397,14 @@
                 return llama_decode(g_active.ctx, single_batch);
             });
             if (decode_res != 0) {
+                g_kv_tokens.clear();
                 __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
                 if (mixed_audio_active) mixed_kv_unsafe = true;
                 hit_cap = false;
                 break;
+            }
+            if (!warm && !mixed_audio_active && !mtp_active) {
+                g_kv_tokens.push_back(new_token_id);
             }
             record_token_interval();
             call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
@@ -531,6 +535,11 @@
                     if (close_res == 0) {
                         n_cur++;
                         llama_sampler_accept(smpl, closure_tokens[c]);
+                        if (!warm && !mixed_audio_active && !mtp_active) {
+                            g_kv_tokens.push_back(closure_tokens[c]);
+                        }
+                    } else {
+                        g_kv_tokens.clear();
                     }
                 }
                 if (!env->ExceptionCheck()) {

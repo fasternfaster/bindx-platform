@@ -319,6 +319,7 @@ Conversations are isolated per slot using the canonical composite session key: `
 
 * **Warm In-Memory Cache Retention:**
 * *Active / Resident Sessions:* The raw KV cache tensors (`llama.cpp`) or live conversation states (`LiteRT`) remain warm in system RAM during active resident sessions. An ongoing conversation appends newly generated and user tokens directly without re-tokenization.
+* *Token-Level LCP Prefix Reuse (Structured & Tool Turns):* On `llama.cpp` non-media text turns (including multi-round tool calls and follow-up tool turns), the native engine retains the resident KV token sequence (`g_kv_tokens`), computes the longest common prefix with the newly templated `prompt_tokens`, trims only the diverging suffix via `llama_memory_seq_rm(mem, 0, lcp, -1)`, and prefills only the remaining suffix tokens. Hybrid/recurrent models that refuse partial `seq_rm` fall back cleanly to a full KV clear and prefill.
 * *Switched Session:* When switching between active conversation sessions within the same model, in-memory KV slots are rotated if memory budgets allow.
 
 * **Cold Unload & Zero-Flash-Wear Discard:**

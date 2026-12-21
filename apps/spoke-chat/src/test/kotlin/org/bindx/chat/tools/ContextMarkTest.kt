@@ -98,7 +98,7 @@ class ContextMarkTest {
         assertEquals(SchemaDelivery.COMPACT, delivery)
         assertTrue(SpokeTools.showsContextMark(delivery!!))
         assertEquals(
-            "This model is given only a one-line signature for this tool. It calls the tool by name through Use extra tool.",
+            "Deferred (on-demand): this model receives only a one-line summary until it calls load_tools to inspect full parameters.",
             SpokeTools.contextMark(delivery),
         )
         assertTrue(settings.clock)
