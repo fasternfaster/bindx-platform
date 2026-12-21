@@ -34,6 +34,9 @@
 #include "thought_skip.h"
 #include "chat_turns.h"
 #include "speculative.h"
+#ifdef BINDX_LFM3_HTP
+#include "lfm3_htp_session.h"
+#endif
 
 #ifndef HWCAP_ASIMDDP
 #define HWCAP_ASIMDDP (1 << 20)
@@ -102,6 +105,11 @@ Java_org_bindx_runtime_engine_LlamaEngine_clearKvNative(JNIEnv*, jobject) {
     g_thought_lo = -1;
     g_thought_hi = -1;
     g_kv_tokens.clear();
+#ifdef BINDX_LFM3_HTP
+    if (g_active.lfm3_htp != nullptr) {
+        g_active.lfm3_htp->resetState();
+    }
+#endif
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

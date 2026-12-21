@@ -16,6 +16,7 @@ struct ModelInstance {
     bool vision_use_gpu = false;
     int n_threads = 4;
     int n_batch = 0;
+    llama_context_params ctx_params = llama_context_default_params();
     size_t size = 0;
     bool use_gpu = false;
     bool use_npu = false;
@@ -23,6 +24,9 @@ struct ModelInstance {
     llama_model* draft_model = nullptr;
     llama_context* draft_ctx = nullptr;
     common_speculative* spec = nullptr;
+#ifdef BINDX_LFM3_HTP
+    std::unique_ptr<bindx::Lfm3HtpSession> lfm3_htp;
+#endif
     common_chat_templates_ptr templates;
     bool template_can_think = false;
     // True when enable_thinking=false renders differently from enable_thinking=true.
@@ -31,6 +35,7 @@ struct ModelInstance {
 };
 
 static ModelInstance g_active;
+static std::string g_native_lib_dir;
 // Lock hierarchy (outer -> inner; strictly acyclic):
 //   1. g_weights_mutex (shared for active inference & queries; exclusive for load/unload/mmproj/draft register)
 //   2. Per-context decode locks: g_chat_mutex, g_speech_mutex, g_live_mutex (independent peers; mixed-audio
@@ -680,6 +685,9 @@ static void unload_locked() {
         common_speculative_free(g_active.spec);
         g_active.spec = nullptr;
     }
+#ifdef BINDX_LFM3_HTP
+    g_active.lfm3_htp.reset();
+#endif
     if (g_active.draft_ctx != nullptr) {
         llama_free(g_active.draft_ctx);
         g_active.draft_ctx = nullptr;
@@ -773,8 +781,10 @@ Java_org_bindx_runtime_engine_LlamaEngine_setNativeLibraryDirNative(
     if (jlib_dir == nullptr) return;
     const char* lib_dir = env->GetStringUTFChars(jlib_dir, nullptr);
     if (lib_dir) {
+        g_native_lib_dir = lib_dir;
         std::string adsp_path = std::string(lib_dir) + ";/data/user/0/org.bindx.runtime/app_qnn_libs;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp";
         setenv("ADSP_LIBRARY_PATH", adsp_path.c_str(), 1);
+        setenv("DSP_LIBRARY_PATH", adsp_path.c_str(), 1);
         __android_log_print(ANDROID_LOG_INFO, TAG, "ADSP_LIBRARY_PATH configured: %s", adsp_path.c_str());
         env->ReleaseStringUTFChars(jlib_dir, lib_dir);
     }

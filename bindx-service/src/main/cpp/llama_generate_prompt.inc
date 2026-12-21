@@ -105,6 +105,9 @@
 
     // Set only for a plain-text turn whose draft-mtp speculator is resident. Media stays on llama_decode.
     bool mtp_active = false;
+    bool lfm3_htp_active = false;
+    int32_t lfm3_htp_anchor = -1;
+    int32_t lfm3_htp_pos = 0;
     llama_token mtp_id_last = LLAMA_TOKEN_NULL;
     int mtp_n_past = 0;
     llama_tokens mtp_prompt;
@@ -341,6 +344,26 @@
     // Process prompt in batches. draft-mtp holds the last prompt token out of the KV until the first verify.
     auto t_prefill_start = std::chrono::steady_clock::now();
     int evaluated = n_tokens;
+#ifdef BINDX_LFM3_HTP
+    if (g_active.lfm3_htp != nullptr && g_active.lfm3_htp->isLoaded() &&
+        !warm && jmixed_audio != JNI_TRUE && n_tokens > 0 &&
+        static_cast<uint32_t>(n_tokens + 64) < g_active.lfm3_htp->maxSeqLen()) {
+        g_active.lfm3_htp->resetState();
+        double htp_pre_ms = 0.0;
+        if (g_active.lfm3_htp->prefillWithTaps(prompt_tokens.data(), n_tokens, 0, lfm3_htp_anchor, htp_pre_ms)) {
+            lfm3_htp_active = true;
+            lfm3_htp_pos = n_tokens;
+            evaluated = n_tokens;
+            context_base = n_tokens;
+            call_turn_beat(env, thiz, beatMethod, n_tokens);
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "LFM3_HTP prefillWithTaps failed; falling back to llama_decode");
+        }
+    }
+    if (lfm3_htp_active) {
+        // Prefill already completed on Hexagon HTP0 with target taps injected into DFlash2.
+    } else
+#endif
     if (use_mtp) {
         mtp_id_last = prompt_tokens.back();
         mtp_prompt.assign(prompt_tokens.begin(), prompt_tokens.end() - 1);

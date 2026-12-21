@@ -521,6 +521,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     g_active.fd = -1;
     g_active.n_threads = threads;
     g_active.n_batch = batch;
+    g_active.ctx_params = cparams;
     g_active.use_gpu = (use_gpu == JNI_TRUE) && (accel_dev != nullptr);
     g_active.use_npu = (use_npu == JNI_TRUE) && (accel_dev != nullptr);
     g_active.size = file_size > 0 ? static_cast<size_t>(file_size) : static_cast<size_t>(llama_model_size(model));
@@ -861,6 +862,26 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
         return JNI_FALSE;
     }
 
+#ifdef BINDX_LFM3_HTP
+    // Sprint 45: Route eligible LFM3 + DFlash2 packs on Snapdragon NPU to the dedicated
+    // Hexagon HTP v79 tree-verify engine (liblfm3_htp_v79.so). Falls back cleanly to
+    // llama.cpp if ineligible or if FastRPC/ION init fails.
+    if (g_active.use_npu && g_active.mtmd == nullptr && !path_str.empty() &&
+        bindx::Lfm3HtpSession::isEligibleGguf(g_active.fd, g_active.size, path_str)) {
+        auto sess = std::make_unique<bindx::Lfm3HtpSession>();
+        const uint32_t max_seq = std::max<uint32_t>(2048u, std::min<uint32_t>(4096u, static_cast<uint32_t>(g_active.ctx_params.n_ctx)));
+        if (sess->load(g_active.fd, g_active.size, path_str, g_native_lib_dir, max_seq, 48000u)) {
+            g_active.lfm3_htp = std::move(sess);
+            close_fd();
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                                "TEST_ENG_01_6_LFM3_HTP_ACTIVE max_seq=%u draft=%s", max_seq, path_str.c_str());
+            return JNI_TRUE;
+        }
+        __android_log_print(ANDROID_LOG_WARN, TAG,
+                            "LFM3 HTP dedicated engine load failed; falling back to llama.cpp DFlash2");
+    }
+#endif
+
     ggml_backend_dev_t gpu_dev = nullptr;
     if (g_active.use_npu) {
         gpu_dev = find_npu_device();
@@ -960,14 +981,38 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
         }
         if (block_size < 2) block_size = 2;
 
+        // Hybrid/recurrent targets (e.g. LFM3) need per-token recurrent-state rollback snapshots
+        // so llama_memory_seq_rm can trim rejected draft tokens without failing.
+        const uint32_t need_rs = static_cast<uint32_t>(block_size - 1);
+        if (llama_n_rs_seq(g_active.ctx) < need_rs &&
+            (llama_model_is_hybrid(g_active.model) || llama_model_is_recurrent(g_active.model))) {
+            llama_context_params tgt_cparams = g_active.ctx_params;
+            tgt_cparams.n_rs_seq = need_rs;
+            llama_free(g_active.ctx);
+            g_active.ctx = llama_init_from_model(g_active.model, tgt_cparams);
+            g_kv_tokens.clear();
+            if (g_active.ctx == nullptr) return fail("target context re-init with n_rs_seq failed");
+            g_active.ctx_params = tgt_cparams;
+            ledger_set_context("chat", measure_llama_context(g_active.ctx, g_active.n_threads, false), g_active.size);
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                                "DFlash target context re-initialized with n_rs_seq=%u (actual=%u)",
+                                need_rs, llama_n_rs_seq(g_active.ctx));
+        }
+
         llama_context_params cparams = llama_context_default_params();
         cparams.n_ctx = llama_n_ctx(g_active.ctx);
         cparams.n_batch = g_active.n_batch > 0 ? static_cast<uint32_t>(g_active.n_batch) : 512;
+        cparams.n_ubatch = cparams.n_batch;
         cparams.n_threads = g_active.n_threads;
         cparams.n_threads_batch = g_active.n_threads;
         cparams.ctx_other = g_active.ctx;
         cparams.n_outputs_max = static_cast<uint32_t>(block_size);
         cparams.n_outputs_max_per_seq = static_cast<uint32_t>(block_size);
+        cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+        if (g_active.use_npu) {
+            cparams.type_k = GGML_TYPE_Q8_0;
+            cparams.type_v = GGML_TYPE_Q8_0;
+        }
 
         draft_ctx = llama_init_from_model(draft_model, cparams);
         if (draft_ctx == nullptr) return fail("DFlash context was not created");
