@@ -1,0 +1,1148 @@
+#include "lfm3_forward.h"
+
+#include <math.h>
+#include <string.h>
+#include <HAP_farf.h>
+#include <HAP_perf.h>
+
+#include "htp-ops.h"
+#include "work-queue.h"
+#include "hex-utils.h"
+#include "hvx-base.h"
+#include "hvx-reduce.h"
+
+struct __attribute__((packed)) lfm3_block_q8_0 {
+    uint16_t d;
+    int8_t   qs[32];
+};
+
+static inline void dequant_q8_0_row(const struct lfm3_block_q8_0 * blocks, float * dst, uint32_t dim) {
+    const uint32_t nb = dim / 32;
+    for (uint32_t b = 0; b < nb; ++b) {
+        const float d = (float) (*(const __fp16 *) &blocks[b].d);
+        const int8_t * qs = blocks[b].qs;
+        float * y = dst + b * 32;
+        for (int j = 0; j < 32; ++j) {
+            y[j] = d * (float) qs[j];
+        }
+    }
+}
+
+int lfm3_df2_load(struct lfm3_runtime * rt, const struct dflash2_model_desc * df2) {
+    if (!rt || !df2) return -1;
+    rt->df2 = *df2;
+    const uint32_t half = df2->head_dim / 2;
+    for (uint32_t i = 0; i < half && i < 64; ++i) {
+        rt->df2_inv_freq[i] = powf(df2->rope_freq_base, -2.0f * (float) i / (float) df2->head_dim);
+    }
+    rt->df2_loaded = true;
+    return 0;
+}
+
+// --- DFlash2 Inject: project target taps -> fc + enc_out_norm -> 5L K/V into df2 KV cache ---
+int lfm3_df2_inject(
+        struct htp_context * ctx,
+        struct lfm3_runtime * rt,
+        uint64_t taps_va,
+        uint32_t n_tok,
+        uint32_t start_pos,
+        bool use_w8a8) {
+    if (!rt || !rt->df2_loaded || n_tok == 0) return 0;
+    const struct dflash2_model_desc * df = &rt->df2;
+    const uint32_t H     = df->n_embd;
+    const uint32_t D     = df->head_dim;
+    const uint32_t half  = D / 2;
+    const uint32_t Hkv   = df->n_head_kv;
+    const uint32_t KV_D  = Hkv * D;
+    const uint32_t tap_d = df->n_target_layers * H;
+    const float    inv_d = 1.0f / (float) D;
+
+    // Use top of va_draft_scratch for inject scratch
+    uint64_t sc = df->va_draft_scratch;
+    uint64_t va_inpg = sc; sc += hex_round_up((size_t) LFM3_MAX_BATCH * H * sizeof(float), 4096);
+    uint64_t va_kv   = sc; sc += hex_round_up((size_t) LFM3_MAX_BATCH * 2 * KV_D * sizeof(float), 4096);
+
+    float * inpg_ptr = (float *) (uintptr_t) va_inpg;
+    float * kv_ptr   = (float *) (uintptr_t) va_kv;
+
+    // 1. fc: [n_tok, 10240] -> [n_tok, 2048] (use HMX F16 for K=10240 > 4 W8A8 groups)
+    if (lfm3_run_hmx_gemm_2d(ctx, df->va_fc, taps_va, va_inpg, tap_d, H, n_tok, HTP_TYPE_Q4_0, false) != 0) {
+        FARF(ERROR, "df2_inject: fc failed");
+        return -1;
+    }
+    lfm3_dcache_inv(inpg_ptr, (size_t) n_tok * H * sizeof(float));
+
+    // 2. enc.output_norm (in-place)
+    lfm3_run_rms_norm(ctx, inpg_ptr, (const float *) (uintptr_t) df->va_enc_out_norm, inpg_ptr, n_tok, H, df->rms_eps);
+    lfm3_dcache_flush(inpg_ptr, (size_t) n_tok * H * sizeof(float));
+
+    // 3. For each of 5 drafter layers: project KV, k_norm + RoPE, store FP16 into df2 KV cache
+    const size_t kv_layer_elems = (size_t) 2 * rt->desc.max_seq_len * KV_D;
+    for (uint32_t dl = 0; dl < df->n_layer; ++dl) {
+        const struct dflash2_layer_desc * L = &df->layers[dl];
+        if (lfm3_run_hmx_gemm_2d(ctx, L->va_kv_only, va_inpg, va_kv, H, 2 * KV_D, n_tok, HTP_TYPE_Q4_0, use_w8a8) != 0) {
+            FARF(ERROR, "df2_inject: layer %u kv failed", dl);
+            return -1;
+        }
+        lfm3_dcache_inv(kv_ptr, (size_t) n_tok * 2 * KV_D * sizeof(float));
+
+        const float * k_norm_w = (const float *) (uintptr_t) L->va_k_norm;
+        __fp16 * kv_base = (__fp16 *) (uintptr_t) df->va_draft_kv_cache + (size_t) dl * kv_layer_elems;
+        __fp16 * k_cache = kv_base;
+        __fp16 * v_cache = kv_base + (size_t) rt->desc.max_seq_len * KV_D;
+
+        for (uint32_t t = 0; t < n_tok; ++t) {
+            const uint32_t pos = start_pos + t;
+            const float * k_in = kv_ptr + (size_t) t * (2 * KV_D);
+            const float * v_in = k_in + KV_D;
+
+            float cos_t[64], sin_t[64];
+            for (uint32_t i = 0; i < half; ++i) {
+                float theta = (float) pos * rt->df2_inv_freq[i];
+                cos_t[i] = cosf(theta);
+                sin_t[i] = sinf(theta);
+            }
+
+            __fp16 * kc_dst = k_cache + (size_t) pos * KV_D;
+            __fp16 * vc_dst = v_cache + (size_t) pos * KV_D;
+            for (uint32_t h = 0; h < Hkv; ++h) {
+                const float * kh = k_in + h * D;
+                const float * vh = v_in + h * D;
+                float ss = 0.0f;
+                for (uint32_t d = 0; d < D; ++d) ss += kh[d] * kh[d];
+                float sc_k = 1.0f / sqrtf(ss * inv_d + df->rms_eps);
+                float kn[128];
+                for (uint32_t d = 0; d < D; ++d) kn[d] = kh[d] * sc_k * k_norm_w[d];
+                __fp16 * kc_h = kc_dst + h * D;
+                __fp16 * vc_h = vc_dst + h * D;
+                for (uint32_t i = 0; i < half; ++i) {
+                    float x0 = kn[i], x1 = kn[i + half];
+                    kc_h[i]        = (__fp16) (x0 * cos_t[i] - x1 * sin_t[i]);
+                    kc_h[i + half] = (__fp16) (x0 * sin_t[i] + x1 * cos_t[i]);
+                }
+                for (uint32_t d = 0; d < D; ++d) {
+                    vc_h[d] = (__fp16) vh[d];
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+// --- DFlash2 Dynamic 2-Tap Grouped Conv (parallel over tokens) ---
+struct df2_conv_args {
+    const float * src;     // [B, H]
+    const float * dyn;     // [B, 512] -> [t][side][tap][g]
+    const float * base;    // [2][2][H]
+    float *       dst;     // [B, H]
+    uint32_t      B;
+    uint32_t      H;
+    uint32_t      n_groups;
+    uint32_t      g_size;
+    uint32_t      side;
+};
+
+static void df2_conv_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
+    (void) th;
+    const struct df2_conv_args * a = (const struct df2_conv_args *) data;
+    const uint32_t H = a->H;
+    const uint32_t ng = a->n_groups;
+    const uint32_t gs = a->g_size;
+    const float * base0 = a->base + (size_t) (a->side * 2 + 0) * H;
+    const float * base1 = a->base + (size_t) (a->side * 2 + 1) * H;
+    const uint32_t dyn_side_off = a->side * 2 * ng;
+
+    for (uint32_t t = i; t < a->B; t += n) {
+        const float * x0   = a->src + (size_t) t * H;
+        const float * x1   = (t > 0) ? (a->src + (size_t) (t - 1) * H) : NULL;
+        const float * d0   = a->dyn + (size_t) t * (4 * ng) + dyn_side_off;
+        const float * d1   = d0 + ng;
+        float *       out  = a->dst + (size_t) t * H;
+
+        if (x1) {
+            for (uint32_t g = 0; g < ng; ++g) {
+                const float dg0 = d0[g];
+                const float dg1 = d1[g];
+                const uint32_t c0 = g * gs;
+                for (uint32_t j = 0; j < gs; ++j) {
+                    const uint32_t c = c0 + j;
+                    out[c] = (base0[c] + dg0) * x0[c] + (base1[c] + dg1) * x1[c];
+                }
+            }
+        } else {
+            for (uint32_t g = 0; g < ng; ++g) {
+                const float dg0 = d0[g];
+                const uint32_t c0 = g * gs;
+                for (uint32_t j = 0; j < gs; ++j) {
+                    const uint32_t c = c0 + j;
+                    out[c] = (base0[c] + dg0) * x0[c];
+                }
+            }
+        }
+    }
+}
+
+// --- DFlash2 Non-Causal Cross+Self GQA Attention (parallel over 16 heads) ---
+struct df2_attn_args {
+    float *        qkv;       // [B, H + 2*KV_D]
+    const float *  q_norm_w;
+    const float *  k_norm_w;
+    const float *  inv_freq;
+    const __fp16 * k_cache;   // [max_seq_len, KV_D] (injected target context 0..cur_pos-1)
+    const __fp16 * v_cache;
+    float *        attn_out;  // [B, H]
+    uint32_t       B;
+    uint32_t       cur_pos;
+    uint32_t       H;
+    uint32_t       n_head;
+    uint32_t       n_head_kv;
+    uint32_t       D;
+    float          rms_eps;
+};
+
+static void df2_attn_prep_qk(const struct df2_attn_args * a) {
+    const uint32_t D = a->D;
+    const uint32_t half = D / 2;
+    const uint32_t kv_dim = a->n_head_kv * D;
+    const uint32_t stride = a->H + 2 * kv_dim;
+    const float inv_d = 1.0f / (float) D;
+
+    for (uint32_t t = 0; t < a->B; ++t) {
+        const uint32_t pos = a->cur_pos + t;
+        float * q_base = a->qkv + (size_t) t * stride;
+        float * k_base = q_base + a->H;
+
+        float cos_t[64], sin_t[64];
+        for (uint32_t i = 0; i < half; ++i) {
+            float theta = (float) pos * a->inv_freq[i];
+            cos_t[i] = cosf(theta);
+            sin_t[i] = sinf(theta);
+        }
+        for (uint32_t h = 0; h < a->n_head; ++h) {
+            float * q = q_base + h * D;
+            float ss = 0.0f;
+            for (uint32_t d = 0; d < D; ++d) ss += q[d] * q[d];
+            float sc = 1.0f / sqrtf(ss * inv_d + a->rms_eps);
+            for (uint32_t d = 0; d < D; ++d) q[d] = q[d] * sc * a->q_norm_w[d];
+            for (uint32_t i = 0; i < half; ++i) {
+                float x0 = q[i], x1 = q[i + half];
+                q[i]        = x0 * cos_t[i] - x1 * sin_t[i];
+                q[i + half] = x0 * sin_t[i] + x1 * cos_t[i];
+            }
+        }
+        for (uint32_t h = 0; h < a->n_head_kv; ++h) {
+            float * k = k_base + h * D;
+            float ss = 0.0f;
+            for (uint32_t d = 0; d < D; ++d) ss += k[d] * k[d];
+            float sc = 1.0f / sqrtf(ss * inv_d + a->rms_eps);
+            for (uint32_t d = 0; d < D; ++d) k[d] = k[d] * sc * a->k_norm_w[d];
+            for (uint32_t i = 0; i < half; ++i) {
+                float x0 = k[i], x1 = k[i + half];
+                k[i]        = x0 * cos_t[i] - x1 * sin_t[i];
+                k[i + half] = x0 * sin_t[i] + x1 * cos_t[i];
+            }
+        }
+    }
+}
+
+static void df2_attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
+    (void) th;
+    const struct df2_attn_args * a = (const struct df2_attn_args *) data;
+    const uint32_t D = a->D;
+    const uint32_t kv_dim = a->n_head_kv * D;
+    const uint32_t stride = a->H + 2 * kv_dim;
+    const uint32_t gqa = a->n_head / a->n_head_kv;
+    const float q_scale = 1.0f / sqrtf((float) D);
+
+    for (uint32_t hq = i; hq < a->n_head; hq += n) {
+        const uint32_t hkv = hq / gqa;
+        for (uint32_t t = 0; t < a->B; ++t) {
+            const float * q = a->qkv + (size_t) t * stride + hq * D;
+            float m_max = -1e30f;
+            float l_sum = 0.0f;
+            float acc[128];
+            memset(acc, 0, sizeof(acc));
+
+            // 1. Attend over injected target KV cache [0 .. cur_pos - 1]
+            for (uint32_t kp = 0; kp < a->cur_pos; ++kp) {
+                const __fp16 * kc = a->k_cache + (size_t) kp * kv_dim + hkv * D;
+                const __fp16 * vc = a->v_cache + (size_t) kp * kv_dim + hkv * D;
+                float dot = 0.0f;
+                for (uint32_t d = 0; d < D; ++d) dot += q[d] * (float) kc[d];
+                const float score = dot * q_scale;
+                if (score > m_max) {
+                    const float rescale = expf(m_max - score);
+                    l_sum = l_sum * rescale + 1.0f;
+                    for (uint32_t d = 0; d < D; ++d) acc[d] = acc[d] * rescale + (float) vc[d];
+                    m_max = score;
+                } else {
+                    const float p = expf(score - m_max);
+                    l_sum += p;
+                    for (uint32_t d = 0; d < D; ++d) acc[d] += p * (float) vc[d];
+                }
+            }
+
+            // 2. Non-causal self-attention over all B draft tokens [0 .. B - 1]
+            for (uint32_t j = 0; j < a->B; ++j) {
+                const float * kj = a->qkv + (size_t) j * stride + a->H + hkv * D;
+                const float * vj = kj + kv_dim;
+                float dot = 0.0f;
+                for (uint32_t d = 0; d < D; ++d) dot += q[d] * kj[d];
+                const float score = dot * q_scale;
+                if (score > m_max) {
+                    const float rescale = expf(m_max - score);
+                    l_sum = l_sum * rescale + 1.0f;
+                    for (uint32_t d = 0; d < D; ++d) acc[d] = acc[d] * rescale + vj[d];
+                    m_max = score;
+                } else {
+                    const float p = expf(score - m_max);
+                    l_sum += p;
+                    for (uint32_t d = 0; d < D; ++d) acc[d] += p * vj[d];
+                }
+            }
+
+            const float inv_l = 1.0f / l_sum;
+            float * dst = a->attn_out + (size_t) t * a->H + hq * D;
+            for (uint32_t d = 0; d < D; ++d) dst[d] = acc[d] * inv_l;
+        }
+    }
+}
+
+// --- Top-K (K = 16) Extraction for Draft Logits (parallel across 15 positions) ---
+struct df2_topk_args {
+    const float *   logits;    // [n_pos, draft_vocab]
+    const int32_t * d2t;       // optional [draft_vocab]
+    uint32_t        n_pos;     // 15
+    uint32_t        vocab;
+    int32_t         cand_id[15][16];
+    float           cand_val[15][16];
+};
+
+static void df2_topk_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
+    (void) th;
+    struct df2_topk_args * a = (struct df2_topk_args *) data;
+    for (uint32_t p = i; p < a->n_pos; p += n) {
+        const float * row = a->logits + (size_t) p * a->vocab;
+        int32_t ids[16];
+        float   vals[16];
+        for (int k = 0; k < 16; ++k) { ids[k] = 0; vals[k] = -1e30f; }
+        float min_v = -1e30f;
+        int   min_k = 0;
+
+        for (uint32_t v = 0; v < a->vocab; ++v) {
+            const float x = row[v];
+            if (x > min_v) {
+                vals[min_k] = x;
+                ids[min_k]  = (int32_t) v;
+                min_v = vals[0];
+                min_k = 0;
+                for (int k = 1; k < 16; ++k) {
+                    if (vals[k] < min_v) { min_v = vals[k]; min_k = k; }
+                }
+            }
+        }
+        // Sort descending (16 elements -> tiny insertion sort)
+        for (int k = 1; k < 16; ++k) {
+            float   kv = vals[k];
+            int32_t ki = ids[k];
+            int j = k - 1;
+            while (j >= 0 && vals[j] < kv) {
+                vals[j + 1] = vals[j];
+                ids[j + 1]  = ids[j];
+                --j;
+            }
+            vals[j + 1] = kv;
+            ids[j + 1]  = ki;
+        }
+        for (int k = 0; k < 16; ++k) {
+            a->cand_id[p][k]  = a->d2t ? a->d2t[ids[k]] : ids[k];
+            a->cand_val[p][k] = vals[k];
+        }
+    }
+}
+
+// --- Tree-Aware Short-Conv Verify (no mutation of committed conv_state!) ---
+struct sc_tree_args {
+    const float *   bcx;        // [M, 3 * H]
+    const float *   conv_w;     // [H, 7]
+    const float *   state;      // [H, 6] committed state (read-only!)
+    float *         tree_bx;    // [M, H] output saved bx for deferred conv_commit
+    float *         out_y;      // [M, H]
+    const int32_t * parent;     // [M]
+    uint32_t        M;
+    uint32_t        H;
+};
+
+static void shortconv_tree_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
+    (void) th;
+    const struct sc_tree_args * a = (const struct sc_tree_args *) data;
+    const uint32_t H = a->H;
+    const uint32_t M = a->M;
+    const uint32_t c_per = (H + n - 1) / n;
+    const uint32_t c0 = i * c_per;
+    const uint32_t c1 = (c0 + c_per < H) ? (c0 + c_per) : H;
+
+    // Precompute 6-step ancestor table for each tree node (tiny: 32 x 6)
+    int32_t anc[LFM3_MAX_BATCH][6];
+    for (uint32_t t = 0; t < M; ++t) {
+        int32_t p = a->parent[t];
+        int32_t past_root = 0;
+        for (int k = 5; k >= 0; --k) {
+            if (p >= 0) {
+                anc[t][k] = p; // >= 0: tree node index
+                p = a->parent[p];
+            } else {
+                // < 0: index into committed state: -(state_idx + 1), where state_idx = 5 - past_root
+                anc[t][k] = -( (5 - past_root) + 1 );
+                past_root++;
+            }
+        }
+    }
+
+    for (uint32_t c = c0; c < c1; ++c) {
+        const float * w  = a->conv_w + (size_t) c * 7;
+        const float * st = a->state  + (size_t) c * 6;
+        const float w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3], w4 = w[4], w5 = w[5], w6 = w[6];
+
+        float bx_local[LFM3_MAX_BATCH];
+        for (uint32_t t = 0; t < M; ++t) {
+            const float * row = a->bcx + (size_t) t * (3 * H);
+            const float bx = row[c] * row[2 * H + c];
+            bx_local[t] = bx;
+            a->tree_bx[(size_t) t * H + c] = bx;
+
+            float v[6];
+            for (int k = 0; k < 6; ++k) {
+                int32_t idx = anc[t][k];
+                v[k] = (idx >= 0) ? bx_local[idx] : st[-idx - 1];
+            }
+            const float acc = w0 * v[0] + w1 * v[1] + w2 * v[2] + w3 * v[3] + w4 * v[4] + w5 * v[5] + w6 * bx;
+            a->out_y[(size_t) t * H + c] = row[H + c] * acc;
+        }
+    }
+}
+
+// --- Tree-Aware GQA Attention Verify (no mutation of committed kv_cache!) ---
+struct attn_tree_args {
+    float *          qkv;        // [M, H + 2*KV_D]
+    const float *    h_norm;     // [M, H]
+    const float *    q_norm_w;
+    const float *    k_norm_w;
+    const float *    attn_gate;  // [n_head, H]
+    const float *    inv_freq;
+    const __fp16 *   k_cache;    // committed [max_seq_len, KV_D]
+    const __fp16 *   v_cache;
+    __fp16 *         tree_k;     // [M, KV_D] saved for deferred kv_commit
+    __fp16 *         tree_v;     // [M, KV_D]
+    float *          attn_out;   // [M, H]
+    const int32_t *  depth;      // [M]
+    const uint32_t * anc_mask;   // [M] bit j set iff j is ancestor of t (including t)
+    uint32_t         M;
+    uint32_t         cur_pos;
+    uint32_t         H;
+    uint32_t         n_head;
+    uint32_t         n_head_kv;
+    uint32_t         D;
+    uint32_t         n_swa;
+    uint32_t         is_swa;
+    float            rms_eps;
+};
+
+static void attn_tree_prep(const struct attn_tree_args * a) {
+    const uint32_t D = a->D;
+    const uint32_t half = D / 2;
+    const uint32_t kv_dim = a->n_head_kv * D;
+    const uint32_t stride = a->H + 2 * kv_dim;
+    const float inv_d = 1.0f / (float) D;
+
+    for (uint32_t t = 0; t < a->M; ++t) {
+        const uint32_t pos = a->cur_pos + (uint32_t) a->depth[t];
+        float * q_base = a->qkv + (size_t) t * stride;
+        float * k_base = q_base + a->H;
+        float * v_base = k_base + kv_dim;
+
+        float cos_t[64], sin_t[64];
+        for (uint32_t i = 0; i < half; ++i) {
+            float theta = (float) pos * a->inv_freq[i];
+            cos_t[i] = cosf(theta);
+            sin_t[i] = sinf(theta);
+        }
+        for (uint32_t h = 0; h < a->n_head; ++h) {
+            float * q = q_base + h * D;
+            float ss = 0.0f;
+            for (uint32_t d = 0; d < D; ++d) ss += q[d] * q[d];
+            float sc = 1.0f / sqrtf(ss * inv_d + a->rms_eps);
+            for (uint32_t d = 0; d < D; ++d) q[d] = q[d] * sc * a->q_norm_w[d];
+            for (uint32_t i = 0; i < half; ++i) {
+                float x0 = q[i], x1 = q[i + half];
+                q[i]        = x0 * cos_t[i] - x1 * sin_t[i];
+                q[i + half] = x0 * sin_t[i] + x1 * cos_t[i];
+            }
+        }
+        __fp16 * tk_dst = a->tree_k + (size_t) t * kv_dim;
+        __fp16 * tv_dst = a->tree_v + (size_t) t * kv_dim;
+        for (uint32_t h = 0; h < a->n_head_kv; ++h) {
+            float * k = k_base + h * D;
+            const float * v = v_base + h * D;
+            float ss = 0.0f;
+            for (uint32_t d = 0; d < D; ++d) ss += k[d] * k[d];
+            float sc = 1.0f / sqrtf(ss * inv_d + a->rms_eps);
+            for (uint32_t d = 0; d < D; ++d) k[d] = k[d] * sc * a->k_norm_w[d];
+            for (uint32_t i = 0; i < half; ++i) {
+                float x0 = k[i], x1 = k[i + half];
+                k[i]        = x0 * cos_t[i] - x1 * sin_t[i];
+                k[i + half] = x0 * sin_t[i] + x1 * cos_t[i];
+            }
+            __fp16 * tk_h = tk_dst + h * D;
+            __fp16 * tv_h = tv_dst + h * D;
+            for (uint32_t d = 0; d < D; ++d) {
+                tk_h[d] = (__fp16) k[d];
+                tv_h[d] = (__fp16) v[d];
+            }
+        }
+    }
+}
+
+static void attn_tree_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
+    (void) th;
+    const struct attn_tree_args * a = (const struct attn_tree_args *) data;
+    const uint32_t D = a->D;
+    const uint32_t kv_dim = a->n_head_kv * D;
+    const uint32_t stride = a->H + 2 * kv_dim;
+    const uint32_t gqa = a->n_head / a->n_head_kv;
+    const float q_scale = 1.0f / sqrtf((float) D);
+
+    for (uint32_t hq = i; hq < a->n_head; hq += n) {
+        const uint32_t hkv = hq / gqa;
+        const float * gate_w = a->attn_gate + (size_t) hq * a->H;
+
+        for (uint32_t t = 0; t < a->M; ++t) {
+            const uint32_t pos = a->cur_pos + (uint32_t) a->depth[t];
+            const uint32_t k_start = (a->is_swa && pos >= a->n_swa) ? (pos - a->n_swa + 1) : 0;
+            const uint32_t k_commit_end = (k_start < a->cur_pos) ? a->cur_pos : k_start;
+
+            const float * q = a->qkv + (size_t) t * stride + hq * D;
+            float m_max = -1e30f;
+            float l_sum = 0.0f;
+            float acc[128];
+            memset(acc, 0, sizeof(acc));
+
+            // 1. Committed KV cache [k_start .. cur_pos - 1]
+            for (uint32_t kp = k_start; kp < k_commit_end; ++kp) {
+                const __fp16 * kc = a->k_cache + (size_t) kp * kv_dim + hkv * D;
+                const __fp16 * vc = a->v_cache + (size_t) kp * kv_dim + hkv * D;
+                float dot = 0.0f;
+                for (uint32_t d = 0; d < D; ++d) dot += q[d] * (float) kc[d];
+                const float score = dot * q_scale;
+                if (score > m_max) {
+                    const float rescale = expf(m_max - score);
+                    l_sum = l_sum * rescale + 1.0f;
+                    for (uint32_t d = 0; d < D; ++d) acc[d] = acc[d] * rescale + (float) vc[d];
+                    m_max = score;
+                } else {
+                    const float p = expf(score - m_max);
+                    l_sum += p;
+                    for (uint32_t d = 0; d < D; ++d) acc[d] += p * (float) vc[d];
+                }
+            }
+
+            // 2. Tree ancestor KV nodes (bit j in anc_mask[t])
+            uint32_t mask = a->anc_mask[t];
+            while (mask) {
+                const uint32_t j = (uint32_t) __builtin_ctz(mask);
+                mask &= (mask - 1u);
+                const __fp16 * kc = a->tree_k + (size_t) j * kv_dim + hkv * D;
+                const __fp16 * vc = a->tree_v + (size_t) j * kv_dim + hkv * D;
+                float dot = 0.0f;
+                for (uint32_t d = 0; d < D; ++d) dot += q[d] * (float) kc[d];
+                const float score = dot * q_scale;
+                if (score > m_max) {
+                    const float rescale = expf(m_max - score);
+                    l_sum = l_sum * rescale + 1.0f;
+                    for (uint32_t d = 0; d < D; ++d) acc[d] = acc[d] * rescale + (float) vc[d];
+                    m_max = score;
+                } else {
+                    const float p = expf(score - m_max);
+                    l_sum += p;
+                    for (uint32_t d = 0; d < D; ++d) acc[d] += p * (float) vc[d];
+                }
+            }
+
+            // Head sigmoid gate
+            const float * hn = a->h_norm + (size_t) t * a->H;
+            float g_dot = 0.0f;
+            for (uint32_t d = 0; d < a->H; ++d) g_dot += gate_w[d] * hn[d];
+            const float gate = 1.0f / (1.0f + expf(-g_dot));
+            const float inv_l_gate = gate / l_sum;
+
+            float * dst = a->attn_out + (size_t) t * a->H + hq * D;
+            for (uint32_t d = 0; d < D; ++d) dst[d] = acc[d] * inv_l_gate;
+        }
+    }
+}
+
+static inline float xorshift64_uniform(uint64_t * state) {
+    uint64_t x = *state;
+    if (x == 0) x = 0x9E3779B97F4A7C15ULL;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    *state = x;
+    return (float) ((x * 0x2545F4914F6CDD1DULL) >> 40) * (1.0f / 16777216.0f);
+}
+
+// Shared tree state between the 3 noinline phases (kept in BSS to stay well under Hexagon's 16KB FastRPC stack!)
+struct df2_tree_state {
+    uint32_t n_nodes;
+    int32_t  tree_tok[LFM3_MAX_BATCH];
+    int32_t  tree_parent[LFM3_MAX_BATCH];
+    int32_t  tree_depth[LFM3_MAX_BATCH];
+    int32_t  tree_cidx[LFM3_MAX_BATCH];
+    float    tree_edge_prob[LFM3_MAX_BATCH];
+    uint32_t anc_mask[LFM3_MAX_BATCH];
+    uint64_t va_logits;
+};
+static struct df2_tree_state g_tree;
+static struct df2_topk_args  g_tk;
+static float g_logp_lat[15][16][16];
+static float g_succ_vecs[16][256];
+static float g_pred_vec[256];
+static float g_cond[256];
+
+struct df2_frontier_item {
+    int32_t parent;
+    int32_t depth;
+    int32_t cidx;
+    int32_t tok;
+    float   cum_logp;
+    float   edge_prob;
+};
+static struct df2_frontier_item g_frontier[512];
+
+__attribute__((noinline))
+static int df2_phase1_draft(
+        struct htp_context * ctx,
+        struct lfm3_runtime * rt,
+        int32_t anchor_tok,
+        int32_t cur_pos,
+        uint32_t tree_size,
+        bool use_w8a8) {
+    const struct lfm3_model_desc *    d  = &rt->desc;
+    const struct dflash2_model_desc * df = &rt->df2;
+    const uint32_t H     = d->n_embd;
+    const uint32_t KV_D  = d->n_head_kv * d->head_dim;
+    const uint32_t QKV_D = H + 2 * KV_D;
+    const uint32_t B     = df->block_size;
+
+    uint64_t dsc = df->va_draft_scratch;
+    const size_t sz_dh   = hex_round_up((size_t) B * H * sizeof(float), 4096);
+    const size_t sz_ddyn = hex_round_up((size_t) B * 512 * sizeof(float), 4096);
+    const size_t sz_dqkv = hex_round_up((size_t) B * QKV_D * sizeof(float), 4096);
+    const size_t sz_dffn = hex_round_up((size_t) B * df->n_ff * sizeof(float), 4096);
+    const size_t sz_dgate= hex_round_up((size_t) B * df->selector_rank * sizeof(float), 4096);
+    const size_t sz_dlm  = hex_round_up((size_t) (B - 1) * df->draft_vocab * sizeof(float), 4096);
+
+    uint64_t va_dh     = dsc; dsc += sz_dh;
+    uint64_t va_dx     = dsc; dsc += sz_dh;
+    uint64_t va_dxconv = dsc; dsc += sz_dh;
+    uint64_t va_dop    = dsc; dsc += sz_dh;
+    uint64_t va_dtmp   = dsc; dsc += sz_dh;
+    uint64_t va_ddyn   = dsc; dsc += sz_ddyn;
+    uint64_t va_dqkv   = dsc; dsc += sz_dqkv;
+    uint64_t va_dffn   = dsc; dsc += sz_dffn;
+    uint64_t va_dgate  = dsc; dsc += sz_dgate;
+    uint64_t va_dlm    = dsc; dsc += sz_dlm;
+
+    float * dh_ptr     = (float *) (uintptr_t) va_dh;
+    float * dx_ptr     = (float *) (uintptr_t) va_dx;
+    float * dxconv_ptr = (float *) (uintptr_t) va_dxconv;
+    float * dop_ptr    = (float *) (uintptr_t) va_dop;
+    float * dtmp_ptr   = (float *) (uintptr_t) va_dtmp;
+    float * ddyn_ptr   = (float *) (uintptr_t) va_ddyn;
+    float * dqkv_ptr   = (float *) (uintptr_t) va_dqkv;
+    float * dgate_ptr  = (float *) (uintptr_t) va_dgate;
+    float * dlm_ptr    = (float *) (uintptr_t) va_dlm;
+
+    if (anchor_tok < 0 || (uint32_t) anchor_tok >= d->n_vocab) anchor_tok = 0;
+    const size_t q6_row_bytes = (size_t) (H / 256) * 210;
+    const uint8_t * embd_raw = (const uint8_t *) (uintptr_t) d->va_tok_embd_raw;
+    lfm3_dequant_q6_k_row(embd_raw + (size_t) anchor_tok * q6_row_bytes, dh_ptr, H);
+    lfm3_dequant_q6_k_row(embd_raw + (size_t) df->mask_token_id * q6_row_bytes, dh_ptr + H, H);
+    for (uint32_t t = 2; t < B; ++t) {
+        memcpy(dh_ptr + (size_t) t * H, dh_ptr + H, (size_t) H * sizeof(float));
+    }
+
+    const size_t df_kv_layer_elems = (size_t) 2 * d->max_seq_len * KV_D;
+    const uint32_t n_groups = H / df->conv_group_size;
+
+    for (uint32_t dl = 0; dl < df->n_layer; ++dl) {
+        const struct dflash2_layer_desc * L = &df->layers[dl];
+
+        lfm3_run_rms_norm(ctx, dh_ptr, (const float *) (uintptr_t) L->va_attn_norm, dx_ptr, B, H, df->rms_eps);
+        lfm3_dcache_flush(dx_ptr, (size_t) B * H * sizeof(float));
+
+        if (lfm3_run_hmx_gemm_2d(ctx, L->va_attn_conv_proj, va_dx, va_ddyn, H, 512, B, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+        lfm3_dcache_inv(ddyn_ptr, (size_t) B * 512 * sizeof(float));
+
+        struct df2_conv_args ca0 = { dx_ptr, ddyn_ptr, (const float *) (uintptr_t) L->va_attn_conv_base, dxconv_ptr, B, H, n_groups, df->conv_group_size, 0 };
+        work_queue_run(ctx->hvx_queue, df2_conv_worker, &ca0, (int) ctx->n_hvx);
+        lfm3_dcache_flush(dxconv_ptr, (size_t) B * H * sizeof(float));
+
+        if (lfm3_run_hmx_gemm_2d(ctx, L->va_qkv, va_dxconv, va_dqkv, H, QKV_D, B, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+        lfm3_dcache_inv(dqkv_ptr, (size_t) B * QKV_D * sizeof(float));
+
+        const __fp16 * kv_base = (const __fp16 *) (uintptr_t) df->va_draft_kv_cache + (size_t) dl * df_kv_layer_elems;
+        struct df2_attn_args da = {
+            .qkv       = dqkv_ptr,
+            .q_norm_w  = (const float *) (uintptr_t) L->va_q_norm,
+            .k_norm_w  = (const float *) (uintptr_t) L->va_k_norm,
+            .inv_freq  = rt->df2_inv_freq,
+            .k_cache   = kv_base,
+            .v_cache   = kv_base + (size_t) d->max_seq_len * KV_D,
+            .attn_out  = dtmp_ptr,
+            .B         = B,
+            .cur_pos   = (uint32_t) cur_pos,
+            .H         = H,
+            .n_head    = df->n_head,
+            .n_head_kv = df->n_head_kv,
+            .D         = df->head_dim,
+            .rms_eps   = df->rms_eps,
+        };
+        df2_attn_prep_qk(&da);
+        work_queue_run(ctx->hvx_queue, df2_attn_sdpa_worker, &da, (int) ctx->n_hvx);
+        lfm3_dcache_inv(dqkv_ptr, (size_t) B * QKV_D * sizeof(float));
+        lfm3_dcache_flush(dtmp_ptr, (size_t) B * H * sizeof(float));
+
+        if (lfm3_run_hmx_gemm_2d(ctx, L->va_attn_out, va_dtmp, va_dop, H, H, B, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+        lfm3_dcache_inv(dop_ptr, (size_t) B * H * sizeof(float));
+
+        struct df2_conv_args ca1 = { dop_ptr, ddyn_ptr, (const float *) (uintptr_t) L->va_attn_conv_base, dtmp_ptr, B, H, n_groups, df->conv_group_size, 1 };
+        work_queue_run(ctx->hvx_queue, df2_conv_worker, &ca1, (int) ctx->n_hvx);
+        lfm3_run_post_norm_add(ctx, dh_ptr, dtmp_ptr, NULL, B, H, df->rms_eps);
+
+        lfm3_run_rms_norm(ctx, dh_ptr, (const float *) (uintptr_t) L->va_ffn_norm, dx_ptr, B, H, df->rms_eps);
+        lfm3_dcache_flush(dx_ptr, (size_t) B * H * sizeof(float));
+
+        if (lfm3_run_hmx_gemm_2d(ctx, L->va_ffn_conv_proj, va_dx, va_ddyn, H, 512, B, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+        lfm3_dcache_inv(ddyn_ptr, (size_t) B * 512 * sizeof(float));
+
+        struct df2_conv_args cf0 = { dx_ptr, ddyn_ptr, (const float *) (uintptr_t) L->va_ffn_conv_base, dxconv_ptr, B, H, n_groups, df->conv_group_size, 0 };
+        work_queue_run(ctx->hvx_queue, df2_conv_worker, &cf0, (int) ctx->n_hvx);
+        lfm3_dcache_flush(dxconv_ptr, (size_t) B * H * sizeof(float));
+
+        if (lfm3_run_hmx_glu_2d(ctx, L->va_ffn_gate, L->va_ffn_up, va_dxconv, va_dffn, H, df->n_ff, B, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+        if (lfm3_run_hmx_gemm_2d(ctx, L->va_ffn_down, va_dffn, va_dop, df->n_ff, H, B, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+        lfm3_dcache_inv(dop_ptr, (size_t) B * H * sizeof(float));
+
+        struct df2_conv_args cf1 = { dop_ptr, ddyn_ptr, (const float *) (uintptr_t) L->va_ffn_conv_base, dtmp_ptr, B, H, n_groups, df->conv_group_size, 1 };
+        work_queue_run(ctx->hvx_queue, df2_conv_worker, &cf1, (int) ctx->n_hvx);
+        lfm3_run_post_norm_add(ctx, dh_ptr, dtmp_ptr, NULL, B, H, df->rms_eps);
+    }
+
+    lfm3_run_rms_norm(ctx, dh_ptr + H, (const float *) (uintptr_t) df->va_out_norm, dx_ptr, B - 1, H, df->rms_eps);
+    lfm3_dcache_flush(dx_ptr, (size_t) (B - 1) * H * sizeof(float));
+
+    if (lfm3_run_hmx_gemm_2d(ctx, df->va_draft_lm_head, va_dx, va_dlm, H, df->draft_vocab, B - 1, (int) df->draft_lm_wtype, use_w8a8) != 0) return -1;
+    if (lfm3_run_hmx_gemm_2d(ctx, df->va_sel_hidden,    va_dx, va_dgate, H, df->selector_rank, B - 1, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+    lfm3_dcache_inv(dlm_ptr,   (size_t) (B - 1) * df->draft_vocab * sizeof(float));
+    lfm3_dcache_inv(dgate_ptr, (size_t) (B - 1) * df->selector_rank * sizeof(float));
+
+    g_tk.logits = dlm_ptr;
+    g_tk.d2t    = df->va_draft_d2t ? (const int32_t *) (uintptr_t) df->va_draft_d2t : NULL;
+    g_tk.n_pos  = B - 1;
+    g_tk.vocab  = df->draft_vocab;
+    work_queue_run(ctx->hvx_queue, df2_topk_worker, &g_tk, (int) ctx->n_hvx);
+
+    const uint32_t rank = df->selector_rank;
+    const size_t q8_row_blocks = rank / 32;
+    const struct lfm3_block_q8_0 * sel_prev = (const struct lfm3_block_q8_0 *) (uintptr_t) df->va_sel_prev_q8;
+    const struct lfm3_block_q8_0 * sel_next = (const struct lfm3_block_q8_0 *) (uintptr_t) df->va_sel_next_q8;
+
+    for (uint32_t p = 0; p < B - 1; ++p) {
+        const float * gate_p = dgate_ptr + (size_t) p * rank;
+        for (int j = 0; j < 16; ++j) {
+            dequant_q8_0_row(sel_next + (size_t) g_tk.cand_id[p][j] * q8_row_blocks, g_succ_vecs[j], rank);
+        }
+        const int n_pred = (p == 0) ? 1 : 16;
+        for (int pi = 0; pi < n_pred; ++pi) {
+            const int32_t pid = (p == 0) ? anchor_tok : g_tk.cand_id[p - 1][pi];
+            dequant_q8_0_row(sel_prev + (size_t) pid * q8_row_blocks, g_pred_vec, rank);
+            for (uint32_t r = 0; r < rank; ++r) g_cond[r] = g_pred_vec[r] * gate_p[r];
+
+            float max_s = -1e30f;
+            float scores[16];
+            for (int j = 0; j < 16; ++j) {
+                float dot = 0.0f;
+                for (uint32_t r = 0; r < rank; ++r) dot += g_succ_vecs[j][r] * g_cond[r];
+                scores[j] = g_tk.cand_val[p][j] + dot;
+                if (scores[j] > max_s) max_s = scores[j];
+            }
+            float sum_e = 0.0f;
+            for (int j = 0; j < 16; ++j) sum_e += expf(scores[j] - max_s);
+            const float lse = max_s + logf(sum_e);
+            for (int j = 0; j < 16; ++j) g_logp_lat[p][pi][j] = scores[j] - lse;
+        }
+    }
+
+    g_tree.tree_tok[0]       = anchor_tok;
+    g_tree.tree_parent[0]    = -1;
+    g_tree.tree_depth[0]     = 0;
+    g_tree.tree_cidx[0]      = 0;
+    g_tree.tree_edge_prob[0] = 1.0f;
+    uint32_t n_nodes = 1;
+    uint32_t f_len = 0;
+
+    for (int j = 0; j < 16; ++j) {
+        g_frontier[f_len++] = (struct df2_frontier_item) {
+            0, 1, j, g_tk.cand_id[0][j], g_logp_lat[0][0][j], expf(g_logp_lat[0][0][j])
+        };
+    }
+    while (n_nodes < tree_size && f_len > 0) {
+        uint32_t best_f = 0;
+        for (uint32_t fi = 1; fi < f_len; ++fi) {
+            if (g_frontier[fi].cum_logp > g_frontier[best_f].cum_logp) best_f = fi;
+        }
+        struct df2_frontier_item it = g_frontier[best_f];
+        g_frontier[best_f] = g_frontier[--f_len];
+
+        uint32_t nid = n_nodes++;
+        g_tree.tree_tok[nid]       = it.tok;
+        g_tree.tree_parent[nid]    = it.parent;
+        g_tree.tree_depth[nid]     = it.depth;
+        g_tree.tree_cidx[nid]      = it.cidx;
+        g_tree.tree_edge_prob[nid] = it.edge_prob;
+
+        if ((uint32_t) it.depth < B - 1 && f_len + 16 <= 512) {
+            const uint32_t p_next = (uint32_t) it.depth;
+            for (int j = 0; j < 16; ++j) {
+                float lp = g_logp_lat[p_next][it.cidx][j];
+                g_frontier[f_len++] = (struct df2_frontier_item) {
+                    (int32_t) nid, it.depth + 1, j, g_tk.cand_id[p_next][j], it.cum_logp + lp, expf(lp)
+                };
+            }
+        }
+    }
+    g_tree.n_nodes = n_nodes;
+
+    for (uint32_t t = 0; t < n_nodes; ++t) {
+        uint32_t m = 0;
+        int32_t p = (int32_t) t;
+        while (p >= 0) { m |= (1u << p); p = g_tree.tree_parent[p]; }
+        g_tree.anc_mask[t] = m;
+    }
+    return 0;
+}
+
+__attribute__((noinline))
+static int df2_phase2_verify(
+        struct htp_context * ctx,
+        struct lfm3_runtime * rt,
+        int32_t cur_pos,
+        bool use_w8a8) {
+    const struct lfm3_model_desc *    d  = &rt->desc;
+    const struct dflash2_model_desc * df = &rt->df2;
+    const uint32_t M     = g_tree.n_nodes;
+    const uint32_t H     = d->n_embd;
+    const uint32_t FFN   = d->n_ff;
+    const uint32_t KV_D  = d->n_head_kv * d->head_dim;
+    const uint32_t QKV_D = H + 2 * KV_D;
+
+    uint64_t sc = d->va_scratch;
+    const size_t sz_h   = hex_round_up((size_t) LFM3_MAX_BATCH * H * sizeof(float), 4096);
+    const size_t sz_bcx = hex_round_up((size_t) LFM3_MAX_BATCH * 3 * H * sizeof(float), 4096);
+    const size_t sz_ffn = hex_round_up((size_t) LFM3_MAX_BATCH * FFN * sizeof(float), 4096);
+
+    uint64_t va_h      = sc; sc += sz_h;
+    uint64_t va_h_norm = sc; sc += sz_h;
+    uint64_t va_op_out = sc; sc += sz_h;
+    uint64_t va_tmp    = sc; sc += sz_h;
+    uint64_t va_bcx    = sc; sc += sz_bcx;
+    uint64_t va_ffn    = sc; sc += sz_ffn;
+    uint64_t va_logits = sc;
+    g_tree.va_logits   = va_logits;
+
+    float * h_ptr      = (float *) (uintptr_t) va_h;
+    float * h_norm_ptr = (float *) (uintptr_t) va_h_norm;
+    float * op_out_ptr = (float *) (uintptr_t) va_op_out;
+    float * tmp_ptr    = (float *) (uintptr_t) va_tmp;
+    float * bcx_ptr    = (float *) (uintptr_t) va_bcx;
+    float * logits_ptr = (float *) (uintptr_t) va_logits;
+
+    const size_t q6_row_bytes = (size_t) (H / 256) * 210;
+    const uint8_t * embd_raw = (const uint8_t *) (uintptr_t) d->va_tok_embd_raw;
+    for (uint32_t t = 0; t < M; ++t) {
+        int32_t tok = g_tree.tree_tok[t];
+        if (tok < 0 || (uint32_t) tok >= d->n_vocab) tok = 0;
+        lfm3_dequant_q6_k_row(embd_raw + (size_t) tok * q6_row_bytes, h_ptr + (size_t) t * H, H);
+    }
+
+    const size_t kv_layer_elems      = (size_t) 2 * d->max_seq_len * KV_D;
+    const size_t tree_kv_layer_elems = (size_t) 2 * LFM3_MAX_BATCH * KV_D;
+    const size_t conv_layer_elems    = (size_t) H * (d->l_cache - 1);
+    const size_t tree_bx_layer_elems = (size_t) LFM3_MAX_BATCH * H;
+    float * tap_tree_base            = (float *) (uintptr_t) df->va_tap_tree;
+    const uint32_t n_taps            = df->n_target_layers;
+
+    for (uint32_t il = 0; il < d->n_layer; ++il) {
+        const struct lfm3_layer_desc * L = &d->layers[il];
+
+        for (uint32_t ti = 0; ti < n_taps; ++ti) {
+            if (df->target_layers[ti] == il) {
+                for (uint32_t t = 0; t < M; ++t) {
+                    memcpy(tap_tree_base + (size_t) t * (n_taps * H) + (size_t) ti * H,
+                           h_ptr + (size_t) t * H,
+                           (size_t) H * sizeof(float));
+                }
+                break;
+            }
+        }
+
+        lfm3_run_rms_norm(ctx, h_ptr, (const float *) (uintptr_t) L->va_attn_norm, h_norm_ptr, M, H, d->rms_eps);
+        lfm3_dcache_flush(h_norm_ptr, (size_t) M * H * sizeof(float));
+
+        if (!L->is_attn) {
+            if (lfm3_run_hmx_gemm_2d(ctx, L->va_sc_in_proj, va_h_norm, va_bcx, H, 3 * H, M, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+            lfm3_dcache_inv(bcx_ptr, (size_t) M * 3 * H * sizeof(float));
+
+            const float * st = (const float *) (uintptr_t) d->va_conv_state + (size_t) L->conv_idx * conv_layer_elems;
+            float * tbx      = (float *) (uintptr_t) df->va_tree_bx + (size_t) L->conv_idx * tree_bx_layer_elems;
+            struct sc_tree_args sa = {
+                .bcx = bcx_ptr, .conv_w = (const float *) (uintptr_t) L->va_sc_conv,
+                .state = st, .tree_bx = tbx, .out_y = tmp_ptr,
+                .parent = g_tree.tree_parent, .M = M, .H = H,
+            };
+            work_queue_run(ctx->hvx_queue, shortconv_tree_worker, &sa, (int) ctx->n_hvx);
+            lfm3_dcache_flush(tmp_ptr, (size_t) M * H * sizeof(float));
+
+            if (lfm3_run_hmx_gemm_2d(ctx, L->va_sc_out_proj, va_tmp, va_op_out, H, H, M, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+            lfm3_dcache_inv(op_out_ptr, (size_t) M * H * sizeof(float));
+        } else {
+            if (lfm3_run_hmx_gemm_2d(ctx, L->va_qkv, va_h_norm, va_bcx, H, QKV_D, M, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+            lfm3_dcache_inv(bcx_ptr, (size_t) M * QKV_D * sizeof(float));
+
+            const __fp16 * kv_base = (const __fp16 *) (uintptr_t) d->va_kv_cache + (size_t) L->attn_idx * kv_layer_elems;
+            __fp16 * tkv_base      = (__fp16 *) (uintptr_t) df->va_tree_kv + (size_t) L->attn_idx * tree_kv_layer_elems;
+
+            struct attn_tree_args aa = {
+                .qkv = bcx_ptr, .h_norm = h_norm_ptr,
+                .q_norm_w = (const float *) (uintptr_t) L->va_q_norm,
+                .k_norm_w = (const float *) (uintptr_t) L->va_k_norm,
+                .attn_gate = (const float *) (uintptr_t) L->va_attn_gate,
+                .inv_freq = L->is_swa ? rt->inv_freq_swa : rt->inv_freq_full,
+                .k_cache = kv_base, .v_cache = kv_base + (size_t) d->max_seq_len * KV_D,
+                .tree_k = tkv_base, .tree_v = tkv_base + (size_t) LFM3_MAX_BATCH * KV_D,
+                .attn_out = tmp_ptr, .depth = g_tree.tree_depth, .anc_mask = g_tree.anc_mask,
+                .M = M, .cur_pos = (uint32_t) cur_pos, .H = H,
+                .n_head = d->n_head, .n_head_kv = d->n_head_kv, .D = d->head_dim,
+                .n_swa = d->n_swa, .is_swa = L->is_swa, .rms_eps = d->rms_eps,
+            };
+            attn_tree_prep(&aa);
+            work_queue_run(ctx->hvx_queue, attn_tree_sdpa_worker, &aa, (int) ctx->n_hvx);
+            lfm3_dcache_inv(bcx_ptr, (size_t) M * QKV_D * sizeof(float));
+            lfm3_dcache_flush(tmp_ptr, (size_t) M * H * sizeof(float));
+
+            if (lfm3_run_hmx_gemm_2d(ctx, L->va_attn_out, va_tmp, va_op_out, H, H, M, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+            lfm3_dcache_inv(op_out_ptr, (size_t) M * H * sizeof(float));
+        }
+
+        lfm3_run_post_norm_add(ctx, h_ptr, op_out_ptr, (const float *) (uintptr_t) L->va_post_attn_norm, M, H, d->rms_eps);
+        lfm3_run_rms_norm(ctx, h_ptr, (const float *) (uintptr_t) L->va_ffn_norm, h_norm_ptr, M, H, d->rms_eps);
+        lfm3_dcache_flush(h_norm_ptr, (size_t) M * H * sizeof(float));
+
+        if (lfm3_run_hmx_glu_2d(ctx, L->va_ffn_gate, L->va_ffn_up, va_h_norm, va_ffn, H, FFN, M, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+        if (lfm3_run_hmx_gemm_2d(ctx, L->va_ffn_down, va_ffn, va_op_out, FFN, H, M, HTP_TYPE_Q4_0, use_w8a8) != 0) return -1;
+        lfm3_dcache_inv(op_out_ptr, (size_t) M * H * sizeof(float));
+
+        lfm3_run_post_norm_add(ctx, h_ptr, op_out_ptr, (const float *) (uintptr_t) L->va_post_ffn_norm, M, H, d->rms_eps);
+    }
+
+    lfm3_run_rms_norm(ctx, h_ptr, (const float *) (uintptr_t) d->va_output_norm, h_norm_ptr, M, H, d->rms_eps);
+    lfm3_dcache_flush(h_norm_ptr, (size_t) M * H * sizeof(float));
+
+    if (lfm3_run_hmx_gemm_2d(ctx, d->va_lm_head_tiled, va_h_norm, va_logits, H, d->n_vocab, M, (int) d->lm_head_wtype, use_w8a8) != 0) return -1;
+    lfm3_dcache_inv(logits_ptr, (size_t) M * d->n_vocab * sizeof(float));
+    return 0;
+}
+
+__attribute__((noinline))
+static int df2_phase3_commit(
+        struct htp_context * ctx,
+        struct lfm3_runtime * rt,
+        int32_t cur_pos,
+        float temp,
+        int32_t top_k,
+        uint64_t rng_seed,
+        bool use_w8a8,
+        int32_t * out_tokens,
+        int32_t max_out_tokens,
+        int32_t * out_n_accepted) {
+    const struct lfm3_model_desc *    d  = &rt->desc;
+    const struct dflash2_model_desc * df = &rt->df2;
+    const uint32_t M    = g_tree.n_nodes;
+    const uint32_t H    = d->n_embd;
+    const uint32_t KV_D = d->n_head_kv * d->head_dim;
+    const float * logits_ptr = (const float *) (uintptr_t) g_tree.va_logits;
+
+    int32_t  path[LFM3_MAX_BATCH];
+    uint32_t n_path = 0;
+    int32_t  n_emit = 0;
+    int32_t  cur_node = 0;
+    uint64_t rng = rng_seed;
+
+    while (n_emit < max_out_tokens && n_path < LFM3_MAX_BATCH) {
+        path[n_path++] = cur_node;
+        const float * row_logits = logits_ptr + (size_t) cur_node * d->n_vocab;
+
+        if (temp <= 0.0f) {
+            int32_t target_tok = lfm3_run_argmax(ctx, row_logits, d->n_vocab, NULL);
+            out_tokens[n_emit++] = target_tok;
+            int32_t next_node = -1;
+            for (uint32_t j = (uint32_t) cur_node + 1; j < M; ++j) {
+                if (g_tree.tree_parent[j] == cur_node && g_tree.tree_tok[j] == target_tok) {
+                    next_node = (int32_t) j;
+                    break;
+                }
+            }
+            if (next_node >= 0) cur_node = next_node;
+            else break;
+        } else {
+            const int K = (top_k > 0 && top_k <= 64) ? top_k : 50;
+            int32_t tk_ids[64];
+            float   tk_vals[64];
+            for (int k = 0; k < K; ++k) { tk_ids[k] = 0; tk_vals[k] = -1e30f; }
+            float min_v = -1e30f; int min_k = 0;
+            for (uint32_t v = 0; v < d->n_vocab; ++v) {
+                float x = row_logits[v];
+                if (x > min_v) {
+                    tk_vals[min_k] = x; tk_ids[min_k] = (int32_t) v;
+                    min_v = tk_vals[0]; min_k = 0;
+                    for (int k = 1; k < K; ++k) if (tk_vals[k] < min_v) { min_v = tk_vals[k]; min_k = k; }
+                }
+            }
+            float max_l = tk_vals[0];
+            for (int k = 1; k < K; ++k) if (tk_vals[k] > max_l) max_l = tk_vals[k];
+            const float inv_t = 1.0f / temp;
+            float probs[64], sum_p = 0.0f;
+            for (int k = 0; k < K; ++k) { probs[k] = expf((tk_vals[k] - max_l) * inv_t); sum_p += probs[k]; }
+            const float inv_sum = 1.0f / sum_p;
+            for (int k = 0; k < K; ++k) probs[k] *= inv_sum;
+
+            int32_t accepted_child = -1;
+            for (uint32_t j = (uint32_t) cur_node + 1; j < M; ++j) {
+                if (g_tree.tree_parent[j] != cur_node) continue;
+                float p_tok = 0.0f; int match_k = -1;
+                for (int k = 0; k < K; ++k) if (tk_ids[k] == g_tree.tree_tok[j]) { p_tok = probs[k]; match_k = k; break; }
+                float q_tok = g_tree.tree_edge_prob[j];
+                if (q_tok < 1e-6f) q_tok = 1e-6f;
+                float r = xorshift64_uniform(&rng);
+                if (p_tok > 0.0f && r < (p_tok / q_tok)) { accepted_child = (int32_t) j; break; }
+                if (match_k >= 0) probs[match_k] = (probs[match_k] > q_tok) ? (probs[match_k] - q_tok) : 0.0f;
+            }
+            if (accepted_child >= 0) {
+                out_tokens[n_emit++] = g_tree.tree_tok[accepted_child];
+                cur_node = accepted_child;
+            } else {
+                float rsum = 0.0f;
+                for (int k = 0; k < K; ++k) rsum += probs[k];
+                int32_t bonus = tk_ids[0];
+                if (rsum > 0.0f) {
+                    float u = xorshift64_uniform(&rng) * rsum, cdf = 0.0f;
+                    for (int k = 0; k < K; ++k) { cdf += probs[k]; if (u <= cdf) { bonus = tk_ids[k]; break; } }
+                }
+                out_tokens[n_emit++] = bonus;
+                break;
+            }
+        }
+    }
+
+    const size_t conv_layer_elems    = (size_t) H * (d->l_cache - 1);
+    const size_t tree_bx_layer_elems = (size_t) LFM3_MAX_BATCH * H;
+    for (uint32_t ci = 0; ci < d->n_conv_layers; ++ci) {
+        float * st = (float *) (uintptr_t) d->va_conv_state + (size_t) ci * conv_layer_elems;
+        const float * tbx = (const float *) (uintptr_t) df->va_tree_bx + (size_t) ci * tree_bx_layer_elems;
+        if (n_path >= 6) {
+            const uint32_t base_k = n_path - 6;
+            for (uint32_t c = 0; c < H; ++c) {
+                float * sc_c = st + (size_t) c * 6;
+                for (uint32_t k = 0; k < 6; ++k) sc_c[k] = tbx[(size_t) path[base_k + k] * H + c];
+            }
+        } else {
+            const uint32_t keep = 6 - n_path;
+            for (uint32_t c = 0; c < H; ++c) {
+                float * sc_c = st + (size_t) c * 6;
+                for (uint32_t k = 0; k < keep; ++k) sc_c[k] = sc_c[k + n_path];
+                for (uint32_t k = 0; k < n_path; ++k) sc_c[keep + k] = tbx[(size_t) path[k] * H + c];
+            }
+        }
+    }
+
+    const size_t kv_layer_elems      = (size_t) 2 * d->max_seq_len * KV_D;
+    const size_t tree_kv_layer_elems = (size_t) 2 * LFM3_MAX_BATCH * KV_D;
+    for (uint32_t ai = 0; ai < d->n_attn_layers; ++ai) {
+        __fp16 * kv_base       = (__fp16 *) (uintptr_t) d->va_kv_cache + (size_t) ai * kv_layer_elems;
+        __fp16 * k_cache       = kv_base;
+        __fp16 * v_cache       = kv_base + (size_t) d->max_seq_len * KV_D;
+        const __fp16 * tk_base = (const __fp16 *) (uintptr_t) df->va_tree_kv + (size_t) ai * tree_kv_layer_elems;
+        const __fp16 * tv_base = tk_base + (size_t) LFM3_MAX_BATCH * KV_D;
+        for (uint32_t k = 0; k < n_path; ++k) {
+            const uint32_t nid = (uint32_t) path[k];
+            const uint32_t dst_pos = (uint32_t) cur_pos + k;
+            memcpy(k_cache + (size_t) dst_pos * KV_D, tk_base + (size_t) nid * KV_D, (size_t) KV_D * sizeof(__fp16));
+            memcpy(v_cache + (size_t) dst_pos * KV_D, tv_base + (size_t) nid * KV_D, (size_t) KV_D * sizeof(__fp16));
+        }
+    }
+
+    float * tap_tree_base = (float *) (uintptr_t) df->va_tap_tree;
+    const uint32_t n_taps = df->n_target_layers;
+    const size_t tap_row_bytes = (size_t) n_taps * H * sizeof(float);
+    for (uint32_t k = 0; k < n_path; ++k) {
+        if ((uint32_t) path[k] != k) {
+            memcpy(tap_tree_base + (size_t) k * (n_taps * H),
+                   tap_tree_base + (size_t) path[k] * (n_taps * H),
+                   tap_row_bytes);
+        }
+    }
+    lfm3_dcache_flush(tap_tree_base, (size_t) n_path * tap_row_bytes);
+    if (lfm3_df2_inject(ctx, rt, df->va_tap_tree, n_path, (uint32_t) cur_pos, use_w8a8) != 0) {
+        return -1;
+    }
+
+    *out_n_accepted = n_emit;
+    return 0;
+}
+
+// --- Full Single-RPC DFlash2 Speculative Cycle: Draft -> Tree-Verify -> Accept -> Commit ---
+int lfm3_df2_spec_step(
+        struct htp_context * ctx,
+        struct lfm3_runtime * rt,
+        int32_t anchor_tok,
+        int32_t cur_pos,
+        uint32_t tree_size,
+        float temp,
+        int32_t top_k,
+        uint64_t rng_seed,
+        uint32_t flags,
+        int32_t * out_tokens,
+        int32_t max_out_tokens,
+        int32_t * out_n_accepted,
+        uint64_t * out_draft_us,
+        uint64_t * out_verify_us,
+        uint64_t * out_commit_us) {
+    if (!rt || !rt->loaded || !rt->df2_loaded || tree_size < 2 || tree_size > LFM3_MAX_BATCH) {
+        return -1;
+    }
+    const bool use_w8a8 = (flags & LFM3_FWD_FLAG_USE_F16_HMX) == 0;
+
+    uint64_t t0 = HAP_perf_get_time_us();
+    if (df2_phase1_draft(ctx, rt, anchor_tok, cur_pos, tree_size, use_w8a8) != 0) return -1;
+    uint64_t t1 = HAP_perf_get_time_us();
+    if (df2_phase2_verify(ctx, rt, cur_pos, use_w8a8) != 0) return -1;
+    uint64_t t2 = HAP_perf_get_time_us();
+    if (df2_phase3_commit(ctx, rt, cur_pos, temp, top_k, rng_seed, use_w8a8, out_tokens, max_out_tokens, out_n_accepted) != 0) return -1;
+    uint64_t t3 = HAP_perf_get_time_us();
+
+    *out_draft_us  = t1 - t0;
+    *out_verify_us = t2 - t1;
+    *out_commit_us = t3 - t2;
+    return 0;
+}

@@ -73,6 +73,22 @@ interface lfm3_htp_iface : remote_handle64 {
         rout int32 out_token,
         rout float out_max_logit,
         rout uint64 out_us);
+
+    // Stage 2: DFlash2 drafter load & single-RPC speculative tree cycle
+    AEEResult load_dflash2(in sequence<uint8> desc_bytes);
+    AEEResult spec_step(
+        in int32 anchor_tok,
+        in int32 cur_pos,
+        in uint32 tree_size,
+        in float temp,
+        in int32 top_k,
+        in uint64 rng_seed,
+        in uint32 flags,
+        rout sequence<int32> out_tokens,
+        rout int32 out_n_accepted,
+        rout uint64 out_draft_us,
+        rout uint64 out_verify_us,
+        rout uint64 out_commit_us);
 };
 
 #endif /* LFM3_HTP_IFACE_IDL */

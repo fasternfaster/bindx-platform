@@ -850,3 +850,44 @@ AEEResult lfm3_htp_iface_forward_tokens(
     *out_us = t1 - t0;
     return (ret == 0) ? AEE_SUCCESS : AEE_EFAILED;
 }
+
+AEEResult lfm3_htp_iface_load_dflash2(remote_handle64 handle, const uint8_t * desc_bytes, int desc_bytesLen) {
+    struct lfm3_htp_handle * h = (struct lfm3_htp_handle *) handle;
+    if (!h || !h->ctx || !desc_bytes || desc_bytesLen != (int) sizeof(struct dflash2_model_desc)) {
+        FARF(ERROR, "lfm3-htp: load_dflash2 bad size %d (expected %zu)", desc_bytesLen, sizeof(struct dflash2_model_desc));
+        return AEE_EBADPARM;
+    }
+    struct dflash2_model_desc df2;
+    memcpy(&df2, desc_bytes, sizeof(df2));
+    return lfm3_df2_load(&h->rt, &df2) == 0 ? AEE_SUCCESS : AEE_EFAILED;
+}
+
+AEEResult lfm3_htp_iface_spec_step(
+        remote_handle64 handle,
+        int32_t anchor_tok,
+        int32_t cur_pos,
+        uint32_t tree_size,
+        float temp,
+        int32_t top_k,
+        uint64_t rng_seed,
+        uint32_t flags,
+        int32_t * out_tokens,
+        int out_tokensLen,
+        int32_t * out_n_accepted,
+        uint64_t * out_draft_us,
+        uint64_t * out_verify_us,
+        uint64_t * out_commit_us) {
+    struct lfm3_htp_handle * h = (struct lfm3_htp_handle *) handle;
+    if (!h || !h->ctx || !h->rt.loaded || !h->rt.df2_loaded || !out_tokens || out_tokensLen <= 0) {
+        return AEE_EBADPARM;
+    }
+    struct htp_context * ctx = h->ctx;
+    vtcm_acquire_session(ctx);
+
+    int ret = lfm3_df2_spec_step(
+            ctx, &h->rt, anchor_tok, cur_pos, tree_size, temp, top_k, rng_seed, flags,
+            out_tokens, out_tokensLen, out_n_accepted, out_draft_us, out_verify_us, out_commit_us);
+
+    vtcm_release_session(ctx);
+    return (ret == 0) ? AEE_SUCCESS : AEE_EFAILED;
+}

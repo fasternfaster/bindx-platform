@@ -25,3 +25,10 @@ add_executable(lfm3_stage1_test
 )
 target_include_directories(lfm3_stage1_test PRIVATE ${COMMON_INCS})
 target_link_libraries(lfm3_stage1_test PRIVATE dl log)
+
+add_executable(lfm3_stage2_test
+    lfm3_stage2_test.cpp
+    ${DSP_BUILD_DIR}/lfm3_htp_iface_stub.c
+)
+target_include_directories(lfm3_stage2_test PRIVATE ${COMMON_INCS})
+target_link_libraries(lfm3_stage2_test PRIVATE dl log)

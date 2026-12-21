@@ -43,6 +43,7 @@ set(HTP_LIB lfm3_htp_${DSP_VERSION})
 add_library(${HTP_LIB} SHARED
     lfm3_htp_main.c
     lfm3_forward.c
+    lfm3_dflash2.c
     ${IDL_SKEL}
     ${GGML_HTP_DIR}/work-queue.c
     ${GGML_HTP_DIR}/dma-queue.c

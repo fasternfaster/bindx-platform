@@ -21,19 +21,22 @@ struct __attribute__((packed)) lfm3_block_q6_K {
     uint16_t d;
 };
 
-static inline void dcache_flush(void * ptr, size_t bytes) {
+void lfm3_dcache_flush(void * ptr, size_t bytes) {
     if (bytes == 0) return;
     uintptr_t a = (uintptr_t) ptr & ~(uintptr_t) 63;
     size_t sz = hex_round_up(((uintptr_t) ptr - a) + bytes, 64);
     qurt_mem_cache_clean((qurt_addr_t) a, sz, QURT_MEM_CACHE_FLUSH, QURT_MEM_DCACHE);
 }
 
-static inline void dcache_inv(void * ptr, size_t bytes) {
+void lfm3_dcache_inv(void * ptr, size_t bytes) {
     if (bytes == 0) return;
     uintptr_t a = (uintptr_t) ptr & ~(uintptr_t) 63;
     size_t sz = hex_round_up(((uintptr_t) ptr - a) + bytes, 64);
     qurt_mem_cache_clean((qurt_addr_t) a, sz, QURT_MEM_CACHE_INVALIDATE, QURT_MEM_DCACHE);
 }
+
+static inline void dcache_flush(void * ptr, size_t bytes) { lfm3_dcache_flush(ptr, bytes); }
+static inline void dcache_inv(void * ptr, size_t bytes)   { lfm3_dcache_inv(ptr, bytes); }
 
 int lfm3_rt_load(struct lfm3_runtime * rt, const struct lfm3_model_desc * desc) {
     memset(rt, 0, sizeof(*rt));
@@ -95,6 +98,10 @@ static void dequant_q6_k_row(const struct lfm3_block_q6_K * blocks, float * dst,
     }
 }
 
+void lfm3_dequant_q6_k_row(const void * blocks, float * dst, uint32_t n_embd) {
+    dequant_q6_k_row((const struct lfm3_block_q6_K *) blocks, dst, n_embd);
+}
+
 // --- 2. RMSNorm (parallel over tokens, or inline for M=1) ---
 struct rms_norm_args {
     const float * src;
@@ -135,10 +142,13 @@ static void rms_norm_worker(const htp_thread_t * th, unsigned int n, unsigned in
     }
 }
 
-static void run_rms_norm(struct htp_context * ctx, const float * src, const float * w, float * dst, uint32_t m, uint32_t dim, float eps) {
+void lfm3_run_rms_norm(struct htp_context * ctx, const float * src, const float * w, float * dst, uint32_t m, uint32_t dim, float eps) {
     struct rms_norm_args args = { src, w, dst, m, dim, eps };
     int nt = (int) (m < ctx->n_hvx ? m : ctx->n_hvx);
     work_queue_run(ctx->hvx_queue, rms_norm_worker, &args, nt);
+}
+static inline void run_rms_norm(struct htp_context * ctx, const float * src, const float * w, float * dst, uint32_t m, uint32_t dim, float eps) {
+    lfm3_run_rms_norm(ctx, src, w, dst, m, dim, eps);
 }
 
 // --- 3. Post-RMSNorm + Residual Add: h[t] += RMSNorm(op_out[t], post_w) ---
@@ -188,10 +198,13 @@ static void post_norm_add_worker(const htp_thread_t * th, unsigned int n, unsign
     }
 }
 
-static void run_post_norm_add(struct htp_context * ctx, float * h, const float * op_out, const float * post_w, uint32_t m, uint32_t dim, float eps) {
+void lfm3_run_post_norm_add(struct htp_context * ctx, float * h, const float * op_out, const float * post_w, uint32_t m, uint32_t dim, float eps) {
     struct post_norm_add_args args = { h, op_out, post_w, m, dim, eps };
     int nt = (int) (m < ctx->n_hvx ? m : ctx->n_hvx);
     work_queue_run(ctx->hvx_queue, post_norm_add_worker, &args, nt);
+}
+static inline void run_post_norm_add(struct htp_context * ctx, float * h, const float * op_out, const float * post_w, uint32_t m, uint32_t dim, float eps) {
+    lfm3_run_post_norm_add(ctx, h, op_out, post_w, m, dim, eps);
 }
 
 // --- 4. Short-Conv (l_cache = 7, parallel across channels) ---
@@ -431,6 +444,25 @@ static void argmax_worker(const htp_thread_t * th, unsigned int n, unsigned int 
     a->best_val[i] = bv;
 }
 
+int32_t lfm3_run_argmax(struct htp_context * ctx, const float * logits, uint32_t n_vocab, float * out_max_val) {
+    struct argmax_args am;
+    am.logits  = logits;
+    am.n_vocab = n_vocab;
+    int nt = (int) (ctx->n_hvx < 8 ? ctx->n_hvx : 8);
+    work_queue_run(ctx->hvx_queue, argmax_worker, &am, nt);
+
+    int32_t best_i = am.best_idx[0];
+    float   best_v = am.best_val[0];
+    for (int k = 1; k < nt; ++k) {
+        if (am.best_val[k] > best_v) {
+            best_v = am.best_val[k];
+            best_i = am.best_idx[k];
+        }
+    }
+    if (out_max_val) *out_max_val = best_v;
+    return best_i;
+}
+
 // --- Main 24-Layer LFM3 Forward Pass ---
 int lfm3_rt_forward(
         struct htp_context * ctx,
@@ -489,8 +521,26 @@ int lfm3_rt_forward(
     const size_t kv_layer_elems = (size_t) 2 * d->max_seq_len * KV_D;
     const size_t conv_layer_elems = (size_t) H * (d->l_cache - 1);
 
+    const bool capture_taps = ((flags & LFM3_FWD_FLAG_CAPTURE_TAPS) != 0) && rt->df2_loaded;
+    float * tap_dst_base = capture_taps ? (float *) (uintptr_t) rt->df2.va_tap_tree : NULL;
+    const uint32_t n_taps = capture_taps ? rt->df2.n_target_layers : 0;
+
     for (uint32_t il = 0; il < d->n_layer; ++il) {
         const struct lfm3_layer_desc * L = &d->layers[il];
+
+        // Capture target layer input tap (res->t_layer_inp[il]) for DFlash2
+        if (capture_taps) {
+            for (uint32_t ti = 0; ti < n_taps; ++ti) {
+                if (rt->df2.target_layers[ti] == il) {
+                    for (uint32_t t = 0; t < M; ++t) {
+                        memcpy(tap_dst_base + (size_t) t * (n_taps * H) + (size_t) ti * H,
+                               h_ptr + (size_t) t * H,
+                               (size_t) H * sizeof(float));
+                    }
+                    break;
+                }
+            }
+        }
 
         // Pre-operator RMSNorm: h -> h_norm
         run_rms_norm(ctx, h_ptr, (const float *) (uintptr_t) L->va_attn_norm, h_norm_ptr, M, H, d->rms_eps);
@@ -595,6 +645,15 @@ int lfm3_rt_forward(
 
         // Post-FFN RMSNorm + residual add: h += RMSNorm(op_out, post_ffn_norm)
         run_post_norm_add(ctx, h_ptr, op_out_ptr, (const float *) (uintptr_t) L->va_post_ffn_norm, M, H, d->rms_eps);
+    }
+
+    // If capturing taps for DFlash2, inject them into DFlash2 KV cache right now
+    if (capture_taps) {
+        dcache_flush(tap_dst_base, (size_t) M * n_taps * H * sizeof(float));
+        if (lfm3_df2_inject(ctx, rt, rt->df2.va_tap_tree, M, (uint32_t) start_pos, use_w8a8) != 0) {
+            FARF(ERROR, "lfm3: prefill dflash2 inject failed");
+            return -1;
+        }
     }
 
     // 3. Final output_norm + lm_head on the LAST token (row M-1)
