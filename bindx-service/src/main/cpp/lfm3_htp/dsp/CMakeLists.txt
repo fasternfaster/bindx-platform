@@ -12,6 +12,7 @@ include_directories(
     ${GGML_HEX_DIR}/..
     ${GGML_HEX_DIR}
     ${GGML_HTP_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_BINARY_DIR})
 
@@ -41,6 +42,7 @@ set(HTP_LIB lfm3_htp_${DSP_VERSION})
 
 add_library(${HTP_LIB} SHARED
     lfm3_htp_main.c
+    lfm3_forward.c
     ${IDL_SKEL}
     ${GGML_HTP_DIR}/work-queue.c
     ${GGML_HTP_DIR}/dma-queue.c

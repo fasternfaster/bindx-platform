@@ -62,6 +62,17 @@ interface lfm3_htp_iface : remote_handle64 {
         rout uint64 out_draft_us,
         rout uint64 out_lm_verify_us,
         rout uint64 out_lm_draft_us);
+
+    // Stage 1: Plain LFM3-1.7B model load & forward
+    AEEResult load_model(in sequence<uint8> desc_bytes);
+    AEEResult reset_state();
+    AEEResult forward_tokens(
+        in sequence<int32> tokens,
+        in int32 start_pos,
+        in uint32 flags,
+        rout int32 out_token,
+        rout float out_max_logit,
+        rout uint64 out_us);
 };
 
 #endif /* LFM3_HTP_IFACE_IDL */

@@ -31,6 +31,7 @@
 #include "matmul-hmx-w8a8.h"
 
 #include "lfm3_htp_iface.h"
+#include "lfm3_forward.h"
 
 #define DMA_PROXY_CAPACITY     64
 #define DMA_PROXY_STACK_SIZE   16384
@@ -43,6 +44,7 @@ atomic_uint htp_thread_count = 0;
 struct lfm3_htp_handle {
     struct htp_context * ctx;
     bool                 vtcm_locked;
+    struct lfm3_runtime  rt;
 };
 
 static int vtcm_release_callback(unsigned int rctx, void * state) {
@@ -402,6 +404,17 @@ AEEResult lfm3_htp_iface_bench_dma(
     return AEE_SUCCESS;
 }
 
+// Small cache for build_hmx_kparams so we don't re-run the solver 97x per forward!
+struct kparams_cache_entry {
+    uint32_t k, n, m;
+    int      wtype;
+    uint8_t  use_w8a8, is_glu, valid;
+    struct htp_mm_kernel_params kp;
+};
+#define KPARAMS_CACHE_SIZE 32
+static struct kparams_cache_entry g_kp_cache[KPARAMS_CACHE_SIZE];
+static uint32_t g_kp_cache_next = 0;
+
 // Helper: build htp_mm_kernel_params for a 2D HMX GEMM (or fused SwiGLU)
 static bool build_hmx_kparams(
         struct htp_context * ctx,
@@ -412,6 +425,15 @@ static bool build_hmx_kparams(
         bool use_w8a8,
         bool is_glu,
         struct htp_mm_kernel_params * kp) {
+    for (uint32_t i = 0; i < KPARAMS_CACHE_SIZE; ++i) {
+        const struct kparams_cache_entry * e = &g_kp_cache[i];
+        if (e->valid && e->k == k && e->n == n && e->m == m &&
+            e->wtype == wtype && e->use_w8a8 == (uint8_t) use_w8a8 && e->is_glu == (uint8_t) is_glu) {
+            *kp = e->kp;
+            return true;
+        }
+    }
+
     memset(kp, 0, sizeof(*kp));
     const uint32_t k_pad = hex_round_up(k, 32);
     const uint32_t n_pad = hex_round_up(n, 32);
@@ -462,10 +484,16 @@ static bool build_hmx_kparams(
     kp->div_ne00_padded   = init_fastdiv_values(k_pad);
     kp->div_hmx_n_groups  = init_fastdiv_values(hmx_n_groups);
     kp->div_n_k_tiles     = init_fastdiv_values(n_k_tiles);
+
+    struct kparams_cache_entry * slot = &g_kp_cache[g_kp_cache_next++ & (KPARAMS_CACHE_SIZE - 1)];
+    slot->k = k; slot->n = n; slot->m = m; slot->wtype = wtype;
+    slot->use_w8a8 = (uint8_t) use_w8a8; slot->is_glu = (uint8_t) is_glu;
+    slot->kp = *kp;
+    slot->valid = 1;
     return true;
 }
 
-static int run_hmx_gemm_2d(
+int lfm3_run_hmx_gemm_2d(
         struct htp_context * ctx,
         uint64_t w_va,
         uint64_t a_va,
@@ -488,6 +516,8 @@ static int run_hmx_gemm_2d(
     octx.n_hvx_div = ctx->n_hvx_div;
     memcpy(octx.kernel_params, &kp, sizeof(kp));
 
+    const int weight_stride = (int) (((k / htp_tensor_get_tile_k(wtype)) * htp_tensor_get_tile_size(wtype)) / 32);
+
     const hmx_mm_2d_params_t p = {
         .weight_dma        = ctx->dma[0],
         .dst_dma_addr      = (dma_addr_t) d_va,
@@ -503,7 +533,7 @@ static int run_hmx_gemm_2d(
         .n                 = (int) n,
         .act_stride        = (int) k,
         .act_elem_size     = sizeof(float),
-        .weight_stride     = 0,
+        .weight_stride     = weight_stride,
         .weight_type       = wtype,
         .k_valid           = (int) k,
         .dst_stride        = (int) n,
@@ -516,7 +546,7 @@ static int run_hmx_gemm_2d(
     return use_w8a8 ? hmx_w8a8_mm_2d(&octx, &kp, &p) : hmx_f16_mm_2d(&octx, &kp, &p);
 }
 
-static int run_hmx_glu_2d(
+int lfm3_run_hmx_glu_2d(
         struct htp_context * ctx,
         uint64_t w_gate_va,
         uint64_t w_up_va,
@@ -539,8 +569,11 @@ static int run_hmx_glu_2d(
     memset(&t_act,  0, sizeof(t_act));
     memset(&t_dst,  0, sizeof(t_dst));
 
+    const uint32_t weight_stride = ((k / htp_tensor_get_tile_k(wtype)) * htp_tensor_get_tile_size(wtype)) / 32;
+
     t_gate.type = (uint32_t) wtype;
     t_gate.ne[0] = k; t_gate.ne[1] = n; t_gate.ne[2] = 1; t_gate.ne[3] = 1;
+    t_gate.nb[1] = weight_stride;
     t_gate.data  = w_gate_va;
 
     t_up = t_gate;
@@ -571,6 +604,18 @@ static int run_hmx_glu_2d(
 
     int ret = use_w8a8 ? hmx_w8a8_mm_nx_glu_2d(&octx, &kp) : hmx_f16_mm_nx_glu_2d(&octx, &kp);
     return (ret == HTP_STATUS_OK) ? 0 : -1;
+}
+
+static inline int run_hmx_gemm_2d(
+        struct htp_context * ctx, uint64_t w_va, uint64_t a_va, uint64_t d_va,
+        uint32_t k, uint32_t n, uint32_t m, int wtype, bool use_w8a8) {
+    return lfm3_run_hmx_gemm_2d(ctx, w_va, a_va, d_va, k, n, m, wtype, use_w8a8);
+}
+
+static inline int run_hmx_glu_2d(
+        struct htp_context * ctx, uint64_t w_gate_va, uint64_t w_up_va, uint64_t a_va, uint64_t d_va,
+        uint32_t k, uint32_t n, uint32_t m, int wtype, bool use_w8a8) {
+    return lfm3_run_hmx_glu_2d(ctx, w_gate_va, w_up_va, a_va, d_va, k, n, m, wtype, use_w8a8);
 }
 
 AEEResult lfm3_htp_iface_bench_gemm(
@@ -759,4 +804,49 @@ AEEResult lfm3_htp_iface_bench_cycle(
     *out_lm_verify_us = acc_lm_v;
     *out_lm_draft_us  = acc_lm_d;
     return AEE_SUCCESS;
+}
+
+AEEResult lfm3_htp_iface_load_model(remote_handle64 handle, const uint8_t * desc_bytes, int desc_bytesLen) {
+    struct lfm3_htp_handle * h = (struct lfm3_htp_handle *) handle;
+    if (!h || !h->ctx || !desc_bytes || desc_bytesLen != (int) sizeof(struct lfm3_model_desc)) {
+        FARF(ERROR, "lfm3-htp: load_model bad size %d (expected %zu)", desc_bytesLen, sizeof(struct lfm3_model_desc));
+        return AEE_EBADPARM;
+    }
+    struct lfm3_model_desc desc;
+    memcpy(&desc, desc_bytes, sizeof(desc));
+    return lfm3_rt_load(&h->rt, &desc) == 0 ? AEE_SUCCESS : AEE_EFAILED;
+}
+
+AEEResult lfm3_htp_iface_reset_state(remote_handle64 handle) {
+    struct lfm3_htp_handle * h = (struct lfm3_htp_handle *) handle;
+    if (!h || !h->ctx) {
+        return AEE_EBADPARM;
+    }
+    lfm3_rt_reset(&h->rt);
+    return AEE_SUCCESS;
+}
+
+AEEResult lfm3_htp_iface_forward_tokens(
+        remote_handle64 handle,
+        const int32_t * tokens,
+        int tokensLen,
+        int32_t start_pos,
+        uint32_t flags,
+        int32_t * out_token,
+        float * out_max_logit,
+        uint64_t * out_us) {
+    struct lfm3_htp_handle * h = (struct lfm3_htp_handle *) handle;
+    if (!h || !h->ctx || !h->rt.loaded || !tokens || tokensLen <= 0) {
+        return AEE_EBADPARM;
+    }
+    struct htp_context * ctx = h->ctx;
+    vtcm_acquire_session(ctx);
+
+    uint64_t t0 = HAP_perf_get_time_us();
+    int ret = lfm3_rt_forward(ctx, &h->rt, tokens, tokensLen, start_pos, flags, out_token, out_max_logit);
+    uint64_t t1 = HAP_perf_get_time_us();
+
+    vtcm_release_session(ctx);
+    *out_us = t1 - t0;
+    return (ret == 0) ? AEE_SUCCESS : AEE_EFAILED;
 }
