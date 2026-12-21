@@ -1,6 +1,7 @@
 #include "lfm3_forward.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <HAP_farf.h>
 #include <qurt_memory.h>
@@ -12,6 +13,7 @@
 #include "hvx-reduce.h"
 #include "hvx-inverse.h"
 #include "hvx-sqrt.h"
+#include "hvx-exp.h"
 
 #define LFM3_QK_K 256
 struct __attribute__((packed)) lfm3_block_q6_K {
@@ -39,6 +41,10 @@ static inline void dcache_flush(void * ptr, size_t bytes) { lfm3_dcache_flush(pt
 static inline void dcache_inv(void * ptr, size_t bytes)   { lfm3_dcache_inv(ptr, bytes); }
 
 int lfm3_rt_load(struct lfm3_runtime * rt, const struct lfm3_model_desc * desc) {
+    if (rt->conv_w_t) {
+        free(rt->conv_w_t);
+        rt->conv_w_t = NULL;
+    }
     memset(rt, 0, sizeof(*rt));
     rt->desc = *desc;
 
@@ -50,6 +56,25 @@ int lfm3_rt_load(struct lfm3_runtime * rt, const struct lfm3_model_desc * desc) 
         float factor    = rope_freqs ? rope_freqs[i] : 1.0f;
         rt->inv_freq_full[i] = freq_full / factor;
         rt->inv_freq_swa[i]  = freq_swa;
+    }
+
+    // Transpose shortconv.conv.weight from [H][l_cache] -> [l_cache][H] for 32-wide HVX
+    if (desc->n_conv_layers > 0 && desc->l_cache > 0) {
+        size_t bytes = (size_t) desc->n_conv_layers * desc->l_cache * desc->n_embd * sizeof(float);
+        rt->conv_w_t = (float *) memalign(128, bytes);
+        if (rt->conv_w_t) {
+            for (uint32_t il = 0; il < desc->n_layer; ++il) {
+                const struct lfm3_layer_desc * L = &desc->layers[il];
+                if (L->is_attn) continue;
+                const float * src = (const float *) (uintptr_t) L->va_sc_conv;
+                float * dst = rt->conv_w_t + (size_t) L->conv_idx * desc->l_cache * desc->n_embd;
+                for (uint32_t c = 0; c < desc->n_embd; ++c) {
+                    for (uint32_t k = 0; k < desc->l_cache; ++k) {
+                        dst[(size_t) k * desc->n_embd + c] = src[(size_t) c * desc->l_cache + k];
+                    }
+                }
+            }
+        }
     }
 
     rt->loaded = true;
@@ -207,11 +232,12 @@ static inline void run_post_norm_add(struct htp_context * ctx, float * h, const 
     lfm3_run_post_norm_add(ctx, h, op_out, post_w, m, dim, eps);
 }
 
-// --- 4. Short-Conv (l_cache = 7, parallel across channels) ---
+// --- 4. Short-Conv (l_cache = 7, HVX 32-wide parallel across channel vectors) ---
+// conv_w_t layout: [l_cache][n_embd], state layout: [l_cache - 1][n_embd]
 struct shortconv_args {
     const float * bcx;       // [m, 3 * n_embd]
-    const float * conv_w;    // [n_embd, l_cache]
-    float *       state;     // [n_embd, l_cache - 1]
+    const float * conv_w_t;  // [l_cache, n_embd]
+    float *       state;     // [l_cache - 1, n_embd]
     float *       out_y;     // [m, n_embd]
     uint32_t      m;
     uint32_t      n_embd;
@@ -221,50 +247,54 @@ struct shortconv_args {
 static void shortconv_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
     (void) th;
     const struct shortconv_args * a = (const struct shortconv_args *) data;
-    const uint32_t H   = a->n_embd;
-    const uint32_t M   = a->m;
-    const uint32_t lc  = a->l_cache;
-    const uint32_t dc  = lc - 1;
-    const uint32_t c_per = (H + n - 1) / n;
-    const uint32_t c0  = i * c_per;
-    const uint32_t c1  = (c0 + c_per < H) ? (c0 + c_per) : H;
+    const uint32_t H    = a->n_embd;
+    const uint32_t nvec = H >> 5;
+    const uint32_t M    = a->m;
+    const HVX_Vector * restrict wt = (const HVX_Vector *) a->conv_w_t;
+    HVX_Vector * restrict       st = (HVX_Vector *) a->state;
 
-    if (lc == 7) {
-        for (uint32_t c = c0; c < c1; ++c) {
-            const float * w = a->conv_w + (size_t) c * 7;
-            float * st = a->state + (size_t) c * 6;
-            float s0 = st[0], s1 = st[1], s2 = st[2], s3 = st[3], s4 = st[4], s5 = st[5];
-            const float w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3], w4 = w[4], w5 = w[5], w6 = w[6];
-            for (uint32_t t = 0; t < M; ++t) {
-                const float * row = a->bcx + (size_t) t * (3 * H);
-                const float b_val = row[c];
-                const float c_val = row[H + c];
-                const float x_val = row[2 * H + c];
-                const float bx    = b_val * x_val;
-                const float acc   = w0 * s0 + w1 * s1 + w2 * s2 + w3 * s3 + w4 * s4 + w5 * s5 + w6 * bx;
-                a->out_y[(size_t) t * H + c] = c_val * acc;
-                s0 = s1; s1 = s2; s2 = s3; s3 = s4; s4 = s5; s5 = bx;
-            }
-            st[0] = s0; st[1] = s1; st[2] = s2; st[3] = s3; st[4] = s4; st[5] = s5;
+    for (uint32_t v = i; v < nvec; v += n) {
+        HVX_Vector s0 = st[0 * nvec + v];
+        HVX_Vector s1 = st[1 * nvec + v];
+        HVX_Vector s2 = st[2 * nvec + v];
+        HVX_Vector s3 = st[3 * nvec + v];
+        HVX_Vector s4 = st[4 * nvec + v];
+        HVX_Vector s5 = st[5 * nvec + v];
+
+        const HVX_Vector w0 = wt[0 * nvec + v];
+        const HVX_Vector w1 = wt[1 * nvec + v];
+        const HVX_Vector w2 = wt[2 * nvec + v];
+        const HVX_Vector w3 = wt[3 * nvec + v];
+        const HVX_Vector w4 = wt[4 * nvec + v];
+        const HVX_Vector w5 = wt[5 * nvec + v];
+        const HVX_Vector w6 = wt[6 * nvec + v];
+
+        for (uint32_t t = 0; t < M; ++t) {
+            const HVX_Vector * row = (const HVX_Vector *) (a->bcx + (size_t) t * (3 * H));
+            const HVX_Vector vb = row[0 * nvec + v];
+            const HVX_Vector vc = row[1 * nvec + v];
+            const HVX_Vector vx = row[2 * nvec + v];
+            const HVX_Vector bx = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(vb, vx));
+
+            HVX_Vector acc = Q6_Vqf32_vmpy_VsfVsf(w0, s0);
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w1, s1));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w2, s2));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w3, s3));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w4, s4));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w5, s5));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w6, bx));
+
+            HVX_Vector * out = (HVX_Vector *) (a->out_y + (size_t) t * H);
+            out[v] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(vc, Q6_Vsf_equals_Vqf32(acc)));
+
+            s0 = s1; s1 = s2; s2 = s3; s3 = s4; s4 = s5; s5 = bx;
         }
-    } else {
-        for (uint32_t c = c0; c < c1; ++c) {
-            const float * w = a->conv_w + (size_t) c * lc;
-            float * st = a->state + (size_t) c * dc;
-            for (uint32_t t = 0; t < M; ++t) {
-                const float * row = a->bcx + (size_t) t * (3 * H);
-                const float bx = row[c] * row[2 * H + c];
-                float acc = w[dc] * bx;
-                for (uint32_t k = 0; k < dc; ++k) {
-                    acc += w[k] * st[k];
-                }
-                a->out_y[(size_t) t * H + c] = row[H + c] * acc;
-                for (uint32_t k = 0; k + 1 < dc; ++k) {
-                    st[k] = st[k + 1];
-                }
-                st[dc - 1] = bx;
-            }
-        }
+        st[0 * nvec + v] = s0;
+        st[1 * nvec + v] = s1;
+        st[2 * nvec + v] = s2;
+        st[3 * nvec + v] = s3;
+        st[4 * nvec + v] = s4;
+        st[5 * nvec + v] = s5;
     }
 }
 
@@ -350,6 +380,41 @@ static void attn_prep_kv_and_q(const struct attn_args * a) {
     }
 }
 
+static inline float hvx_fwd_dot_f32(const float * restrict a, const float * restrict b, uint32_t dim) {
+    const HVX_Vector * va = (const HVX_Vector *) a;
+    const HVX_Vector * vb = (const HVX_Vector *) b;
+    const uint32_t nvec = dim >> 5;
+    HVX_Vector s0 = Q6_V_vzero(), s1 = Q6_V_vzero();
+    for (uint32_t k = 0; k < nvec; k += 2) {
+        s0 = Q6_Vqf32_vadd_Vqf32Vqf32(s0, Q6_Vqf32_vmpy_VsfVsf(va[k],     vb[k]));
+        s1 = Q6_Vqf32_vadd_Vqf32Vqf32(s1, Q6_Vqf32_vmpy_VsfVsf(va[k + 1], vb[k + 1]));
+    }
+    return hvx_vec_get_f32(hvx_vec_reduce_sum_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(s0, s1))));
+}
+
+static inline float hvx_fwd_dot_q4_k16_128(const HVX_Vector q[4], const __fp16 * restrict k16) {
+    const HVX_Vector * vk = (const HVX_Vector *) k16;
+    HVX_VectorPair p0 = hvx_vec_f16_to_f32(vk[0]);
+    HVX_VectorPair p1 = hvx_vec_f16_to_f32(vk[1]);
+    HVX_Vector s0 = Q6_Vqf32_vmpy_VsfVsf(q[0], Q6_V_lo_W(p0));
+    HVX_Vector s1 = Q6_Vqf32_vmpy_VsfVsf(q[1], Q6_V_hi_W(p0));
+    HVX_Vector s2 = Q6_Vqf32_vmpy_VsfVsf(q[2], Q6_V_lo_W(p1));
+    HVX_Vector s3 = Q6_Vqf32_vmpy_VsfVsf(q[3], Q6_V_hi_W(p1));
+    HVX_Vector sum = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(
+            Q6_Vqf32_vadd_Vqf32Vqf32(s0, s1), Q6_Vqf32_vadd_Vqf32Vqf32(s2, s3)));
+    return hvx_vec_get_f32(hvx_vec_reduce_sum_f32(sum));
+}
+
+static inline void hvx_fwd_acc_f16_128(HVX_Vector acc[4], const __fp16 * restrict v16, HVX_Vector pv) {
+    const HVX_Vector * vv = (const HVX_Vector *) v16;
+    HVX_VectorPair p0 = hvx_vec_f16_to_f32(vv[0]);
+    HVX_VectorPair p1 = hvx_vec_f16_to_f32(vv[1]);
+    acc[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, Q6_V_lo_W(p0)), acc[0]));
+    acc[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, Q6_V_hi_W(p0)), acc[1]));
+    acc[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, Q6_V_lo_W(p1)), acc[2]));
+    acc[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, Q6_V_hi_W(p1)), acc[3]));
+}
+
 static void attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
     (void) th;
     const struct attn_args * a = (const struct attn_args *) data;
@@ -368,52 +433,56 @@ static void attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned i
             const uint32_t k_start = (a->is_swa && pos >= a->n_swa) ? (pos - a->n_swa + 1) : 0;
             const uint32_t k_end   = pos + 1;
 
-            const float * q = a->qkv + (size_t) t * qkv_stride + hq * D;
-
+            const HVX_Vector * qv_ptr = (const HVX_Vector *) (a->qkv + (size_t) t * qkv_stride + hq * D);
+            HVX_Vector qv[4]  = { qv_ptr[0], qv_ptr[1], qv_ptr[2], qv_ptr[3] };
+            HVX_Vector acc[4] = { Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero() };
             float m_max = -1e30f;
             float l_sum = 0.0f;
-            float acc[128];
-            memset(acc, 0, sizeof(acc));
 
-            for (uint32_t kp = k_start; kp < k_end; ++kp) {
-                const __fp16 * kc = a->k_cache + (size_t) kp * kv_dim + hkv * D;
-                const __fp16 * vc = a->v_cache + (size_t) kp * kv_dim + hkv * D;
-
-                float dot = 0.0f;
-                for (uint32_t d = 0; d < D; ++d) {
-                    dot += q[d] * (float) kc[d];
+            float scores[32] __attribute__((aligned(128)));
+            float probs[32]  __attribute__((aligned(128)));
+            for (uint32_t kp0 = k_start; kp0 < k_end; kp0 += 32) {
+                const uint32_t cnt = (k_end - kp0 < 32) ? (k_end - kp0) : 32;
+                for (uint32_t j = 0; j < cnt; ++j) {
+                    const __fp16 * kc = a->k_cache + (size_t) (kp0 + j) * kv_dim + hkv * D;
+                    scores[j] = hvx_fwd_dot_q4_k16_128(qv, kc) * q_scale;
                 }
-                const float score = dot * q_scale;
+                for (uint32_t j = cnt; j < 32; ++j) scores[j] = -1e30f;
 
-                if (score > m_max) {
-                    const float rescale = expf(m_max - score);
-                    l_sum = l_sum * rescale + 1.0f;
-                    for (uint32_t d = 0; d < D; ++d) {
-                        acc[d] = acc[d] * rescale + (float) vc[d];
-                    }
-                    m_max = score;
-                } else {
-                    const float p = expf(score - m_max);
+                HVX_Vector sv = *(const HVX_Vector *) scores;
+                const float bmax = hvx_vec_get_f32(hvx_vec_reduce_max_f32(sv));
+                const float new_max = (bmax > m_max) ? bmax : m_max;
+                if (m_max > -1e29f && new_max > m_max) {
+                    const float rescale = expf(m_max - new_max);
+                    const HVX_Vector rv = hvx_vec_splat_f32(rescale);
+                    acc[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[0], rv));
+                    acc[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[1], rv));
+                    acc[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[2], rv));
+                    acc[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[3], rv));
+                    l_sum *= rescale;
+                }
+                m_max = new_max;
+
+                HVX_Vector pv = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sv, hvx_vec_splat_f32(m_max))));
+                *(HVX_Vector *) probs = pv;
+                for (uint32_t j = 0; j < cnt; ++j) {
+                    const float p = probs[j];
                     l_sum += p;
-                    for (uint32_t d = 0; d < D; ++d) {
-                        acc[d] += p * (float) vc[d];
-                    }
+                    const __fp16 * vc = a->v_cache + (size_t) (kp0 + j) * kv_dim + hkv * D;
+                    hvx_fwd_acc_f16_128(acc, vc, hvx_vec_splat_f32(p));
                 }
             }
 
-            // Head sigmoid gate: sigmoid(dot(attn_gate[hq], h_norm[t]))
             const float * hn = a->h_norm + (size_t) t * a->n_embd;
-            float g_dot = 0.0f;
-            for (uint32_t d = 0; d < a->n_embd; ++d) {
-                g_dot += gate_w[d] * hn[d];
-            }
+            const float g_dot = hvx_fwd_dot_f32(gate_w, hn, a->n_embd);
             const float gate = 1.0f / (1.0f + expf(-g_dot));
-            const float inv_l_gate = gate / l_sum;
+            const HVX_Vector inv_lg = hvx_vec_splat_f32(gate / l_sum);
 
-            float * dst = a->attn_out + (size_t) t * a->n_embd + hq * D;
-            for (uint32_t d = 0; d < D; ++d) {
-                dst[d] = acc[d] * inv_l_gate;
-            }
+            HVX_Vector * dst = (HVX_Vector *) (a->attn_out + (size_t) t * a->n_embd + hq * D);
+            dst[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[0], inv_lg));
+            dst[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[1], inv_lg));
+            dst[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[2], inv_lg));
+            dst[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[3], inv_lg));
         }
     }
 }
@@ -429,16 +498,25 @@ struct argmax_args {
 static void argmax_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
     (void) th;
     struct argmax_args * a = (struct argmax_args *) data;
-    const uint32_t chunk = (a->n_vocab + n - 1) / n;
+    const uint32_t chunk = ((a->n_vocab + n - 1) / n + 127u) & ~127u;
     const uint32_t v0 = i * chunk;
     const uint32_t v1 = (v0 + chunk < a->n_vocab) ? (v0 + chunk) : a->n_vocab;
     int32_t bi = (int32_t) v0;
     float   bv = -1e30f;
-    for (uint32_t v = v0; v < v1; ++v) {
-        if (a->logits[v] > bv) {
-            bv = a->logits[v];
-            bi = (int32_t) v;
+    uint32_t v = v0;
+    const uint32_t v_vec_end = v1 & ~127u;
+    for (; v < v_vec_end; v += 128) {
+        const HVX_Vector * vp = (const HVX_Vector *) (a->logits + v);
+        HVX_Vector vm = Q6_Vsf_vmax_VsfVsf(
+                Q6_Vsf_vmax_VsfVsf(vp[0], vp[1]),
+                Q6_Vsf_vmax_VsfVsf(vp[2], vp[3]));
+        if (hvx_vec_get_f32(hvx_vec_reduce_max_f32(vm)) <= bv) continue;
+        for (uint32_t u = 0; u < 128; ++u) {
+            if (a->logits[v + u] > bv) { bv = a->logits[v + u]; bi = (int32_t) (v + u); }
         }
+    }
+    for (; v < v1; ++v) {
+        if (a->logits[v] > bv) { bv = a->logits[v]; bi = (int32_t) v; }
     }
     a->best_idx[i] = bi;
     a->best_val[i] = bv;
@@ -555,16 +633,17 @@ int lfm3_rt_forward(
             }
             dcache_inv(bcx_ptr, (size_t) M * 3 * H * sizeof(float));
 
-            // Causal 7-tap ShortConv: bcx -> tmp
+            // Causal 7-tap ShortConv (HVX 32-wide): bcx -> tmp
             float * st = (float *) (uintptr_t) d->va_conv_state + (size_t) L->conv_idx * conv_layer_elems;
+            const float * wt = rt->conv_w_t + (size_t) L->conv_idx * d->l_cache * H;
             struct shortconv_args sc_args = {
-                .bcx     = bcx_ptr,
-                .conv_w  = (const float *) (uintptr_t) L->va_sc_conv,
-                .state   = st,
-                .out_y   = tmp_ptr,
-                .m       = M,
-                .n_embd  = H,
-                .l_cache = d->l_cache,
+                .bcx      = bcx_ptr,
+                .conv_w_t = wt,
+                .state    = st,
+                .out_y    = tmp_ptr,
+                .m        = M,
+                .n_embd   = H,
+                .l_cache  = d->l_cache,
             };
             work_queue_run(ctx->hvx_queue, shortconv_worker, &sc_args, (int) ctx->n_hvx);
             dcache_flush(tmp_ptr, (size_t) M * H * sizeof(float));

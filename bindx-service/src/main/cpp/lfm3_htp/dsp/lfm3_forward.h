@@ -15,6 +15,7 @@ struct lfm3_runtime {
     bool                      loaded;
     float                     inv_freq_full[64];
     float                     inv_freq_swa[64];
+    float *                   conv_w_t;   // [n_conv_layers][l_cache][n_embd] transposed for 32-wide HVX
 
     struct dflash2_model_desc df2;
     bool                      df2_loaded;

@@ -10,6 +10,70 @@
 #include "hex-utils.h"
 #include "hvx-base.h"
 #include "hvx-reduce.h"
+#include "hvx-exp.h"
+
+// --- HVX Vector Helpers for Attention, Gate, Top-K & Selector ---
+static inline float hvx_dot_f32_aligned(const float * restrict a, const float * restrict b, uint32_t dim) {
+    const HVX_Vector * va = (const HVX_Vector *) a;
+    const HVX_Vector * vb = (const HVX_Vector *) b;
+    const uint32_t nvec = dim >> 5;
+    HVX_Vector s0 = Q6_V_vzero();
+    HVX_Vector s1 = Q6_V_vzero();
+    uint32_t k = 0;
+    for (; k + 1 < nvec; k += 2) {
+        s0 = Q6_Vqf32_vadd_Vqf32Vqf32(s0, Q6_Vqf32_vmpy_VsfVsf(va[k],     vb[k]));
+        s1 = Q6_Vqf32_vadd_Vqf32Vqf32(s1, Q6_Vqf32_vmpy_VsfVsf(va[k + 1], vb[k + 1]));
+    }
+    if (k < nvec) {
+        s0 = Q6_Vqf32_vadd_Vqf32Vqf32(s0, Q6_Vqf32_vmpy_VsfVsf(va[k], vb[k]));
+    }
+    HVX_Vector sum = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(s0, s1));
+    return hvx_vec_get_f32(hvx_vec_reduce_sum_f32(sum));
+}
+
+static inline float hvx_dot_q4_k16_128(const HVX_Vector q[4], const __fp16 * restrict k16) {
+    const HVX_Vector * vk = (const HVX_Vector *) k16;
+    HVX_VectorPair p0 = hvx_vec_f16_to_f32(vk[0]);
+    HVX_VectorPair p1 = hvx_vec_f16_to_f32(vk[1]);
+    HVX_Vector s0 = Q6_Vqf32_vmpy_VsfVsf(q[0], Q6_V_lo_W(p0));
+    HVX_Vector s1 = Q6_Vqf32_vmpy_VsfVsf(q[1], Q6_V_hi_W(p0));
+    HVX_Vector s2 = Q6_Vqf32_vmpy_VsfVsf(q[2], Q6_V_lo_W(p1));
+    HVX_Vector s3 = Q6_Vqf32_vmpy_VsfVsf(q[3], Q6_V_hi_W(p1));
+    HVX_Vector sum = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(
+            Q6_Vqf32_vadd_Vqf32Vqf32(s0, s1),
+            Q6_Vqf32_vadd_Vqf32Vqf32(s2, s3)));
+    return hvx_vec_get_f32(hvx_vec_reduce_sum_f32(sum));
+}
+
+static inline float hvx_dot_q4_f32_128(const HVX_Vector q[4], const float * restrict kf) {
+    const HVX_Vector * vk = (const HVX_Vector *) kf;
+    HVX_Vector s0 = Q6_Vqf32_vmpy_VsfVsf(q[0], vk[0]);
+    HVX_Vector s1 = Q6_Vqf32_vmpy_VsfVsf(q[1], vk[1]);
+    HVX_Vector s2 = Q6_Vqf32_vmpy_VsfVsf(q[2], vk[2]);
+    HVX_Vector s3 = Q6_Vqf32_vmpy_VsfVsf(q[3], vk[3]);
+    HVX_Vector sum = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(
+            Q6_Vqf32_vadd_Vqf32Vqf32(s0, s1),
+            Q6_Vqf32_vadd_Vqf32Vqf32(s2, s3)));
+    return hvx_vec_get_f32(hvx_vec_reduce_sum_f32(sum));
+}
+
+static inline void hvx_acc_f16_128(HVX_Vector acc[4], const __fp16 * restrict v16, HVX_Vector pv) {
+    const HVX_Vector * vv = (const HVX_Vector *) v16;
+    HVX_VectorPair p0 = hvx_vec_f16_to_f32(vv[0]);
+    HVX_VectorPair p1 = hvx_vec_f16_to_f32(vv[1]);
+    acc[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, Q6_V_lo_W(p0)), acc[0]));
+    acc[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, Q6_V_hi_W(p0)), acc[1]));
+    acc[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, Q6_V_lo_W(p1)), acc[2]));
+    acc[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, Q6_V_hi_W(p1)), acc[3]));
+}
+
+static inline void hvx_acc_f32_128(HVX_Vector acc[4], const float * restrict vf, HVX_Vector pv) {
+    const HVX_Vector * vv = (const HVX_Vector *) vf;
+    acc[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, vv[0]), acc[0]));
+    acc[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, vv[1]), acc[1]));
+    acc[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, vv[2]), acc[2]));
+    acc[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(pv, vv[3]), acc[3]));
+}
 
 struct __attribute__((packed)) lfm3_block_q8_0 {
     uint16_t d;
@@ -146,37 +210,38 @@ static void df2_conv_worker(const htp_thread_t * th, unsigned int n, unsigned in
     (void) th;
     const struct df2_conv_args * a = (const struct df2_conv_args *) data;
     const uint32_t H = a->H;
-    const uint32_t ng = a->n_groups;
-    const uint32_t gs = a->g_size;
-    const float * base0 = a->base + (size_t) (a->side * 2 + 0) * H;
-    const float * base1 = a->base + (size_t) (a->side * 2 + 1) * H;
+    const uint32_t ng = a->n_groups; // 128
+    const uint32_t nvec = H >> 5;    // 64 (each vector = 2 groups of 16)
+    const HVX_Vector * restrict vb0 = (const HVX_Vector *) (a->base + (size_t) (a->side * 2 + 0) * H);
+    const HVX_Vector * restrict vb1 = (const HVX_Vector *) (a->base + (size_t) (a->side * 2 + 1) * H);
     const uint32_t dyn_side_off = a->side * 2 * ng;
+    const HVX_VectorPred mask_lo16 = Q6_Q_vsetq_R(16 * sizeof(float));
 
     for (uint32_t t = i; t < a->B; t += n) {
-        const float * x0   = a->src + (size_t) t * H;
-        const float * x1   = (t > 0) ? (a->src + (size_t) (t - 1) * H) : NULL;
-        const float * d0   = a->dyn + (size_t) t * (4 * ng) + dyn_side_off;
-        const float * d1   = d0 + ng;
-        float *       out  = a->dst + (size_t) t * H;
+        const HVX_Vector * restrict vx0 = (const HVX_Vector *) (a->src + (size_t) t * H);
+        const HVX_Vector * restrict vx1 = (t > 0) ? (const HVX_Vector *) (a->src + (size_t) (t - 1) * H) : NULL;
+        const float * d0 = a->dyn + (size_t) t * (4 * ng) + dyn_side_off;
+        const float * d1 = d0 + ng;
+        HVX_Vector * restrict vout = (HVX_Vector *) (a->dst + (size_t) t * H);
 
-        if (x1) {
-            for (uint32_t g = 0; g < ng; ++g) {
-                const float dg0 = d0[g];
-                const float dg1 = d1[g];
-                const uint32_t c0 = g * gs;
-                for (uint32_t j = 0; j < gs; ++j) {
-                    const uint32_t c = c0 + j;
-                    out[c] = (base0[c] + dg0) * x0[c] + (base1[c] + dg1) * x1[c];
-                }
+        if (vx1) {
+            for (uint32_t v = 0; v < nvec; ++v) {
+                const uint32_t g = v << 1;
+                HVX_Vector vd0 = Q6_V_vmux_QVV(mask_lo16, hvx_vec_splat_f32(d0[g]), hvx_vec_splat_f32(d0[g + 1]));
+                HVX_Vector vd1 = Q6_V_vmux_QVV(mask_lo16, hvx_vec_splat_f32(d1[g]), hvx_vec_splat_f32(d1[g + 1]));
+                HVX_Vector w0  = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(vb0[v], vd0));
+                HVX_Vector w1  = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(vb1[v], vd1));
+                HVX_Vector acc = Q6_Vqf32_vadd_Vqf32Vqf32(
+                        Q6_Vqf32_vmpy_VsfVsf(w0, vx0[v]),
+                        Q6_Vqf32_vmpy_VsfVsf(w1, vx1[v]));
+                vout[v] = Q6_Vsf_equals_Vqf32(acc);
             }
         } else {
-            for (uint32_t g = 0; g < ng; ++g) {
-                const float dg0 = d0[g];
-                const uint32_t c0 = g * gs;
-                for (uint32_t j = 0; j < gs; ++j) {
-                    const uint32_t c = c0 + j;
-                    out[c] = (base0[c] + dg0) * x0[c];
-                }
+            for (uint32_t v = 0; v < nvec; ++v) {
+                const uint32_t g = v << 1;
+                HVX_Vector vd0 = Q6_V_vmux_QVV(mask_lo16, hvx_vec_splat_f32(d0[g]), hvx_vec_splat_f32(d0[g + 1]));
+                HVX_Vector w0  = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(vb0[v], vd0));
+                vout[v] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(w0, vx0[v]));
             }
         }
     }
@@ -257,53 +322,85 @@ static void df2_attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsign
     for (uint32_t hq = i; hq < a->n_head; hq += n) {
         const uint32_t hkv = hq / gqa;
         for (uint32_t t = 0; t < a->B; ++t) {
-            const float * q = a->qkv + (size_t) t * stride + hq * D;
+            const HVX_Vector * qv_ptr = (const HVX_Vector *) (a->qkv + (size_t) t * stride + hq * D);
+            HVX_Vector qv[4] = { qv_ptr[0], qv_ptr[1], qv_ptr[2], qv_ptr[3] };
+            HVX_Vector acc[4] = { Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero() };
             float m_max = -1e30f;
             float l_sum = 0.0f;
-            float acc[128];
-            memset(acc, 0, sizeof(acc));
 
-            // 1. Attend over injected target KV cache [0 .. cur_pos - 1]
-            for (uint32_t kp = 0; kp < a->cur_pos; ++kp) {
-                const __fp16 * kc = a->k_cache + (size_t) kp * kv_dim + hkv * D;
-                const __fp16 * vc = a->v_cache + (size_t) kp * kv_dim + hkv * D;
-                float dot = 0.0f;
-                for (uint32_t d = 0; d < D; ++d) dot += q[d] * (float) kc[d];
-                const float score = dot * q_scale;
-                if (score > m_max) {
-                    const float rescale = expf(m_max - score);
-                    l_sum = l_sum * rescale + 1.0f;
-                    for (uint32_t d = 0; d < D; ++d) acc[d] = acc[d] * rescale + (float) vc[d];
-                    m_max = score;
-                } else {
-                    const float p = expf(score - m_max);
+            // 1. Attend over injected target KV cache [0 .. cur_pos - 1] in 32-token HVX-exp chunks
+            float scores[32] __attribute__((aligned(128)));
+            float probs[32]  __attribute__((aligned(128)));
+            for (uint32_t kp0 = 0; kp0 < a->cur_pos; kp0 += 32) {
+                const uint32_t cnt = (a->cur_pos - kp0 < 32) ? (a->cur_pos - kp0) : 32;
+                for (uint32_t j = 0; j < cnt; ++j) {
+                    const __fp16 * kc = a->k_cache + (size_t) (kp0 + j) * kv_dim + hkv * D;
+                    scores[j] = hvx_dot_q4_k16_128(qv, kc) * q_scale;
+                }
+                for (uint32_t j = cnt; j < 32; ++j) scores[j] = -1e30f;
+
+                HVX_Vector sv = *(const HVX_Vector *) scores;
+                const float bmax = hvx_vec_get_f32(hvx_vec_reduce_max_f32(sv));
+                const float new_max = (bmax > m_max) ? bmax : m_max;
+                if (m_max > -1e29f && new_max > m_max) {
+                    const float rescale = expf(m_max - new_max);
+                    const HVX_Vector rv = hvx_vec_splat_f32(rescale);
+                    acc[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[0], rv));
+                    acc[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[1], rv));
+                    acc[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[2], rv));
+                    acc[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[3], rv));
+                    l_sum *= rescale;
+                }
+                m_max = new_max;
+
+                HVX_Vector pv = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sv, hvx_vec_splat_f32(m_max))));
+                *(HVX_Vector *) probs = pv;
+                for (uint32_t j = 0; j < cnt; ++j) {
+                    const float p = probs[j];
                     l_sum += p;
-                    for (uint32_t d = 0; d < D; ++d) acc[d] += p * (float) vc[d];
+                    const __fp16 * vc = a->v_cache + (size_t) (kp0 + j) * kv_dim + hkv * D;
+                    hvx_acc_f16_128(acc, vc, hvx_vec_splat_f32(p));
                 }
             }
 
-            // 2. Non-causal self-attention over all B draft tokens [0 .. B - 1]
-            for (uint32_t j = 0; j < a->B; ++j) {
-                const float * kj = a->qkv + (size_t) j * stride + a->H + hkv * D;
-                const float * vj = kj + kv_dim;
-                float dot = 0.0f;
-                for (uint32_t d = 0; d < D; ++d) dot += q[d] * kj[d];
-                const float score = dot * q_scale;
-                if (score > m_max) {
-                    const float rescale = expf(m_max - score);
-                    l_sum = l_sum * rescale + 1.0f;
-                    for (uint32_t d = 0; d < D; ++d) acc[d] = acc[d] * rescale + vj[d];
-                    m_max = score;
-                } else {
-                    const float p = expf(score - m_max);
+            // 2. Non-causal self-attention over all B (<= 16) draft tokens in 1 HVX-exp chunk
+            {
+                for (uint32_t j = 0; j < a->B; ++j) {
+                    const float * kj = a->qkv + (size_t) j * stride + a->H + hkv * D;
+                    scores[j] = hvx_dot_q4_f32_128(qv, kj) * q_scale;
+                }
+                for (uint32_t j = a->B; j < 32; ++j) scores[j] = -1e30f;
+
+                HVX_Vector sv = *(const HVX_Vector *) scores;
+                const float bmax = hvx_vec_get_f32(hvx_vec_reduce_max_f32(sv));
+                const float new_max = (bmax > m_max) ? bmax : m_max;
+                if (m_max > -1e29f && new_max > m_max) {
+                    const float rescale = expf(m_max - new_max);
+                    const HVX_Vector rv = hvx_vec_splat_f32(rescale);
+                    acc[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[0], rv));
+                    acc[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[1], rv));
+                    acc[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[2], rv));
+                    acc[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[3], rv));
+                    l_sum *= rescale;
+                }
+                m_max = new_max;
+
+                HVX_Vector pv = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sv, hvx_vec_splat_f32(m_max))));
+                *(HVX_Vector *) probs = pv;
+                for (uint32_t j = 0; j < a->B; ++j) {
+                    const float p = probs[j];
                     l_sum += p;
-                    for (uint32_t d = 0; d < D; ++d) acc[d] += p * vj[d];
+                    const float * vj = a->qkv + (size_t) j * stride + a->H + kv_dim + hkv * D;
+                    hvx_acc_f32_128(acc, vj, hvx_vec_splat_f32(p));
                 }
             }
 
-            const float inv_l = 1.0f / l_sum;
-            float * dst = a->attn_out + (size_t) t * a->H + hq * D;
-            for (uint32_t d = 0; d < D; ++d) dst[d] = acc[d] * inv_l;
+            const HVX_Vector inv_lv = hvx_vec_splat_f32(1.0f / l_sum);
+            HVX_Vector * dst = (HVX_Vector *) (a->attn_out + (size_t) t * a->H + hq * D);
+            dst[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[0], inv_lv));
+            dst[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[1], inv_lv));
+            dst[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[2], inv_lv));
+            dst[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[3], inv_lv));
         }
     }
 }
@@ -329,7 +426,30 @@ static void df2_topk_worker(const htp_thread_t * th, unsigned int n, unsigned in
         float min_v = -1e30f;
         int   min_k = 0;
 
-        for (uint32_t v = 0; v < a->vocab; ++v) {
+        uint32_t v = 0;
+        const uint32_t v_vec_end = a->vocab & ~127u;
+        for (; v < v_vec_end; v += 128) {
+            const HVX_Vector * vp = (const HVX_Vector *) (row + v);
+            HVX_Vector vm = Q6_Vsf_vmax_VsfVsf(
+                    Q6_Vsf_vmax_VsfVsf(vp[0], vp[1]),
+                    Q6_Vsf_vmax_VsfVsf(vp[2], vp[3]));
+            if (hvx_vec_get_f32(hvx_vec_reduce_max_f32(vm)) <= min_v) {
+                continue;
+            }
+            for (uint32_t u = 0; u < 128; ++u) {
+                const float x = row[v + u];
+                if (x > min_v) {
+                    vals[min_k] = x;
+                    ids[min_k]  = (int32_t) (v + u);
+                    min_v = vals[0];
+                    min_k = 0;
+                    for (int k = 1; k < 16; ++k) {
+                        if (vals[k] < min_v) { min_v = vals[k]; min_k = k; }
+                    }
+                }
+            }
+        }
+        for (; v < a->vocab; ++v) {
             const float x = row[v];
             if (x > min_v) {
                 vals[min_k] = x;
@@ -361,11 +481,12 @@ static void df2_topk_worker(const htp_thread_t * th, unsigned int n, unsigned in
     }
 }
 
-// --- Tree-Aware Short-Conv Verify (no mutation of committed conv_state!) ---
+// --- Tree-Aware Short-Conv Verify (HVX 32-wide, no mutation of committed conv_state!) ---
+// conv_w_t: [7][H], state: [6][H]
 struct sc_tree_args {
     const float *   bcx;        // [M, 3 * H]
-    const float *   conv_w;     // [H, 7]
-    const float *   state;      // [H, 6] committed state (read-only!)
+    const float *   conv_w_t;   // [7, H]
+    const float *   state;      // [6, H] committed state (read-only!)
     float *         tree_bx;    // [M, H] output saved bx for deferred conv_commit
     float *         out_y;      // [M, H]
     const int32_t * parent;     // [M]
@@ -376,48 +497,69 @@ struct sc_tree_args {
 static void shortconv_tree_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
     (void) th;
     const struct sc_tree_args * a = (const struct sc_tree_args *) data;
-    const uint32_t H = a->H;
-    const uint32_t M = a->M;
-    const uint32_t c_per = (H + n - 1) / n;
-    const uint32_t c0 = i * c_per;
-    const uint32_t c1 = (c0 + c_per < H) ? (c0 + c_per) : H;
+    const uint32_t H    = a->H;
+    const uint32_t nvec = H >> 5;
+    const uint32_t M    = a->M;
+    const HVX_Vector * restrict wt = (const HVX_Vector *) a->conv_w_t;
+    const HVX_Vector * restrict st = (const HVX_Vector *) a->state;
 
-    // Precompute 6-step ancestor table for each tree node (tiny: 32 x 6)
+    // Precompute 6-step ancestor table for each tree node (32 x 6)
     int32_t anc[LFM3_MAX_BATCH][6];
     for (uint32_t t = 0; t < M; ++t) {
         int32_t p = a->parent[t];
         int32_t past_root = 0;
         for (int k = 5; k >= 0; --k) {
             if (p >= 0) {
-                anc[t][k] = p; // >= 0: tree node index
+                anc[t][k] = p;
                 p = a->parent[p];
             } else {
-                // < 0: index into committed state: -(state_idx + 1), where state_idx = 5 - past_root
-                anc[t][k] = -( (5 - past_root) + 1 );
+                anc[t][k] = -((5 - past_root) + 1);
                 past_root++;
             }
         }
     }
 
-    for (uint32_t c = c0; c < c1; ++c) {
-        const float * w  = a->conv_w + (size_t) c * 7;
-        const float * st = a->state  + (size_t) c * 6;
-        const float w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3], w4 = w[4], w5 = w[5], w6 = w[6];
+    for (uint32_t v = i; v < nvec; v += n) {
+        const HVX_Vector w0 = wt[0 * nvec + v];
+        const HVX_Vector w1 = wt[1 * nvec + v];
+        const HVX_Vector w2 = wt[2 * nvec + v];
+        const HVX_Vector w3 = wt[3 * nvec + v];
+        const HVX_Vector w4 = wt[4 * nvec + v];
+        const HVX_Vector w5 = wt[5 * nvec + v];
+        const HVX_Vector w6 = wt[6 * nvec + v];
 
-        float bx_local[LFM3_MAX_BATCH];
+        const HVX_Vector stv[6] = {
+            st[0 * nvec + v], st[1 * nvec + v], st[2 * nvec + v],
+            st[3 * nvec + v], st[4 * nvec + v], st[5 * nvec + v],
+        };
+
+        HVX_Vector bx_local[LFM3_MAX_BATCH];
         for (uint32_t t = 0; t < M; ++t) {
-            const float * row = a->bcx + (size_t) t * (3 * H);
-            const float bx = row[c] * row[2 * H + c];
+            const HVX_Vector * row = (const HVX_Vector *) (a->bcx + (size_t) t * (3 * H));
+            const HVX_Vector vb = row[0 * nvec + v];
+            const HVX_Vector vc = row[1 * nvec + v];
+            const HVX_Vector vx = row[2 * nvec + v];
+            const HVX_Vector bx = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(vb, vx));
             bx_local[t] = bx;
-            a->tree_bx[(size_t) t * H + c] = bx;
+            ((HVX_Vector *) (a->tree_bx + (size_t) t * H))[v] = bx;
 
-            float v[6];
-            for (int k = 0; k < 6; ++k) {
-                int32_t idx = anc[t][k];
-                v[k] = (idx >= 0) ? bx_local[idx] : st[-idx - 1];
-            }
-            const float acc = w0 * v[0] + w1 * v[1] + w2 * v[2] + w3 * v[3] + w4 * v[4] + w5 * v[5] + w6 * bx;
-            a->out_y[(size_t) t * H + c] = row[H + c] * acc;
+            HVX_Vector v0 = (anc[t][0] >= 0) ? bx_local[anc[t][0]] : stv[-anc[t][0] - 1];
+            HVX_Vector v1 = (anc[t][1] >= 0) ? bx_local[anc[t][1]] : stv[-anc[t][1] - 1];
+            HVX_Vector v2 = (anc[t][2] >= 0) ? bx_local[anc[t][2]] : stv[-anc[t][2] - 1];
+            HVX_Vector v3 = (anc[t][3] >= 0) ? bx_local[anc[t][3]] : stv[-anc[t][3] - 1];
+            HVX_Vector v4 = (anc[t][4] >= 0) ? bx_local[anc[t][4]] : stv[-anc[t][4] - 1];
+            HVX_Vector v5 = (anc[t][5] >= 0) ? bx_local[anc[t][5]] : stv[-anc[t][5] - 1];
+
+            HVX_Vector acc = Q6_Vqf32_vmpy_VsfVsf(w0, v0);
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w1, v1));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w2, v2));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w3, v3));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w4, v4));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w5, v5));
+            acc = Q6_Vqf32_vadd_Vqf32Vqf32(acc, Q6_Vqf32_vmpy_VsfVsf(w6, bx));
+
+            ((HVX_Vector *) (a->out_y + (size_t) t * H))[v] =
+                    Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(vc, Q6_Vsf_equals_Vqf32(acc)));
         }
     }
 }
@@ -521,62 +663,97 @@ static void attn_tree_sdpa_worker(const htp_thread_t * th, unsigned int n, unsig
             const uint32_t k_start = (a->is_swa && pos >= a->n_swa) ? (pos - a->n_swa + 1) : 0;
             const uint32_t k_commit_end = (k_start < a->cur_pos) ? a->cur_pos : k_start;
 
-            const float * q = a->qkv + (size_t) t * stride + hq * D;
+            const HVX_Vector * qv_ptr = (const HVX_Vector *) (a->qkv + (size_t) t * stride + hq * D);
+            HVX_Vector qv[4]  = { qv_ptr[0], qv_ptr[1], qv_ptr[2], qv_ptr[3] };
+            HVX_Vector acc[4] = { Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero() };
             float m_max = -1e30f;
             float l_sum = 0.0f;
-            float acc[128];
-            memset(acc, 0, sizeof(acc));
 
-            // 1. Committed KV cache [k_start .. cur_pos - 1]
-            for (uint32_t kp = k_start; kp < k_commit_end; ++kp) {
-                const __fp16 * kc = a->k_cache + (size_t) kp * kv_dim + hkv * D;
-                const __fp16 * vc = a->v_cache + (size_t) kp * kv_dim + hkv * D;
-                float dot = 0.0f;
-                for (uint32_t d = 0; d < D; ++d) dot += q[d] * (float) kc[d];
-                const float score = dot * q_scale;
-                if (score > m_max) {
-                    const float rescale = expf(m_max - score);
-                    l_sum = l_sum * rescale + 1.0f;
-                    for (uint32_t d = 0; d < D; ++d) acc[d] = acc[d] * rescale + (float) vc[d];
-                    m_max = score;
-                } else {
-                    const float p = expf(score - m_max);
+            // 1. Committed KV cache [k_start .. cur_pos - 1] in 32-token HVX-exp chunks
+            float scores[32] __attribute__((aligned(128)));
+            float probs[32]  __attribute__((aligned(128)));
+            for (uint32_t kp0 = k_start; kp0 < k_commit_end; kp0 += 32) {
+                const uint32_t cnt = (k_commit_end - kp0 < 32) ? (k_commit_end - kp0) : 32;
+                for (uint32_t j = 0; j < cnt; ++j) {
+                    const __fp16 * kc = a->k_cache + (size_t) (kp0 + j) * kv_dim + hkv * D;
+                    scores[j] = hvx_dot_q4_k16_128(qv, kc) * q_scale;
+                }
+                for (uint32_t j = cnt; j < 32; ++j) scores[j] = -1e30f;
+
+                HVX_Vector sv = *(const HVX_Vector *) scores;
+                const float bmax = hvx_vec_get_f32(hvx_vec_reduce_max_f32(sv));
+                const float new_max = (bmax > m_max) ? bmax : m_max;
+                if (m_max > -1e29f && new_max > m_max) {
+                    const float rescale = expf(m_max - new_max);
+                    const HVX_Vector rv = hvx_vec_splat_f32(rescale);
+                    acc[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[0], rv));
+                    acc[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[1], rv));
+                    acc[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[2], rv));
+                    acc[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[3], rv));
+                    l_sum *= rescale;
+                }
+                m_max = new_max;
+
+                HVX_Vector pv = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sv, hvx_vec_splat_f32(m_max))));
+                *(HVX_Vector *) probs = pv;
+                for (uint32_t j = 0; j < cnt; ++j) {
+                    const float p = probs[j];
                     l_sum += p;
-                    for (uint32_t d = 0; d < D; ++d) acc[d] += p * (float) vc[d];
+                    const __fp16 * vc = a->v_cache + (size_t) (kp0 + j) * kv_dim + hkv * D;
+                    hvx_acc_f16_128(acc, vc, hvx_vec_splat_f32(p));
                 }
             }
 
-            // 2. Tree ancestor KV nodes (bit j in anc_mask[t])
-            uint32_t mask = a->anc_mask[t];
-            while (mask) {
-                const uint32_t j = (uint32_t) __builtin_ctz(mask);
-                mask &= (mask - 1u);
-                const __fp16 * kc = a->tree_k + (size_t) j * kv_dim + hkv * D;
-                const __fp16 * vc = a->tree_v + (size_t) j * kv_dim + hkv * D;
-                float dot = 0.0f;
-                for (uint32_t d = 0; d < D; ++d) dot += q[d] * (float) kc[d];
-                const float score = dot * q_scale;
-                if (score > m_max) {
-                    const float rescale = expf(m_max - score);
-                    l_sum = l_sum * rescale + 1.0f;
-                    for (uint32_t d = 0; d < D; ++d) acc[d] = acc[d] * rescale + (float) vc[d];
-                    m_max = score;
-                } else {
-                    const float p = expf(score - m_max);
+            // 2. Tree ancestor KV nodes (<= 16 nodes in 1 HVX-exp chunk)
+            {
+                uint32_t anc_idx[32];
+                uint32_t cnt = 0;
+                uint32_t mask = a->anc_mask[t];
+                while (mask) {
+                    const uint32_t j = (uint32_t) __builtin_ctz(mask);
+                    mask &= (mask - 1u);
+                    anc_idx[cnt] = j;
+                    const __fp16 * kc = a->tree_k + (size_t) j * kv_dim + hkv * D;
+                    scores[cnt] = hvx_dot_q4_k16_128(qv, kc) * q_scale;
+                    cnt++;
+                }
+                for (uint32_t j = cnt; j < 32; ++j) scores[j] = -1e30f;
+
+                HVX_Vector sv = *(const HVX_Vector *) scores;
+                const float bmax = hvx_vec_get_f32(hvx_vec_reduce_max_f32(sv));
+                const float new_max = (bmax > m_max) ? bmax : m_max;
+                if (m_max > -1e29f && new_max > m_max) {
+                    const float rescale = expf(m_max - new_max);
+                    const HVX_Vector rv = hvx_vec_splat_f32(rescale);
+                    acc[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[0], rv));
+                    acc[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[1], rv));
+                    acc[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[2], rv));
+                    acc[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[3], rv));
+                    l_sum *= rescale;
+                }
+                m_max = new_max;
+
+                HVX_Vector pv = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sv, hvx_vec_splat_f32(m_max))));
+                *(HVX_Vector *) probs = pv;
+                for (uint32_t j = 0; j < cnt; ++j) {
+                    const float p = probs[j];
                     l_sum += p;
-                    for (uint32_t d = 0; d < D; ++d) acc[d] += p * (float) vc[d];
+                    const __fp16 * vc = a->tree_v + (size_t) anc_idx[j] * kv_dim + hkv * D;
+                    hvx_acc_f16_128(acc, vc, hvx_vec_splat_f32(p));
                 }
             }
 
-            // Head sigmoid gate
+            // Head sigmoid gate (HVX 2048-dim dot product!)
             const float * hn = a->h_norm + (size_t) t * a->H;
-            float g_dot = 0.0f;
-            for (uint32_t d = 0; d < a->H; ++d) g_dot += gate_w[d] * hn[d];
+            const float g_dot = hvx_dot_f32_aligned(gate_w, hn, a->H);
             const float gate = 1.0f / (1.0f + expf(-g_dot));
-            const float inv_l_gate = gate / l_sum;
+            const HVX_Vector inv_lg = hvx_vec_splat_f32(gate / l_sum);
 
-            float * dst = a->attn_out + (size_t) t * a->H + hq * D;
-            for (uint32_t d = 0; d < D; ++d) dst[d] = acc[d] * inv_l_gate;
+            HVX_Vector * dst = (HVX_Vector *) (a->attn_out + (size_t) t * a->H + hq * D);
+            dst[0] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[0], inv_lg));
+            dst[1] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[1], inv_lg));
+            dst[2] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[2], inv_lg));
+            dst[3] = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(acc[3], inv_lg));
         }
     }
 }
@@ -605,9 +782,9 @@ struct df2_tree_state {
 static struct df2_tree_state g_tree;
 static struct df2_topk_args  g_tk;
 static float g_logp_lat[15][16][16];
-static float g_succ_vecs[16][256];
-static float g_pred_vec[256];
-static float g_cond[256];
+static float g_succ_vecs[16][256] __attribute__((aligned(128)));
+static float g_pred_vec[256]      __attribute__((aligned(128)));
+static float g_cond[256]          __attribute__((aligned(128)));
 
 struct df2_frontier_item {
     int32_t parent;
@@ -772,8 +949,7 @@ static int df2_phase1_draft(
             float max_s = -1e30f;
             float scores[16];
             for (int j = 0; j < 16; ++j) {
-                float dot = 0.0f;
-                for (uint32_t r = 0; r < rank; ++r) dot += g_succ_vecs[j][r] * g_cond[r];
+                float dot = hvx_dot_f32_aligned(g_succ_vecs[j], g_cond, rank);
                 scores[j] = g_tk.cand_val[p][j] + dot;
                 if (scores[j] > max_s) max_s = scores[j];
             }
@@ -905,9 +1081,10 @@ static int df2_phase2_verify(
             lfm3_dcache_inv(bcx_ptr, (size_t) M * 3 * H * sizeof(float));
 
             const float * st = (const float *) (uintptr_t) d->va_conv_state + (size_t) L->conv_idx * conv_layer_elems;
+            const float * wt = rt->conv_w_t + (size_t) L->conv_idx * d->l_cache * H;
             float * tbx      = (float *) (uintptr_t) df->va_tree_bx + (size_t) L->conv_idx * tree_bx_layer_elems;
             struct sc_tree_args sa = {
-                .bcx = bcx_ptr, .conv_w = (const float *) (uintptr_t) L->va_sc_conv,
+                .bcx = bcx_ptr, .conv_w_t = wt,
                 .state = st, .tree_bx = tbx, .out_y = tmp_ptr,
                 .parent = g_tree.tree_parent, .M = M, .H = H,
             };
@@ -1055,23 +1232,23 @@ static int df2_phase3_commit(
         }
     }
 
+    // conv_commit: state layout is [6][H], so shifting & appending is pure memcpy!
     const size_t conv_layer_elems    = (size_t) H * (d->l_cache - 1);
     const size_t tree_bx_layer_elems = (size_t) LFM3_MAX_BATCH * H;
+    const size_t row_bytes = (size_t) H * sizeof(float);
     for (uint32_t ci = 0; ci < d->n_conv_layers; ++ci) {
         float * st = (float *) (uintptr_t) d->va_conv_state + (size_t) ci * conv_layer_elems;
         const float * tbx = (const float *) (uintptr_t) df->va_tree_bx + (size_t) ci * tree_bx_layer_elems;
         if (n_path >= 6) {
             const uint32_t base_k = n_path - 6;
-            for (uint32_t c = 0; c < H; ++c) {
-                float * sc_c = st + (size_t) c * 6;
-                for (uint32_t k = 0; k < 6; ++k) sc_c[k] = tbx[(size_t) path[base_k + k] * H + c];
+            for (uint32_t k = 0; k < 6; ++k) {
+                memcpy(st + (size_t) k * H, tbx + (size_t) path[base_k + k] * H, row_bytes);
             }
         } else {
             const uint32_t keep = 6 - n_path;
-            for (uint32_t c = 0; c < H; ++c) {
-                float * sc_c = st + (size_t) c * 6;
-                for (uint32_t k = 0; k < keep; ++k) sc_c[k] = sc_c[k + n_path];
-                for (uint32_t k = 0; k < n_path; ++k) sc_c[keep + k] = tbx[(size_t) path[k] * H + c];
+            memmove(st, st + (size_t) n_path * H, (size_t) keep * row_bytes);
+            for (uint32_t k = 0; k < n_path; ++k) {
+                memcpy(st + (size_t) (keep + k) * H, tbx + (size_t) path[k] * H, row_bytes);
             }
         }
     }

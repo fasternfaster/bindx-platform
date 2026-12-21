@@ -221,6 +221,10 @@ AEEResult lfm3_htp_iface_stop(remote_handle64 handle) {
     }
     HAP_power_destroy((void *) ctx);
 
+    if (h->rt.conv_w_t) {
+        free(h->rt.conv_w_t);
+        h->rt.conv_w_t = NULL;
+    }
     free(ctx);
     h->ctx = NULL;
     return AEE_SUCCESS;
