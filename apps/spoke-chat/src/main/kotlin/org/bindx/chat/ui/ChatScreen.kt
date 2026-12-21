@@ -506,6 +506,7 @@ fun ChatScreen(
                                     prompt = pendingApproval,
                                     onAllow = { viewModel.allowPending(forChat = false) },
                                     onAllowForChat = { viewModel.allowPending(forChat = true) },
+                                    onAllowAlways = { viewModel.allowPendingAlways() },
                                     onDeny = { viewModel.denyPending(it) },
                                 )
                             } else if (pendingAsk != null) {
@@ -1396,9 +1397,13 @@ fun ChatScreen(
                     WebAccessExplainerDialog(
                         onEnable = {
                             showToolboxWebExplainer = false
+                            val localModel = viewModel.selectedTextModel?.isCloud != true
                             viewModel.updateToolSettings(
-                                SpokeTools.withWebAccessMode(viewModel.toolSettings, ApiScopeToggle.ON)
-                                    .copy(webAccessExplained = true),
+                                SpokeTools.withQuickCategoryToggle(
+                                    viewModel.toolSettings,
+                                    org.bindx.chat.tools.ToolboxCategory.WEB,
+                                    localModel = localModel,
+                                ).copy(webAccessExplained = true),
                             )
                         },
                         onDismiss = { showToolboxWebExplainer = false },

@@ -105,6 +105,47 @@ class AllChatsAndPhoneDataToolsTest {
         val prompt = ToolApproval.phoneDataPrompt("search_contacts", """{"query":"Bob"}""")
         assertNotNull(prompt)
         assertTrue(prompt!!.summary.contains("Bob"))
-        assertTrue(prompt.detail.contains("every read"))
+        assertTrue(prompt.detail.contains("Read-only local query"))
+    }
+
+    @Test
+    fun `searchCalendar uses broad query window, 365-day clamp, and formats calendar and description`() {
+        val nowMs = 1_700_000_000_000L
+        var capturedStart = 0L
+        var capturedEnd = 0L
+        val calProvider = object : CalendarProvider {
+            override fun hasPermission() = true
+            override fun queryEvents(startMs: Long, endMs: Long, query: String, limit: Int): List<CalendarEventRecord> {
+                capturedStart = startMs
+                capturedEnd = endMs
+                return if (query == "hockey") {
+                    listOf(
+                        CalendarEventRecord(
+                            title = "TCE Practice",
+                            startMs = nowMs + 86_400_000L,
+                            endMs = nowMs + 90_000_000L,
+                            location = "Laurel Rink",
+                            description = "Bring dark and white jerseys for hockey scrimmage",
+                            calendarName = "Family",
+                        ),
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+        }
+
+        val hit = PhoneDataTools.searchCalendar(calProvider, """{"query":"hockey"}""", nowMs)
+        assertFalse(hit.error)
+        assertEquals(nowMs - 30L * 86_400_000L, capturedStart)
+        assertEquals(nowMs + 90L * 86_400_000L, capturedEnd)
+        assertTrue(hit.text.contains("TCE Practice @ Laurel Rink [Family]"))
+        assertTrue(hit.text.contains("Bring dark and white jerseys"))
+
+        val miss = PhoneDataTools.searchCalendar(calProvider, """{"query":"missing","days_back":500,"days_ahead":500}""", nowMs)
+        assertFalse(miss.error)
+        assertEquals(nowMs - 365L * 86_400_000L, capturedStart)
+        assertEquals(nowMs + 365L * 86_400_000L, capturedEnd)
+        assertTrue(miss.text.contains("matching \"missing\" between"))
     }
 }

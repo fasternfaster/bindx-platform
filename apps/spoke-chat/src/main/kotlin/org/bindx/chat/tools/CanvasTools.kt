@@ -20,15 +20,13 @@ internal data class CanvasSmokeResult(
 internal object CanvasTools {
     const val NO_SESSION = "Canvas is not available in this chat."
     const val WRITE_CAP = 64_000
-    const val SEARCH_HITS = 20
-    private const val SNIPPET_CAP = 180
 
     fun promptNote(session: CanvasSession?): String {
         val active = session?.activeContextLine()
         return if (active != null) {
-            "$active For interactive HTML/CSS/JS updates, inspect with canvas_read or canvas_search and apply targeted patches with canvas_edit rather than pasting full HTML in chat."
+            active
         } else {
-            "When creating interactive HTML/CSS/JS demos meant for live preview and iteration, use canvas_write to create index.html instead of pasting full HTML in chat, then briefly summarize what you built."
+            "Use canvas_write to create index.html for interactive HTML/CSS/JS demos instead of pasting full HTML in chat."
         }
     }
 
@@ -147,70 +145,5 @@ internal object CanvasTools {
             ""
         }
         return ToolRun("$header\n$body$tail", error = false)
-    }
-
-    fun search(
-        session: CanvasSession,
-        arguments: String,
-        budget: ResultCaps.Budget = ResultCaps.forWindow(0),
-    ): ToolRun {
-        val pattern = SpokeToolRunner.stringField(arguments, "pattern", "query")?.trim().orEmpty()
-        if (pattern.isEmpty()) return ToolRun("Say what to search for in the canvas.", error = true)
-        val html = session.currentHtml()
-            ?: return ToolRun("The canvas is empty. Use canvas_write to create index.html first.", error = false)
-        val ignoreCase = SpokeToolRunner.flag(arguments, true, "ignore_case", "ignoreCase")
-        val regex = runCatching {
-            val opts = if (ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet()
-            Regex(pattern, opts)
-        }.getOrNull()
-        val lines = CanvasDiff.splitLines(html)
-        val hits = ArrayList<String>()
-        var extra = false
-        for ((idx, line) in lines.withIndex()) {
-            val matched = if (regex != null) {
-                regex.containsMatchIn(line)
-            } else {
-                line.contains(pattern, ignoreCase = ignoreCase)
-            }
-            if (matched) {
-                if (hits.size >= SEARCH_HITS) {
-                    extra = true
-                    break
-                }
-                val clipped = if (line.length > SNIPPET_CAP) line.take(SNIPPET_CAP) + "…" else line
-                hits.add("${idx + 1}|$clipped")
-            }
-        }
-        if (hits.isEmpty()) return ToolRun("No matches for \"$pattern\" in index.html.", error = false)
-        val more = if (extra) "\nMore matches exist. Narrow the pattern or use canvas_read." else ""
-        val result = hits.joinToString("\n") + more
-        val clipped = if (result.length > budget.textChars) {
-            result.take(budget.textChars).trimEnd() + "\n\nCut to ${budget.textChars} characters."
-        } else {
-            result
-        }
-        return ToolRun(clipped, error = false)
-    }
-
-    fun snapshot(
-        session: CanvasSession,
-        arguments: String,
-        messageId: String = "",
-    ): ToolRun {
-        val label = SpokeToolRunner.stringField(arguments, "label", "summary").orEmpty()
-        val resetTo = when (val parsed = SpokeToolRunner.positiveInt(arguments, "reset_to_version", "base_version")) {
-            ParsedInt.Absent -> null
-            is ParsedInt.Ok -> parsed.value
-            ParsedInt.Bad -> return ToolRun("reset_to_version starts at 1.", error = true)
-        }
-        return when (val outcome = session.snapshot(label = label, resetToVersion = resetTo, messageId = messageId)) {
-            is CanvasSnapshotOutcome.Failed -> ToolRun(outcome.message, error = true)
-            is CanvasSnapshotOutcome.Committed -> {
-                val rev = outcome.revision
-                val labelPart = if (rev.label.isNotBlank()) " (${rev.label})" else ""
-                val resetPart = outcome.resetToVersion?.let { " Working draft reset to v$it." }.orEmpty()
-                ToolRun("Saved canvas snapshot v${rev.version}$labelPart.${resetPart}", error = false)
-            }
-        }
     }
 }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.filled.HomeRepairService
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Web
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,14 +47,16 @@ import org.bindx.chat.tools.SpokeTools
 import org.bindx.chat.tools.ToolboxCategory
 
 /**
- * One line of badges under the toolbox icon. Tools syncs with the master Tools toggle,
- * and Workspace, Web, and Code sync with their respective master switches in Settings > Tools.
+ * Quick-toggle badges under the toolbox icon. Reflects effective state for [localModel],
+ * and toggling a badge ON overrides `API`-only locks and unlocks core category tools.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolboxBadgePopup(
     settings: SpokeToolSettings,
     onSettingsChange: (SpokeToolSettings) -> Unit,
     onDismiss: () -> Unit,
+    localModel: Boolean = false,
     warning: String? = null,
     onRequestWebAccessExplainer: (() -> Unit)? = null,
     onWorkspaceFolderWarningClick: (() -> Unit)? = null,
@@ -73,7 +78,7 @@ fun ToolboxBadgePopup(
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
-            if (settings.workspaceAccess && settings.workspaceUri.isBlank()) {
+            if (SpokeTools.isWorkspaceAccessActive(settings, localModel) && settings.workspaceUri.isBlank()) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = spoke.accentAmberContainer,
@@ -104,15 +109,17 @@ fun ToolboxBadgePopup(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val masterOn = settings.master
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val masterOn = SpokeTools.isQuickToolsActive(settings, localModel)
                 ToolboxBadge(
                     icon = Icons.Filled.HomeRepairService,
                     label = "Tools",
                     on = masterOn,
                     onClick = {
-                        val nextMode = if (masterOn) ApiScopeToggle.OFF else ApiScopeToggle.ON
-                        onSettingsChange(SpokeTools.withMasterMode(settings, nextMode))
+                        onSettingsChange(SpokeTools.withQuickMasterToggle(settings, localModel))
                     },
                 )
                 ToolboxCategory.entries.forEach { category ->
@@ -120,8 +127,9 @@ fun ToolboxBadgePopup(
                         ToolboxCategory.WORKSPACE -> Icons.Filled.Folder
                         ToolboxCategory.WEB -> Icons.Filled.Public
                         ToolboxCategory.CODE -> Icons.Filled.Terminal
+                        ToolboxCategory.CANVAS -> Icons.Filled.Web
                     }
-                    val on = SpokeTools.categoryOn(settings, category)
+                    val on = SpokeTools.isQuickCategoryActive(settings, category, localModel)
                     ToolboxBadge(
                         icon = icon,
                         label = category.title,
@@ -132,12 +140,12 @@ fun ToolboxBadgePopup(
                                     onRequestWebAccessExplainer()
                                 } else {
                                     onSettingsChange(
-                                        SpokeTools.withWebAccessMode(settings, ApiScopeToggle.ON)
+                                        SpokeTools.withQuickCategoryToggle(settings, ToolboxCategory.WEB, localModel)
                                             .copy(webAccessExplained = true),
                                     )
                                 }
                             } else {
-                                onSettingsChange(SpokeTools.withCategory(settings, category, !on))
+                                onSettingsChange(SpokeTools.withQuickCategoryToggle(settings, category, localModel))
                             }
                         },
                     )

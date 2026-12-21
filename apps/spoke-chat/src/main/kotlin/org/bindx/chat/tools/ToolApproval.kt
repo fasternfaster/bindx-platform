@@ -39,12 +39,14 @@ internal class ChatToolTrust {
     val trustedHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val visitedHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val trustedCanvasHosts: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val trustedPhoneDataTools: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun clear() {
         trustedWorkspacePaths.clear()
         trustedHosts.clear()
         visitedHosts.clear()
         trustedCanvasHosts.clear()
+        trustedPhoneDataTools.clear()
     }
 }
 
@@ -73,6 +75,7 @@ internal sealed class ApprovalPrompt {
 internal sealed class ApprovalChoice {
     data object Allow : ApprovalChoice()
     data object AllowForChat : ApprovalChoice()
+    data object AllowAlways : ApprovalChoice()
     data class Deny(val feedback: String) : ApprovalChoice()
 }
 
@@ -116,9 +119,13 @@ internal object ToolApproval {
                 "Query contacts for \"$query\""
             }
             SpokeToolId.SEARCH_CALENDAR -> {
-                val query = SpokeToolRunner.stringField(arguments, "query").orEmpty()
-                val daysBack = (SpokeToolRunner.intField(arguments, "days_back") ?: 1).coerceIn(0, 90)
-                val daysAhead = (SpokeToolRunner.intField(arguments, "days_ahead") ?: 7).coerceIn(1, 90)
+                val query = SpokeToolRunner.stringField(arguments, "query").orEmpty().trim()
+                val defaultBack = if (query.isNotEmpty()) PhoneDataTools.DEFAULT_QUERY_DAYS_BACK else PhoneDataTools.DEFAULT_BROWSE_DAYS_BACK
+                val defaultAhead = if (query.isNotEmpty()) PhoneDataTools.DEFAULT_QUERY_DAYS_AHEAD else PhoneDataTools.DEFAULT_BROWSE_DAYS_AHEAD
+                val daysBack = (SpokeToolRunner.intField(arguments, "days_back") ?: defaultBack)
+                    .coerceIn(0, PhoneDataTools.MAX_DAYS_RANGE)
+                val daysAhead = (SpokeToolRunner.intField(arguments, "days_ahead") ?: defaultAhead)
+                    .coerceIn(1, PhoneDataTools.MAX_DAYS_RANGE)
                 val filter = if (query.isBlank()) "all events" else "events matching \"$query\""
                 "Read $filter (-${daysBack}d to +${daysAhead}d)"
             }
@@ -128,7 +135,7 @@ internal object ToolApproval {
             toolName = name,
             title = tool.title,
             summary = summary,
-            detail = "Read-only local query. Confirmation is required on every read.",
+            detail = "Read-only local query.",
         )
     }
 

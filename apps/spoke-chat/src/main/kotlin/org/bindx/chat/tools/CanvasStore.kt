@@ -329,7 +329,7 @@ class CanvasSession(
         val matched = matchPassage(body, oldText, newText)
         if (matched.count == 0) {
             return CanvasEditOutcome.Failed(
-                "old_string was not found in index.html. Read the canvas with canvas_read or canvas_search and retry with an exact passage.",
+                "old_string was not found in index.html. Read the canvas with canvas_read and retry with an exact passage.",
             )
         }
         if (matched.count > 1 && !replaceAll) {
@@ -459,7 +459,7 @@ class CanvasSession(
         val lineWord = if (lines == 1) "line" else "lines"
         val labelPart = if (latest.label.isNotBlank()) " (${latest.label})" else ""
         return "Active canvas (v$displayVersion$labelPart): index.html ($lines $lineWord). " +
-            "Use canvas_read, canvas_search, or canvas_edit to inspect or update."
+            "Use canvas_read or canvas_edit to inspect or update."
     }
 
     @Synchronized

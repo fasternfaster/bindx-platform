@@ -263,12 +263,6 @@ internal object SpokeToolRunner {
             SpokeTools.CANVAS_READ.functionName ->
                 context.canvas?.let { CanvasTools.read(it, arguments, budget) }
                     ?: ToolRun(CanvasTools.NO_SESSION, error = true)
-            SpokeTools.CANVAS_SEARCH.functionName ->
-                context.canvas?.let { CanvasTools.search(it, arguments, budget) }
-                    ?: ToolRun(CanvasTools.NO_SESSION, error = true)
-            SpokeTools.CANVAS_SNAPSHOT.functionName ->
-                context.canvas?.let { CanvasTools.snapshot(it, arguments, context.activeMessageId) }
-                    ?: ToolRun(CanvasTools.NO_SESSION, error = true)
             else -> ToolRun("Unknown tool: $name", error = true)
         }
 
@@ -608,10 +602,6 @@ internal object ToolRoundText {
                 ?: "index.html"
         SpokeTools.CANVAS_EDIT.functionName -> "Patched index.html"
         SpokeTools.CANVAS_READ.functionName -> "Read index.html"
-        SpokeTools.CANVAS_SEARCH.functionName ->
-            oneLine(SpokeToolRunner.stringField(arguments, "pattern", "query").orEmpty().ifBlank { "index.html" })
-        SpokeTools.CANVAS_SNAPSHOT.functionName ->
-            oneLine(SpokeToolRunner.stringField(arguments, "label", "summary").orEmpty().ifBlank { "Saved canvas snapshot" })
         SpokeSkills.GUIDE_FUNCTION_NAME ->
             if (isEmptyArgs(arguments)) "Spoke Chat and BindX guide" else oneLine(arguments)
         SpokeSkills.IMAGE_PROMPT_FUNCTION_NAME -> "Image prompt guide"
@@ -681,10 +671,6 @@ internal object ToolRoundText {
         SpokeTools.CANVAS_WRITE.functionName -> "Writing canvas: index.html"
         SpokeTools.CANVAS_EDIT.functionName -> "Editing canvas: index.html"
         SpokeTools.CANVAS_READ.functionName -> "Reading canvas: index.html"
-        SpokeTools.CANVAS_SEARCH.functionName ->
-            oneLine("Searching canvas for: ${target(SpokeToolRunner.stringField(arguments, "pattern", "query"), arguments)}")
-        SpokeTools.CANVAS_SNAPSHOT.functionName ->
-            oneLine("Saving canvas snapshot: ${target(SpokeToolRunner.stringField(arguments, "label", "summary"), arguments)}")
         SpokeTools.READ_DOCUMENT.functionName -> oneLine("Reading document: ${target(SpokeToolRunner.stringField(arguments, "doc_id"), arguments)}")
         SpokeTools.SEARCH_DOCUMENT.functionName -> oneLine(
             "Searching document for: ${target(SpokeToolRunner.stringField(arguments, "query"), arguments)}",

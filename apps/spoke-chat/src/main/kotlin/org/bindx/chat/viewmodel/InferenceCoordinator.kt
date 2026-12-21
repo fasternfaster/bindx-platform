@@ -99,6 +99,7 @@ open class InferenceCoordinator(internal val context: Context) {
 
     /** The chat screen completes this when the user allows or denies a blocked call. */
     internal var confirmAction: suspend (ApprovalPrompt) -> ApprovalChoice = { ApprovalChoice.Deny("") }
+    internal var onAlwaysApproveTool: (String) -> Unit = {}
 
     /** Paths and hosts the user trusted for the open chat. The view model clears this on a chat switch. */
     internal var sessionTrust: ChatToolTrust = ChatToolTrust()
@@ -891,68 +892,49 @@ open class InferenceCoordinator(internal val context: Context) {
                                                         }
                                                     }
 
-                                                    else -> {
-                                                        val phonePrompt = if (matchedSkill == null) {
-                                                            ToolApproval.phoneDataPrompt(name, arguments)
-                                                        } else {
-                                                            null
-                                                        }
-                                                        val deniedRun = if (phonePrompt != null) {
-                                                            if (!coroutineContext.isActive) throw CancellationException()
-                                                            val choice = confirmAction(phonePrompt)
-                                                            if (!coroutineContext.isActive) throw CancellationException()
-                                                            if (choice is ApprovalChoice.Deny) {
-                                                                ToolRun(ToolApproval.denied(choice.feedback), error = true)
-                                                            } else {
-                                                                null
-                                                            }
-                                                        } else {
-                                                            null
-                                                        }
-                                                        deniedRun ?: withContext(Dispatchers.IO) {
-                                                            val skillOutcome = if (matchedSkill != null) {
-                                                                SpokeSkills.runSkill(
-                                                                    name = name,
-                                                                    arguments = arguments,
-                                                                    skills = turnSkills,
-                                                                    contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                                                    localModel = turnIsLocal,
-                                                                )
-                                                            } else {
-                                                                null
-                                                            }
-                                                            skillOutcome ?: SpokeToolRunner.run(
-                                                                name,
-                                                                arguments,
-                                                                ToolTurnContext(
-                                                                    turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
-                                                                    facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
-                                                                    webFallback = WebViewHop(context),
-                                                                    cancelled = { !isActive },
-                                                                    workspace = openWorkspace(),
-                                                                    sandbox = IsolatedCodeSandbox(context),
-                                                                    contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
-                                                                    documents = ChatDocuments(
-                                                                        DocumentPrompt.idsIn(conversationTree),
-                                                                        documentStore,
-                                                                        DocumentPrompt.namesByIdIn(conversationTree),
-                                                                    ),
-                                                                    pages = pageCache,
-                                                                    chatId = conversationTree.sessionId,
-                                                                    clipboard = AndroidClipboard(context),
-                                                                    location = AndroidLocation(context),
-                                                                    pageViewer = pageViewer,
-                                                                    visionZoom = stream.visionZoomSession,
-                                                                    webSearchConfig = toolSettings.webSearchConfig(),
-                                                                    webSearchCache = webSearchCache,
-                                                                    allChats = runCatching { AndroidAllChatsSource(ChatSessionManager(context)) }.getOrNull(),
-                                                                    phoneData = runCatching { AndroidPhoneDataProviders.create(context) }.getOrNull(),
-                                                                    canvas = canvasSession,
-                                                                    canvasSmokeCheck = buildCanvasSmokeChecker(security, stream.aiNode),
-                                                                    activeMessageId = stream.aiNode.id,
-                                                                ),
+                                                    else -> withContext(Dispatchers.IO) {
+                                                        val skillOutcome = if (matchedSkill != null) {
+                                                            SpokeSkills.runSkill(
+                                                                name = name,
+                                                                arguments = arguments,
+                                                                skills = turnSkills,
+                                                                contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                                localModel = turnIsLocal,
                                                             )
+                                                        } else {
+                                                            null
                                                         }
+                                                        skillOutcome ?: SpokeToolRunner.run(
+                                                            name,
+                                                            arguments,
+                                                            ToolTurnContext(
+                                                                turns = ChatSearch.earlierTurns(conversationTree, stream.aiNode.id),
+                                                                facts = RememberedFacts(File(context.filesDir, RememberedFacts.FILE_NAME)),
+                                                                webFallback = WebViewHop(context),
+                                                                cancelled = { !isActive },
+                                                                workspace = openWorkspace(),
+                                                                sandbox = IsolatedCodeSandbox(context),
+                                                                contextTokens = turn.chosenTextModel?.contextWindow ?: 0,
+                                                                documents = ChatDocuments(
+                                                                    DocumentPrompt.idsIn(conversationTree),
+                                                                    documentStore,
+                                                                    DocumentPrompt.namesByIdIn(conversationTree),
+                                                                ),
+                                                                pages = pageCache,
+                                                                chatId = conversationTree.sessionId,
+                                                                clipboard = AndroidClipboard(context),
+                                                                location = AndroidLocation(context),
+                                                                pageViewer = pageViewer,
+                                                                visionZoom = stream.visionZoomSession,
+                                                                webSearchConfig = toolSettings.webSearchConfig(),
+                                                                webSearchCache = webSearchCache,
+                                                                allChats = runCatching { AndroidAllChatsSource(ChatSessionManager(context)) }.getOrNull(),
+                                                                phoneData = runCatching { AndroidPhoneDataProviders.create(context) }.getOrNull(),
+                                                                canvas = canvasSession,
+                                                                canvasSmokeCheck = buildCanvasSmokeChecker(security, stream.aiNode),
+                                                                activeMessageId = stream.aiNode.id,
+                                                            ),
+                                                        )
                                                     }
                                                 }
                                             }
@@ -1229,6 +1211,14 @@ open class InferenceCoordinator(internal val context: Context) {
         security.denialOf(signature)?.let { return ToolRun(it, error = false) }
         val policy = SpokeTools.byFunction(name)?.approval ?: ApprovalPolicy.AUTO
         if (policy == ApprovalPolicy.ALWAYS_ASK) {
+            val phonePrompt = ToolApproval.phoneDataPrompt(name, arguments)
+            if (phonePrompt != null) {
+                val denied = gatePhoneData(name, phonePrompt, signature, security)
+                if (denied != null) return denied
+                val outcome = run(name, arguments)
+                if (ToolApproval.taints(name)) security.localSensitiveReadOccurred = true
+                return outcome
+            }
             return runFileChange(name, arguments, signature, security)
         }
         if (policy == ApprovalPolicy.DYNAMIC_NETWORK) {
@@ -1272,7 +1262,7 @@ open class InferenceCoordinator(internal val context: Context) {
         return when (choice) {
             ApprovalChoice.Allow -> null
 
-            ApprovalChoice.AllowForChat -> {
+            ApprovalChoice.AllowForChat, ApprovalChoice.AllowAlways -> {
                 sessionTrust.trustedHosts.add(prompt.host)
                 null
             }
@@ -1309,7 +1299,7 @@ open class InferenceCoordinator(internal val context: Context) {
         return when (choice) {
             ApprovalChoice.Allow -> applyFileChange(proposal)
 
-            ApprovalChoice.AllowForChat -> {
+            ApprovalChoice.AllowForChat, ApprovalChoice.AllowAlways -> {
                 sessionTrust.trustedWorkspacePaths.add(proposal.path)
                 applyFileChange(proposal)
             }
@@ -1366,7 +1356,7 @@ open class InferenceCoordinator(internal val context: Context) {
                             allowedHosts = access.hosts.toSet(),
                         )
 
-                    ApprovalChoice.AllowForChat -> {
+                    ApprovalChoice.AllowForChat, ApprovalChoice.AllowAlways -> {
                         sessionTrust.trustedCanvasHosts.addAll(access.hosts)
                         org.bindx.chat.tools.AndroidCanvasSmokeRunner.run(
                             context = context,
@@ -1385,6 +1375,32 @@ open class InferenceCoordinator(internal val context: Context) {
         }
         aiNode.canvasSmokeClean = !result.hasErrors
         result
+    }
+
+    private suspend fun gatePhoneData(
+        name: String,
+        prompt: ApprovalPrompt.PhoneData,
+        signature: CallSignature,
+        security: TurnSecurityState,
+    ): ToolRun? {
+        val prefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+        if (SpokeTools.isAlwaysApproved(SpokeTools.read(prefs), name)) return null
+        if (name in sessionTrust.trustedPhoneDataTools) return null
+        if (!coroutineContext.isActive) throw CancellationException()
+        val choice = confirmAction(prompt)
+        if (!coroutineContext.isActive) throw CancellationException()
+        return when (choice) {
+            ApprovalChoice.Allow -> null
+            ApprovalChoice.AllowForChat -> {
+                sessionTrust.trustedPhoneDataTools.add(name)
+                null
+            }
+            ApprovalChoice.AllowAlways -> {
+                onAlwaysApproveTool(name)
+                null
+            }
+            is ApprovalChoice.Deny -> denial(signature, security, choice.feedback)
+        }
     }
 
     private fun denial(

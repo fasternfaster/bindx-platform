@@ -322,8 +322,6 @@ internal object SettingsSearch {
         SpokeTools.CANVAS_WRITE.functionName,
         SpokeTools.CANVAS_EDIT.functionName,
         SpokeTools.CANVAS_READ.functionName,
-        SpokeTools.CANVAS_SEARCH.functionName,
-        SpokeTools.CANVAS_SNAPSHOT.functionName,
     )
 
     fun canvasSearchCaption(): String =

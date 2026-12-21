@@ -86,7 +86,8 @@ fun ChatTopAppBar(
                     )
                 }
                 Box {
-                    val armed = toolSettings?.master == true
+                    val localModel = !isCloudModel
+                    val armed = toolSettings != null && SpokeTools.isQuickToolsActive(toolSettings, localModel)
                     IconButton(
                         onClick = onToolboxClick,
                         modifier = Modifier.size(40.dp),
@@ -107,6 +108,7 @@ fun ChatTopAppBar(
                     if (toolboxOpen && settings != null && change != null) {
                         ToolboxBadgePopup(
                             settings = settings,
+                            localModel = localModel,
                             onSettingsChange = change,
                             onDismiss = onToolboxDismiss,
                             warning = toolsWarning,

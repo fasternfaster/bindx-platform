@@ -11,6 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -269,6 +270,9 @@ class SpokeToolsTest {
                 "Web request",
                 "JavaScript",
                 "Python",
+                "Write canvas",
+                "Edit canvas",
+                "Read canvas",
             ),
             listed,
         )
@@ -286,14 +290,15 @@ class SpokeToolsTest {
             "Search page",
             "Read page",
         ).forEach { title -> assertFalse(listed.contains(title)) }
-        assertTrue(SpokeTools.allCategoriesOn(armed))
+        assertFalse(SpokeTools.allCategoriesOn(armed))
         val every = SpokeTools.withAllCategories(armed, true)
         assertTrue(SpokeTools.allCategoriesOn(every))
-        assertTrue(every.runJavascript && every.webSearch && every.readFile)
+        assertTrue(every.runJavascript && every.webSearch && every.readFile && every.canvas)
         assertTrue(names(every, pictures).contains("read_file"))
         assertTrue(names(every, pictures).contains("web_search"))
+        assertTrue(names(every, pictures).contains("canvas_write"))
         val none = SpokeTools.withAllCategories(every, false)
-        assertFalse(none.categoryWorkspace || none.categoryWeb || none.categoryCode)
+        assertFalse(none.categoryWorkspace || none.categoryWeb || none.categoryCode || none.canvas)
         assertFalse(none.workspaceAccess || none.webAccess || none.codeAccess)
         assertTrue(none.runPython && none.webSearch && none.readFile)
         assertTrue(none.calculator)
@@ -418,6 +423,45 @@ class SpokeToolsTest {
             mapOf("Authorization" to "Bearer top-secret", "X-Key" to "12345"),
             loaded.webSearchCustomHeaders,
         )
+    }
+
+    @Test
+    fun alwaysApprovedToolsPersistAndPhoneDataApprovalsWork() {
+        val prefs = LocalTestPrefs()
+        val added = SpokeTools.withAlwaysApproved(SpokeToolSettings(), "search_calendar", approved = true)
+        assertTrue(SpokeTools.isAlwaysApproved(added, "search_calendar"))
+        assertFalse(SpokeTools.isAlwaysApproved(added, "search_contacts"))
+
+        SpokeTools.write(prefs, added)
+        val reloaded = SpokeTools.read(prefs)
+        assertTrue(SpokeTools.isAlwaysApproved(reloaded, "search_calendar"))
+
+        val removed = SpokeTools.withAlwaysApproved(reloaded, "search_calendar", approved = false)
+        SpokeTools.write(prefs, removed)
+        assertFalse(SpokeTools.isAlwaysApproved(SpokeTools.read(prefs), "search_calendar"))
+        assertFalse(prefs.contains(SpokeTools.KEY_ALWAYS_APPROVED_TOOLS))
+
+        val trust = ChatToolTrust()
+        trust.trustedPhoneDataTools.add("search_calendar")
+        assertTrue("search_calendar" in trust.trustedPhoneDataTools)
+        trust.clear()
+        assertTrue(trust.trustedPhoneDataTools.isEmpty())
+
+        val calPrompt = ToolApproval.phoneDataPrompt(
+            "search_calendar",
+            """{"query":"hockey","days_ahead":30,"days_back":0}""",
+        )
+        assertNotNull(calPrompt)
+        assertEquals("Search calendar", calPrompt!!.title)
+        assertTrue(calPrompt.summary.contains("hockey"))
+
+        val contactsPrompt = ToolApproval.phoneDataPrompt(
+            "search_contacts",
+            """{"query":"Alex"}""",
+        )
+        assertNotNull(contactsPrompt)
+        assertEquals("Search contacts", contactsPrompt!!.title)
+        assertTrue(contactsPrompt.summary.contains("Alex"))
     }
 
     private class LocalTestPrefs : SharedPreferences {
@@ -645,6 +689,90 @@ class ClockLineTest {
             listOf("clock", "calculator", "search_chat"),
             SpokeTools.offered(masterApi, templateSupportsTools = true, localModel = false).map { it.functionName },
         )
+    }
+
+    @Test
+    fun quickMasterToggleReflectsEffectiveStateAndOverridesApiScope() {
+        val masterApi = SpokeTools.withMasterMode(
+            SpokeTools.withMode(SpokeToolSettings(), SpokeToolId.REMEMBER, ApiScopeToggle.API),
+            ApiScopeToggle.API,
+        )
+        assertFalse(SpokeTools.isQuickToolsActive(masterApi, localModel = true))
+        assertTrue(SpokeTools.isQuickToolsActive(masterApi, localModel = false))
+
+        val promoted = SpokeTools.withQuickMasterToggle(masterApi, localModel = true)
+        assertTrue(SpokeTools.isQuickToolsActive(promoted, localModel = true))
+        assertEquals(ApiScopeToggle.ON, SpokeTools.masterMode(promoted))
+        assertEquals(ApiScopeToggle.ON, SpokeTools.savedMode(promoted, SpokeToolId.REMEMBER))
+        val localNames = SpokeTools.offered(promoted, templateSupportsTools = true, localModel = true).map { it.functionName }
+        assertTrue(localNames.contains("remember"))
+
+        val turnedOff = SpokeTools.withQuickMasterToggle(promoted, localModel = true)
+        assertFalse(SpokeTools.isQuickToolsActive(turnedOff, localModel = true))
+        assertEquals(ApiScopeToggle.OFF, SpokeTools.masterMode(turnedOff))
+    }
+
+    @Test
+    fun quickWebToggleAutoEnablesMasterUnlocksCoreToolsAndOverridesApiLock() {
+        // Case 1: Everything off -> 1 tap enables master, webAccess, web_search, and open_page
+        val allOff = SpokeToolSettings()
+        assertFalse(SpokeTools.isQuickCategoryActive(allOff, ToolboxCategory.WEB, localModel = true))
+        val webEnabled = SpokeTools.withQuickCategoryToggle(allOff, ToolboxCategory.WEB, localModel = true)
+        assertTrue(SpokeTools.isQuickToolsActive(webEnabled, localModel = true))
+        assertTrue(SpokeTools.isQuickCategoryActive(webEnabled, ToolboxCategory.WEB, localModel = true))
+        assertEquals(ApiScopeToggle.ON, SpokeTools.masterMode(webEnabled))
+        assertEquals(ApiScopeToggle.ON, SpokeTools.webAccessMode(webEnabled))
+        assertEquals(ApiScopeToggle.ON, SpokeTools.savedMode(webEnabled, SpokeToolId.WEB_SEARCH))
+        assertEquals(ApiScopeToggle.ON, SpokeTools.savedMode(webEnabled, SpokeToolId.OPEN_PAGE))
+        val offeredNames = SpokeTools.offered(webEnabled, templateSupportsTools = true, localModel = true)
+            .map { it.functionName }
+        assertTrue(offeredNames.containsAll(listOf("web_search", "open_page", "search_page", "read_page")))
+
+        // Case 2: master + webAccess + web_search + open_page all set to API -> inactive on local, 1 tap promotes to ON
+        var apiLocked = SpokeTools.withMasterMode(SpokeToolSettings(), ApiScopeToggle.API)
+        apiLocked = SpokeTools.withWebAccessMode(apiLocked, ApiScopeToggle.API)
+        apiLocked = SpokeTools.withMode(apiLocked, SpokeToolId.WEB_SEARCH, ApiScopeToggle.API)
+        apiLocked = SpokeTools.withMode(apiLocked, SpokeToolId.OPEN_PAGE, ApiScopeToggle.API)
+        assertFalse(SpokeTools.isQuickCategoryActive(apiLocked, ToolboxCategory.WEB, localModel = true))
+        assertTrue(SpokeTools.isQuickCategoryActive(apiLocked, ToolboxCategory.WEB, localModel = false))
+
+        val unlocked = SpokeTools.withQuickCategoryToggle(apiLocked, ToolboxCategory.WEB, localModel = true)
+        assertTrue(SpokeTools.isQuickCategoryActive(unlocked, ToolboxCategory.WEB, localModel = true))
+        val unlockedNames = SpokeTools.offered(unlocked, templateSupportsTools = true, localModel = true)
+            .map { it.functionName }
+        assertTrue(unlockedNames.containsAll(listOf("web_search", "open_page", "search_page", "read_page")))
+
+        // Case 3: Tapping an active category turns only that category OFF while keeping master ON
+        val webOff = SpokeTools.withQuickCategoryToggle(unlocked, ToolboxCategory.WEB, localModel = true)
+        assertTrue(SpokeTools.isQuickToolsActive(webOff, localModel = true))
+        assertFalse(SpokeTools.isQuickCategoryActive(webOff, ToolboxCategory.WEB, localModel = true))
+        assertFalse(webOff.webAccess)
+    }
+
+    @Test
+    fun quickWorkspaceCodeAndCanvasTogglesAutoEnableMasterAndOverrideApi() {
+        val base = SpokeToolSettings(workspaceUri = "content://tree")
+
+        val ws = SpokeTools.withQuickCategoryToggle(base, ToolboxCategory.WORKSPACE, localModel = true)
+        assertTrue(SpokeTools.isQuickCategoryActive(ws, ToolboxCategory.WORKSPACE, localModel = true))
+        val wsNames = SpokeTools.offered(ws, templateSupportsTools = true, localModel = true).map { it.functionName }
+        assertTrue(wsNames.containsAll(listOf("list_folder", "read_file", "search_files", "write_file", "edit_file")))
+
+        val code = SpokeTools.withQuickCategoryToggle(base, ToolboxCategory.CODE, localModel = true)
+        assertTrue(SpokeTools.isQuickCategoryActive(code, ToolboxCategory.CODE, localModel = true))
+        assertTrue(
+            SpokeTools.offered(code, templateSupportsTools = true, contextTokens = 32_768, localModel = true)
+                .any { it.functionName == "run_python" },
+        )
+
+        val canvasApi = SpokeTools.withCanvasMode(SpokeTools.withMasterMode(base, ApiScopeToggle.API), ApiScopeToggle.API)
+        assertFalse(SpokeTools.isQuickCategoryActive(canvasApi, ToolboxCategory.CANVAS, localModel = true))
+        val canvasOn = SpokeTools.withQuickCategoryToggle(canvasApi, ToolboxCategory.CANVAS, localModel = true)
+        assertTrue(SpokeTools.isQuickCategoryActive(canvasOn, ToolboxCategory.CANVAS, localModel = true))
+        val canvasNames = SpokeTools.offered(canvasOn, templateSupportsTools = true, localModel = true)
+            .map { it.functionName }
+            .filter { it.startsWith("canvas_") }
+        assertEquals(listOf("canvas_write", "canvas_edit", "canvas_read"), canvasNames)
     }
 }
 

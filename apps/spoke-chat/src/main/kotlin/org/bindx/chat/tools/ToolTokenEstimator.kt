@@ -105,8 +105,6 @@ internal object ToolTokenEstimator {
             SpokeToolId.CANVAS_WRITE,
             SpokeToolId.CANVAS_EDIT,
             SpokeToolId.CANVAS_READ,
-            SpokeToolId.CANVAS_SEARCH,
-            SpokeToolId.CANVAS_SNAPSHOT,
         )
         var totalChars = 0
         for (id in ids) {

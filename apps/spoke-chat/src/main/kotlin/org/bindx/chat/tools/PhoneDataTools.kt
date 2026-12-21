@@ -22,6 +22,8 @@ internal data class CalendarEventRecord(
     val endMs: Long,
     val location: String = "",
     val allDay: Boolean = false,
+    val description: String = "",
+    val calendarName: String = "",
 )
 
 internal interface ContactsProvider {
@@ -46,6 +48,11 @@ internal data class PhoneDataProviders(
 internal object PhoneDataTools {
     private val DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     private val DATE_ONLY_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    const val MAX_DAYS_RANGE = 365
+    const val DEFAULT_QUERY_DAYS_AHEAD = 90
+    const val DEFAULT_QUERY_DAYS_BACK = 30
+    const val DEFAULT_BROWSE_DAYS_AHEAD = 7
+    const val DEFAULT_BROWSE_DAYS_BACK = 1
 
     fun searchContacts(
         provider: ContactsProvider?,
@@ -90,19 +97,23 @@ internal object PhoneDataTools {
             )
         }
         val query = SpokeToolRunner.stringField(arguments, "query")?.trim().orEmpty()
-        val daysAhead = (SpokeToolRunner.intField(arguments, "days_ahead") ?: 7).coerceIn(1, 90)
-        val daysBack = (SpokeToolRunner.intField(arguments, "days_back") ?: 1).coerceIn(0, 90)
+        val defaultAhead = if (query.isNotBlank()) DEFAULT_QUERY_DAYS_AHEAD else DEFAULT_BROWSE_DAYS_AHEAD
+        val defaultBack = if (query.isNotBlank()) DEFAULT_QUERY_DAYS_BACK else DEFAULT_BROWSE_DAYS_BACK
+        val daysAhead = (SpokeToolRunner.intField(arguments, "days_ahead") ?: defaultAhead).coerceIn(1, MAX_DAYS_RANGE)
+        val daysBack = (SpokeToolRunner.intField(arguments, "days_back") ?: defaultBack).coerceIn(0, MAX_DAYS_RANGE)
         val limit = (SpokeToolRunner.intField(arguments, "limit") ?: 10).coerceIn(1, 25)
 
         val dayMs = 86_400_000L
         val startMs = nowMs - daysBack * dayMs
         val endMs = nowMs + daysAhead * dayMs
+        val zone = ZoneId.systemDefault()
         val events = provider.queryEvents(startMs, endMs, query, limit)
         if (events.isEmpty()) {
-            val scope = if (query.isBlank()) "in that date range" else "matching \"$query\" in that date range"
+            val startDate = Instant.ofEpochMilli(startMs).atZone(zone).format(DATE_ONLY_FMT)
+            val endDate = Instant.ofEpochMilli(endMs).atZone(zone).format(DATE_ONLY_FMT)
+            val scope = if (query.isBlank()) "between $startDate and $endDate" else "matching \"$query\" between $startDate and $endDate"
             return ToolRun("No calendar events found $scope.", error = false)
         }
-        val zone = ZoneId.systemDefault()
         val lines = events.map { ev ->
             val startStr = Instant.ofEpochMilli(ev.startMs).atZone(zone)
                 .format(if (ev.allDay) DATE_ONLY_FMT else DATE_TIME_FMT)
@@ -112,6 +123,11 @@ internal object PhoneDataTools {
                 append("$startStr - $endStr: ${ev.title}")
                 if (ev.allDay) append(" (all day)")
                 if (ev.location.isNotBlank()) append(" @ ${ev.location}")
+                if (ev.calendarName.isNotBlank()) append(" [${ev.calendarName}]")
+                val snippet = ev.description.replace(Regex("\\s+"), " ").trim()
+                if (snippet.isNotBlank()) {
+                    append(" — ").append(if (snippet.length > 100) snippet.take(100) + "…" else snippet)
+                }
             }
         }
         return ToolRun(joinBounded(lines, maxChars), error = false)
@@ -217,7 +233,7 @@ private class AndroidCalendarProvider(private val context: Context) : CalendarPr
         val uriBuilder = CalendarContract.Instances.CONTENT_URI.buildUpon()
         android.content.ContentUris.appendId(uriBuilder, startMs)
         android.content.ContentUris.appendId(uriBuilder, endMs)
-        val needle = query.lowercase()
+        val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val out = mutableListOf<CalendarEventRecord>()
 
         val cursor = context.contentResolver.query(
@@ -228,6 +244,8 @@ private class AndroidCalendarProvider(private val context: Context) : CalendarPr
                 CalendarContract.Instances.END,
                 CalendarContract.Instances.EVENT_LOCATION,
                 CalendarContract.Instances.ALL_DAY,
+                CalendarContract.Instances.DESCRIPTION,
+                CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
             ),
             null,
             null,
@@ -240,11 +258,16 @@ private class AndroidCalendarProvider(private val context: Context) : CalendarPr
             val endCol = c.getColumnIndex(CalendarContract.Instances.END)
             val locCol = c.getColumnIndex(CalendarContract.Instances.EVENT_LOCATION)
             val allDayCol = c.getColumnIndex(CalendarContract.Instances.ALL_DAY)
+            val descCol = c.getColumnIndex(CalendarContract.Instances.DESCRIPTION)
+            val calCol = c.getColumnIndex(CalendarContract.Instances.CALENDAR_DISPLAY_NAME)
             while (c.moveToNext() && out.size < limit) {
                 val title = (if (titleCol >= 0) c.getString(titleCol) else null).orEmpty().trim()
                 val loc = (if (locCol >= 0) c.getString(locCol) else null).orEmpty().trim()
-                if (needle.isNotEmpty() && !title.lowercase().contains(needle) && !loc.lowercase().contains(needle)) {
-                    continue
+                val desc = (if (descCol >= 0) c.getString(descCol) else null).orEmpty().trim()
+                val calName = (if (calCol >= 0) c.getString(calCol) else null).orEmpty().trim()
+                if (tokens.isNotEmpty()) {
+                    val haystack = "$title\n$loc\n$desc\n$calName".lowercase()
+                    if (tokens.any { it !in haystack }) continue
                 }
                 val begin = if (beginCol >= 0) c.getLong(beginCol) else 0L
                 val end = if (endCol >= 0) c.getLong(endCol) else begin
@@ -256,6 +279,8 @@ private class AndroidCalendarProvider(private val context: Context) : CalendarPr
                         endMs = end,
                         location = loc,
                         allDay = allDay,
+                        description = desc,
+                        calendarName = calName,
                     ),
                 )
             }

@@ -831,6 +831,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     init {
         inferenceCoordinator.sessionTrust = toolTrust
         inferenceCoordinator.confirmAction = { prompt -> awaitApproval(prompt) }
+        inferenceCoordinator.onAlwaysApproveTool = { functionName ->
+            updateToolSettings(SpokeTools.withAlwaysApproved(toolSettings, functionName, approved = true))
+        }
         inferenceCoordinator.askUser = { prompt -> awaitAskUser(prompt) }
         inferenceCoordinator.onAskSettled = { pendingAsk = null }
         inferenceCoordinator.challengeTakeover = { prompt -> awaitWebChallenge(prompt) }
@@ -2515,6 +2518,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun allowPending(forChat: Boolean) {
         approvalDecision?.complete(if (forChat) ApprovalChoice.AllowForChat else ApprovalChoice.Allow)
+    }
+
+    fun allowPendingAlways() {
+        approvalDecision?.complete(ApprovalChoice.AllowAlways)
     }
 
     fun denyPending(feedback: String) {

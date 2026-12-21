@@ -487,7 +487,7 @@ internal fun ToolsSettingsSection(
             ) {
                 Text(
                     "Tool sections",
-                    color = Color(0xFFB0BEC5),
+                    color = spoke.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -507,12 +507,24 @@ internal fun ToolsSettingsSection(
                 ) {
                     Text(
                         if (allExpanded) "Collapse all" else "Expand all",
-                        color = Color(0xFF64B5F6),
+                        color = spoke.accentBlue,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
+        }
+
+        if (!isSearching && settings.alwaysApprovedTools.isNotEmpty()) {
+            SavedToolApprovalsCard(
+                approvedTools = settings.alwaysApprovedTools,
+                onResetTool = { fn ->
+                    onSettingsChange(SpokeTools.withAlwaysApproved(settings, fn, approved = false))
+                },
+                onResetAll = {
+                    onSettingsChange(settings.copy(alwaysApprovedTools = emptySet()))
+                },
+            )
         }
 
         val shownGeneralTools = if (isSearching) matches.generalTools else generalTools
@@ -593,6 +605,17 @@ internal fun ToolsSettingsSection(
                         },
                         onShowInfo = showInfo,
                     )
+                    if ((tool.id == SpokeToolId.SEARCH_CONTACTS || tool.id == SpokeToolId.SEARCH_CALENDAR) &&
+                        (SpokeTools.savedMode(settings, tool.id).isEnabled() ||
+                            SpokeTools.isAlwaysApproved(settings, tool.functionName))
+                    ) {
+                        PhoneDataApprovalRow(
+                            alwaysApproved = SpokeTools.isAlwaysApproved(settings, tool.functionName),
+                            onAlwaysChange = { always ->
+                                onSettingsChange(SpokeTools.withAlwaysApproved(settings, tool.functionName, always))
+                            },
+                        )
+                    }
                     if (tool.id == SpokeToolId.ASK_USER && (showDocuments || showCanvas)) {
                         documentsRendered = true
                         if (showDocuments) {
@@ -2860,5 +2883,125 @@ private fun PlatformToolsSettingsSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SavedToolApprovalsCard(
+    approvedTools: Set<String>,
+    onResetTool: (String) -> Unit,
+    onResetAll: () -> Unit,
+) {
+    val spoke = LocalSpokeColors.current
+    Surface(
+        color = spoke.surfaceCard,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, spoke.borderSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Saved tool approvals (Always)",
+                    color = spoke.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (approvedTools.size > 1) {
+                    TextButton(
+                        onClick = onResetAll,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text("Reset all", color = spoke.accentBlue, fontSize = 12.sp)
+                    }
+                }
+            }
+            approvedTools.sorted().forEach { fn ->
+                val label = SpokeTools.byFunction(fn)?.title ?: fn
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = label,
+                        color = spoke.textSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(
+                        onClick = { onResetTool(fn) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text("Reset to Ask", color = spoke.accentBlue, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneDataApprovalRow(
+    alwaysApproved: Boolean,
+    onAlwaysChange: (Boolean) -> Unit,
+) {
+    val spoke = LocalSpokeColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, top = 2.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "Approval:",
+            color = spoke.textMuted,
+            fontSize = 11.sp,
+        )
+        ApprovalChoiceChip(
+            label = "Ask",
+            selected = !alwaysApproved,
+            onClick = { onAlwaysChange(false) },
+        )
+        ApprovalChoiceChip(
+            label = "Always",
+            selected = alwaysApproved,
+            onClick = { onAlwaysChange(true) },
+        )
+    }
+}
+
+@Composable
+private fun ApprovalChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val spoke = LocalSpokeColors.current
+    Surface(
+        color = if (selected) spoke.accentBlueContainer else spoke.surfaceChip,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (selected) spoke.accentBlue else spoke.borderStrong),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            color = if (selected) spoke.accentBlue else spoke.textSecondary,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
     }
 }

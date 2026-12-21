@@ -92,7 +92,7 @@ class CanvasToolsTest {
     }
 
     @Test
-    fun snapshotSupportsMultipleVariationsAndResetToEarlierVersion() {
+    fun sessionSnapshotSupportsMultipleVariationsAndResetToEarlierVersion() {
         val session = CanvasSession("chat-3")
         session.beginTurn()
         session.writeDraft("<style>body{background:black}</style>")
@@ -110,14 +110,11 @@ class CanvasToolsTest {
         )
         assertFalse(editA.error)
 
-        val snapA = SpokeToolRunner.run(
-            SpokeTools.CANVAS_SNAPSHOT.functionName,
-            JSONObject().put("label", "Neon").put("reset_to_version", 1).toString(),
-            ctx,
-        )
-        assertFalse(snapA.error)
-        assertTrue(snapA.text.contains("v2 (Neon)"))
-        assertTrue(snapA.text.contains("reset to v1"))
+        val snap = session.snapshot(label = "Neon", resetToVersion = 1, messageId = "msg-2")
+        assertTrue(snap is CanvasSnapshotOutcome.Committed)
+        val committed = snap as CanvasSnapshotOutcome.Committed
+        assertEquals(2, committed.revision.version)
+        assertEquals(1, committed.resetToVersion)
 
         // Working draft should now be back to v1 ("black"), not "magenta"
         val editB = SpokeToolRunner.run(
@@ -186,13 +183,6 @@ class CanvasToolsTest {
             assertTrue(readPage.text.contains("2|beta\n3|gamma"))
             assertTrue(readPage.text.contains("offset=4"))
 
-            val searchHit = CanvasTools.search(
-                session,
-                JSONObject().put("pattern", "GAMMA").toString(),
-            )
-            assertFalse(searchHit.error)
-            assertEquals("3|gamma", searchHit.text)
-
             val contextLine = session.activeContextLine()
             assertNotNull(contextLine)
             assertTrue(contextLine!!.contains("Active canvas (v1"))
@@ -246,7 +236,8 @@ class CanvasToolsTest {
         val onAll = SpokeTools.withCanvasMode(SpokeToolSettings(master = true), ApiScopeToggle.ON)
         val localNames = SpokeTools.offered(onAll, templateSupportsTools = true, localModel = true)
             .map { it.functionName }
-        assertTrue(localNames.containsAll(listOf("canvas_write", "canvas_edit", "canvas_read", "canvas_search", "canvas_snapshot")))
+        assertEquals(listOf("canvas_write", "canvas_edit", "canvas_read"), localNames.filter { it.startsWith("canvas_") })
+        assertTrue(ToolTokenEstimator.canvasToolCost().tokens < 300)
 
         val apiOnly = SpokeTools.withCanvasMode(SpokeToolSettings(master = true), ApiScopeToggle.API)
         assertTrue(

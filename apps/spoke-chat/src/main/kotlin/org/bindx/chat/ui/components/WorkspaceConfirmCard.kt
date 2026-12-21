@@ -3,8 +3,11 @@ package org.bindx.chat.ui.components
 import org.bindx.chat.ui.theme.LocalSpokeColors
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,11 +42,13 @@ import org.bindx.chat.tools.ApprovalPrompt
 import org.bindx.runtime.common.ui.verticalScrollWithIndicator
 
 /** Inline card at the bottom of the chat. The transcript stays scrollable behind it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ToolApprovalCard(
     prompt: ApprovalPrompt,
     onAllow: () -> Unit,
     onAllowForChat: () -> Unit,
+    onAllowAlways: (() -> Unit)? = null,
     onDeny: (String) -> Unit,
 ) {
     var feedback by remember(prompt) { mutableStateOf("") }
@@ -104,20 +109,42 @@ internal fun ToolApprovalCard(
                     }
                 },
             )
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onDeny(feedback) }) {
-                    Text("Deny", color = spoke.textMuted)
-                }
-                if (trustLabel != null) {
-                    TextButton(onClick = onAllowForChat, modifier = Modifier.weight(1f)) {
-                        Text(trustLabel, color = spoke.accentBlue, fontSize = 13.sp)
+            if (prompt is ApprovalPrompt.PhoneData) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(onClick = { onDeny(feedback) }) {
+                        Text("Deny", color = spoke.textMuted)
                     }
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(onClick = onAllow) {
+                        Text("Allow once", color = spoke.accentBlue)
+                    }
+                    TextButton(onClick = onAllowForChat) {
+                        Text("This chat", color = spoke.accentBlue)
+                    }
+                    if (onAllowAlways != null) {
+                        TextButton(onClick = onAllowAlways) {
+                            Text("Always", color = spoke.accentCyan)
+                        }
+                    }
                 }
-            }
-            TextButton(onClick = onAllow) {
-                Text(allowLabel, color = spoke.accentBlue)
+            } else {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { onDeny(feedback) }) {
+                        Text("Deny", color = spoke.textMuted)
+                    }
+                    if (trustLabel != null) {
+                        TextButton(onClick = onAllowForChat, modifier = Modifier.weight(1f)) {
+                            Text(trustLabel, color = spoke.accentBlue, fontSize = 13.sp)
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                TextButton(onClick = onAllow) {
+                    Text(allowLabel, color = spoke.accentBlue)
+                }
             }
         }
     }
