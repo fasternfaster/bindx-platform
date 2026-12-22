@@ -63,7 +63,7 @@ internal object SpokeSkills {
     const val PREFS_KEY_SKILLS = "spoke_skills_json"
     const val PREFS_KEY_SKILLS_MASTER = "spoke_skills_master"
     const val PREFS_KEY_SEED_VERSION = "spoke_skills_seed_version"
-    const val CURRENT_SEED_VERSION = 4
+    const val CURRENT_SEED_VERSION = 5
 
     private const val GUIDE_RESOURCE_PATH = "/skills/bindx_guide.md"
     private const val GUIDE_CLASSPATH = "skills/bindx_guide.md"
@@ -154,6 +154,18 @@ internal object SpokeSkills {
         }
         if (seedVersion < 4 && seeded.none { it.id == IMAGE_PROMPT_SKILL_ID }) {
             seeded = seeded + defaultImagePromptSkill()
+        }
+        if (seedVersion in 1 until 5 && seeded.any { it.id == GUIDE_SKILL_ID }) {
+            val freshGuide = defaultGuideSkill()
+            seeded = seeded.map { skill ->
+                if (skill.id == GUIDE_SKILL_ID &&
+                    skill.body.trim().startsWith("# Spoke Chat and BindX User Guide")
+                ) {
+                    skill.copy(body = freshGuide.body)
+                } else {
+                    skill
+                }
+            }
         }
         persistSeed(prefs, seeded)
         return seeded

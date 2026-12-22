@@ -23,14 +23,16 @@ Spoke Chat (this app) is a private, on-device AI chat client connected to the lo
 ### Settings Tabs, Tools, Skills, and MCP
 - **Display:** Toggle **Show Performance Metrics**, **Background animations**, and **Warn on Cloud Speech Fallback**.
 - **Chat:** Configure **Auto-Compress Context**, **Compaction prompt**, **Preserved steps**, **Include time**, **Verbose transcript**, **Expand thinking**, and **Custom System Prompt**.
-- **Tools:** Control the **Tools** master switch, **Max tool rounds**, **Clock**, **Calculator**, **Search this chat**, memory (**Remember**, **Recall all**, **Recall item**, **Forget** with undo), **Ask the user**, clipboard read/write, coarse/fine **Location**, **Documents**, **Workspace** folder tools (writes/edits confirm first), isolated JavaScript and MicroPython **Code** sandboxes (no network or host filesystem), image tools, and **Web** tools behind the **Web access** gate (web-using replies show an amber **Web** badge).
-- **Skills:** Add, edit, enable/disable, or remove skills offered through the tool loop inside Spoke Chat.
-- **MCP connections:** Connect Spoke Chat to named Model Context Protocol servers (HTTP for loopback or LAN, HTTPS behind Web access for remote hosts) and offer enabled server tools on the tool loop.
+- **Tools:** Control the **Tools** master switch, **Max tool rounds**, **Clock**, **Calculator**, **Search this chat**, memory (**Remember**, **Recall all**, **Recall item**, **Forget**), **Ask the user**, clipboard, **Location**, **Documents**, **Workspace** folder tools (writes confirm first), isolated JS/MicroPython **Code** sandboxes, image tools, and **Web** tools behind **Web access** (web replies show an amber **Web** badge).
+- **Skills:** Add, edit, enable/disable, or remove skills offered through the tool loop.
+- **MCP connections:** Connect to named Model Context Protocol servers (HTTP for loopback/LAN, HTTPS behind Web access) and offer enabled server tools on the tool loop.
 
 ## BindX Platform
 
-- **Hub daemon:** Manages on-device model weights, hardware workers, session isolation, and audit logs without letting spoke apps touch raw weight files or daemon sockets.
+- **Hub daemon:** Manages on-device model weights, hardware workers, session isolation, and audit logs without exposing raw weight files or daemon sockets to spoke apps.
 - **On-device engines:** Runs GGUF, LiteRT, and QNN NPU text/vision models, Whisper and streaming speech-to-text, Piper TTS, and Stable Diffusion image generation.
 - **Web API providers:** Optional cloud models show a top-bar cloud status pill (blue connected, amber checking, red degraded) and virtual residency marks.
-- **Model Manager:** Filter local/API models by origin or modality, spot tool-capable badges, set one local favorite and one per connected API provider per modality, and tune context and acceleration within RAM budgets.
-- **Conversation Inspector:** 3-level audit view (apps, sessions/branches, turn transcripts) with per-app capture switches, retention controls, Load/Gen/TTFT timings, audio replay, and image parameter disclosure.
+- **Model Manager:** Filter local/API models by origin or modality, spot tool-capable badges, set favorites per modality, and tune context and acceleration within RAM budgets.
+- **Conversation Inspector:** 3-level audit view (apps, sessions/branches, turn transcripts) with capture switches, retention controls, Load/Gen/TTFT timings, audio replay, and image parameter disclosure.
+
+This guide is complete. Answer the user directly from the information above without calling additional search, memory, or file tools.
