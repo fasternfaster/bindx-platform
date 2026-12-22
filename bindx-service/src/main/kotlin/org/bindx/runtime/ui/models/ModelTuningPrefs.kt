@@ -260,15 +260,16 @@ object ModelTuningPrefs {
         !draftUri.isNullOrBlank() && DFLASH_DRAFT_REGEX.containsMatchIn(draftUri)
 
     /**
-     * Unset switch: DFlash / DFlash2 drafts default off (too slow on mobile CPU);
-     * Gemma 4 MTP drafts default off for GPU and on for CPU or Auto.
+     * Unset switch: DFlash / DFlash2 drafts default on for NPU (dedicated Hexagon HTP engine,
+     * Sprint 45) and off for CPU / GPU / Auto; Gemma 4 MTP drafts default off for GPU and on
+     * for CPU or Auto.
      */
     fun mtpDraftDefault(
         acceleration: org.bindx.runtime.engine.AccelerationPreference,
         draftUri: String? = null,
     ): Boolean =
         if (isDflashDraft(draftUri)) {
-            false
+            acceleration == org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU
         } else {
             acceleration != org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU
         }
