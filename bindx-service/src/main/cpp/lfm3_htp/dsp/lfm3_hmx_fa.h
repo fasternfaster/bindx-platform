@@ -21,12 +21,11 @@
 // Full HMX FP16 FlashAttention Engine for LFM3 Prefill + Long-Context Decode
 //
 // Runs BOTH Q @ K^T AND P @ V on Hexagon v79's 2000-GFLOP HMX tensor core
-// (`hmx_fa_qk_dot_tile`), with 6-thread HVX FP32 online softmax and FP32 O
-// accumulation in 1-cycle VTCM. Uses ~1.0 MB VTCM for ANY sequence length.
+// (`hmx_fa_qk_dot_tile`), with 2-pass HVX FP32 online softmax (zero large stack
+// buffers!) and dynamic BC (1024 for decode M<=32, 512 for prefill M>32) to
+// minimize HMX/HVX sync barriers across 3k-4k+ contexts.
 // ============================================================================
 
-#define LFM3_FA_BC          256u
-#define LFM3_FA_BC_TILES    (LFM3_FA_BC / HMX_FP16_TILE_N_COLS)   // 8
 #define LFM3_FA_D           128u
 #define LFM3_FA_D_TILES     (LFM3_FA_D / HMX_FP16_TILE_N_COLS)    // 4
 
@@ -94,6 +93,8 @@ struct lfm3_hmx_fa_ctx {
     uint32_t       hkv;
     uint32_t       n_rows_g;
     uint32_t       n_row_tiles;
+    uint32_t       bc;            // Dynamic KV block size (1024 for decode, 512 for prefill)
+    uint32_t       bc_tiles;      // bc / 32
     bool           has_gate;
     float          q_scale;
 
@@ -113,19 +114,19 @@ struct lfm3_hmx_fa_ctx {
     uint32_t       b_cnt;
     uint32_t       n_col_tiles;
 
-    // VTCM scratch buffers (~1.0 MB total)
+    // VTCM scratch buffers (1.4-2.8 MB, well inside 8 MB VTCM)
     __fp16 *       vtcm_q_tiles;   // [n_row_tiles][4][1024]
-    __fp16 *       vtcm_k_raw;     // [BC][128]
-    __fp16 *       vtcm_k_tiles;   // [BC_TILES][4][1024]
-    __fp16 *       vtcm_v_raw;     // [BC][128]
-    __fp16 *       vtcm_v_tiles;   // [4][BC_TILES][1024] (col-interleaved for HMX P @ V)
-    __fp16 *       vtcm_sp_tiles;  // [n_row_tiles][BC_TILES][1024] (S in, P out in-place!)
-    __fp16 *       vtcm_do_tiles;  // [n_row_tiles][4][1024] (HMX P @ V output)
-    float *        vtcm_acc;       // [n_rows_g][128] (FP32 running O)
+    __fp16 *       vtcm_k_raw;     // [bc][128]
+    __fp16 *       vtcm_k_tiles;   // [bc_tiles][4][1024]
+    __fp16 *       vtcm_v_raw;     // [bc][128]
+    __fp16 *       vtcm_v_tiles;   // [4][bc_tiles][1024]
+    __fp16 *       vtcm_sp_tiles;  // [n_row_tiles][bc_tiles][1024] (S in, P out in-place!)
+    __fp16 *       vtcm_do_tiles;  // [n_row_tiles][4][1024]
+    float *        vtcm_acc;       // [n_rows_g][128]
     float *        vtcm_m;         // [n_rows_g]
     float *        vtcm_l;         // [n_rows_g]
-    uint8_t *      vtcm_scales_qk; // [256] HMX column scales (q_scale)
-    uint8_t *      vtcm_scales_id; // [256] HMX column scales (1.0)
+    uint8_t *      vtcm_scales_qk; // [256]
+    uint8_t *      vtcm_scales_id; // [256]
 };
 
 // Step 1: Pack Q into HMX row-tiles + zero running FP32 accumulators
@@ -220,7 +221,7 @@ static void lfm3_hmx_fa_qk_worker(const htp_thread_t * th, void * data) {
     for (uint32_t rt = 0; rt < fa->n_row_tiles; ++rt) {
         if (fa->kp0 >= fa->rt_max_ke[rt]) continue;
         const __fp16 * row_tiles = fa->vtcm_q_tiles + (size_t) rt * dot_stride;
-        __fp16 *       s_row     = fa->vtcm_sp_tiles + (size_t) rt * LFM3_FA_BC_TILES * HMX_FP16_TILE_N_ELMS;
+        __fp16 *       s_row     = fa->vtcm_sp_tiles + (size_t) rt * fa->bc_tiles * HMX_FP16_TILE_N_ELMS;
         for (uint32_t ct = 0; ct < fa->n_col_tiles; ++ct) {
             if (fa->kp0 + ct * 32u >= fa->rt_max_ke[rt]) break;
             const __fp16 * col_tiles = fa->vtcm_k_tiles + (size_t) ct * dot_stride;
@@ -250,8 +251,8 @@ static inline HVX_Vector lfm3_hmx_fa_mask_32(
     return *(const HVX_Vector *) tmp;
 }
 
-// Step 2c: Parallel HVX Online Softmax -> Pack FP16 P tiles in-place into vtcm_sp_tiles
-// AND rescale running FP32 O (`vtcm_acc`) ONCE per 256-key block!
+// Step 2c: 2-pass HVX Online Softmax -> Pack FP16 P tiles in-place into vtcm_sp_tiles
+// Zero large stack arrays -> works for arbitrary BC (512, 1024, 2048)!
 static void lfm3_hmx_fa_softmax_pack_p_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
     (void) th;
     struct lfm3_hmx_fa_ctx * fa = (struct lfm3_hmx_fa_ctx *) data;
@@ -260,19 +261,15 @@ static void lfm3_hmx_fa_softmax_pack_p_worker(const htp_thread_t * th, unsigned 
     const uint32_t n_rows_pad = fa->n_row_tiles * HMX_FP16_TILE_N_ROWS;
     const HVX_Vector v_neg_inf = hvx_vec_splat_f32(-1e30f);
 
-    HVX_Vector s0[LFM3_FA_BC_TILES];
-    HVX_Vector s1[LFM3_FA_BC_TILES];
-
     for (uint32_t r = i * 2; r < n_rows_pad; r += n * 2) {
         const uint32_t r0 = r / HMX_FP16_TILE_N_ROWS;
         const uint32_t r1 = r % HMX_FP16_TILE_N_ROWS;
         if (fa->kp0 >= fa->rt_max_ke[r0]) continue;
 
-        __fp16 * sp_row = fa->vtcm_sp_tiles + (size_t) r0 * LFM3_FA_BC_TILES * HMX_FP16_TILE_N_ELMS;
+        __fp16 * sp_row = fa->vtcm_sp_tiles + (size_t) r0 * fa->bc_tiles * HMX_FP16_TILE_N_ELMS;
         const bool has_r0 = (r < fa->n_rows_g);
         const bool has_r1 = (r + 1 < fa->n_rows_g);
         if (!has_r0) {
-            // Zero padded P rows so HMX P @ V produces clean zero
             for (uint32_t ct = 0; ct < n_ct; ++ct) {
                 ((HVX_Vector *) (sp_row + (size_t) ct * HMX_FP16_TILE_N_ELMS))[r1 / 2] = Q6_V_vzero();
             }
@@ -285,40 +282,36 @@ static void lfm3_hmx_fa_softmax_pack_p_worker(const htp_thread_t * th, unsigned 
         const uint32_t ks1 = has_r1 ? fa->q_ks[t1] : 0u;
         const uint32_t ke1 = has_r1 ? fa->q_ke[t1] : 0u;
 
-        // 1. Deinterleave S rows (r, r+1), apply causal/SWA mask, find block max
+        // Pass 1: Find masked block max over sp_row (reading from 1-cycle VTCM)
         HVX_Vector vmax0 = v_neg_inf;
         HVX_Vector vmax1 = v_neg_inf;
         for (uint32_t ct = 0; ct < n_ct; ct += 2) {
             const uint32_t k_off = ct * 32u;
             const bool active0 = (fa->kp0 + k_off < fa->rt_max_ke[r0]);
             const bool active1 = (ct + 1 < n_ct && fa->kp0 + k_off + 32u < fa->rt_max_ke[r0]);
+            if (!active0) break;
 
             const HVX_Vector * pv_s0 = ((const HVX_Vector *) (sp_row + (size_t) ct * HMX_FP16_TILE_N_ELMS)) + r1 / 2;
-            const HVX_Vector   v_s0  = active0 ? *pv_s0 : Q6_V_vzero();
+            const HVX_Vector   v_s0  = *pv_s0;
             const HVX_Vector   v_s1  = active1 ? *(pv_s0 + 16) : Q6_V_vzero();
 
-            HVX_VectorPair vp = Q6_W_vdeal_VVR(v_s1, v_s0, -2);
+            HVX_VectorPair vp   = Q6_W_vdeal_VVR(v_s1, v_s0, -2);
             HVX_VectorPair p_r0 = hvx_vec_f16_to_f32(Q6_V_lo_W(vp));
-            s0[ct] = active0 ? lfm3_hmx_fa_mask_32(Q6_V_lo_W(p_r0), fa->kp0, k_off, fa->b_cnt, ks0, ke0) : v_neg_inf;
-            vmax0  = Q6_Vsf_vmax_VsfVsf(vmax0, s0[ct]);
-            if (ct + 1 < n_ct) {
-                s0[ct + 1] = active1 ? lfm3_hmx_fa_mask_32(Q6_V_hi_W(p_r0), fa->kp0, k_off + 32u, fa->b_cnt, ks0, ke0) : v_neg_inf;
-                vmax0      = Q6_Vsf_vmax_VsfVsf(vmax0, s0[ct + 1]);
+            vmax0 = Q6_Vsf_vmax_VsfVsf(vmax0, lfm3_hmx_fa_mask_32(Q6_V_lo_W(p_r0), fa->kp0, k_off, fa->b_cnt, ks0, ke0));
+            if (active1) {
+                vmax0 = Q6_Vsf_vmax_VsfVsf(vmax0, lfm3_hmx_fa_mask_32(Q6_V_hi_W(p_r0), fa->kp0, k_off + 32u, fa->b_cnt, ks0, ke0));
             }
-
             if (has_r1) {
                 HVX_VectorPair p_r1 = hvx_vec_f16_to_f32(Q6_V_hi_W(vp));
-                s1[ct] = active0 ? lfm3_hmx_fa_mask_32(Q6_V_lo_W(p_r1), fa->kp0, k_off, fa->b_cnt, ks1, ke1) : v_neg_inf;
-                vmax1  = Q6_Vsf_vmax_VsfVsf(vmax1, s1[ct]);
-                if (ct + 1 < n_ct) {
-                    s1[ct + 1] = active1 ? lfm3_hmx_fa_mask_32(Q6_V_hi_W(p_r1), fa->kp0, k_off + 32u, fa->b_cnt, ks1, ke1) : v_neg_inf;
-                    vmax1      = Q6_Vsf_vmax_VsfVsf(vmax1, s1[ct + 1]);
+                vmax1 = Q6_Vsf_vmax_VsfVsf(vmax1, lfm3_hmx_fa_mask_32(Q6_V_lo_W(p_r1), fa->kp0, k_off, fa->b_cnt, ks1, ke1));
+                if (active1) {
+                    vmax1 = Q6_Vsf_vmax_VsfVsf(vmax1, lfm3_hmx_fa_mask_32(Q6_V_hi_W(p_r1), fa->kp0, k_off + 32u, fa->b_cnt, ks1, ke1));
                 }
             }
         }
 
-        // 2. Update running m, rescale running FP32 O (`vtcm_acc`) ONCE for this 256-key block
-        const float bmax0 = hvx_vec_get_f32(hvx_vec_reduce_max_f32(vmax0));
+        // Update running m, rescale running FP32 O (`vtcm_acc`) ONCE for this block
+        const float bmax0  = hvx_vec_get_f32(hvx_vec_reduce_max_f32(vmax0));
         const float m_old0 = fa->vtcm_m[r];
         const float m_new0 = (bmax0 > m_old0) ? bmax0 : m_old0;
         if (m_old0 > -1e29f && m_new0 > m_old0) {
@@ -337,7 +330,7 @@ static void lfm3_hmx_fa_softmax_pack_p_worker(const htp_thread_t * th, unsigned 
         bool skip1 = true;
         float m_new1 = -1e30f;
         if (has_r1) {
-            const float bmax1 = hvx_vec_get_f32(hvx_vec_reduce_max_f32(vmax1));
+            const float bmax1  = hvx_vec_get_f32(hvx_vec_reduce_max_f32(vmax1));
             const float m_old1 = fa->vtcm_m[r + 1];
             m_new1 = (bmax1 > m_old1) ? bmax1 : m_old1;
             if (m_old1 > -1e29f && m_new1 > m_old1) {
@@ -354,35 +347,51 @@ static void lfm3_hmx_fa_softmax_pack_p_worker(const htp_thread_t * th, unsigned 
             skip1 = (bmax1 < -1e29f || bmax1 < m_new1 - 14.0f);
         }
 
-        // 3. Compute P = exp(S - m_new), accumulate l_sum, pack P into HMX tiles in-place!
+        // Pass 2: Compute P = exp(S - m_new), accumulate l_sum, pack P in-place into sp_row!
         const HVX_Vector vm0 = hvx_vec_splat_f32(m_new0);
         const HVX_Vector vm1 = hvx_vec_splat_f32(m_new1);
         HVX_Vector lacc0 = Q6_V_vzero();
         HVX_Vector lacc1 = Q6_V_vzero();
 
         for (uint32_t ct = 0; ct < n_ct; ct += 2) {
+            const uint32_t k_off = ct * 32u;
+            const bool active0 = (fa->kp0 + k_off < fa->rt_max_ke[r0]);
+            const bool active1 = (ct + 1 < n_ct && fa->kp0 + k_off + 32u < fa->rt_max_ke[r0]);
+            HVX_Vector * pv_out0 = ((HVX_Vector *) (sp_row + (size_t) ct * HMX_FP16_TILE_N_ELMS)) + r1 / 2;
+
+            if (!active0 || (skip0 && skip1)) {
+                *pv_out0 = Q6_V_vzero();
+                if (ct + 1 < n_ct) *(pv_out0 + 16) = Q6_V_vzero();
+                continue;
+            }
+
+            const HVX_Vector v_s0 = *pv_out0;
+            const HVX_Vector v_s1 = active1 ? *(pv_out0 + 16) : Q6_V_vzero();
+            HVX_VectorPair vp = Q6_W_vdeal_VVR(v_s1, v_s0, -2);
+
             HVX_Vector p0_hf = Q6_V_vzero();
             if (!skip0) {
-                HVX_Vector pv0a = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(s0[ct], vm0)));
-                HVX_Vector pv0b = (ct + 1 < n_ct)
-                                  ? hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(s0[ct + 1], vm0)))
-                                  : Q6_V_vzero();
+                HVX_VectorPair p_r0 = hvx_vec_f16_to_f32(Q6_V_lo_W(vp));
+                HVX_Vector sa = lfm3_hmx_fa_mask_32(Q6_V_lo_W(p_r0), fa->kp0, k_off, fa->b_cnt, ks0, ke0);
+                HVX_Vector sb = active1 ? lfm3_hmx_fa_mask_32(Q6_V_hi_W(p_r0), fa->kp0, k_off + 32u, fa->b_cnt, ks0, ke0) : v_neg_inf;
+                HVX_Vector pv0a = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sa, vm0)));
+                HVX_Vector pv0b = active1 ? hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sb, vm0))) : Q6_V_vzero();
                 lacc0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vadd_VsfVsf(pv0a, pv0b), lacc0));
                 p0_hf = hvx_vec_f32_to_f16(pv0a, pv0b);
             }
 
             HVX_Vector p1_hf = Q6_V_vzero();
             if (!skip1) {
-                HVX_Vector pv1a = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(s1[ct], vm1)));
-                HVX_Vector pv1b = (ct + 1 < n_ct)
-                                  ? hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(s1[ct + 1], vm1)))
-                                  : Q6_V_vzero();
+                HVX_VectorPair p_r1 = hvx_vec_f16_to_f32(Q6_V_hi_W(vp));
+                HVX_Vector sa = lfm3_hmx_fa_mask_32(Q6_V_lo_W(p_r1), fa->kp0, k_off, fa->b_cnt, ks1, ke1);
+                HVX_Vector sb = active1 ? lfm3_hmx_fa_mask_32(Q6_V_hi_W(p_r1), fa->kp0, k_off + 32u, fa->b_cnt, ks1, ke1) : v_neg_inf;
+                HVX_Vector pv1a = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sa, vm1)));
+                HVX_Vector pv1b = active1 ? hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sb, vm1))) : Q6_V_vzero();
                 lacc1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vadd_VsfVsf(pv1a, pv1b), lacc1));
                 p1_hf = hvx_vec_f32_to_f16(pv1a, pv1b);
             }
 
             HVX_VectorPair vp_p = Q6_W_vshuff_VVR(p1_hf, p0_hf, -2);
-            HVX_Vector * pv_out0 = ((HVX_Vector *) (sp_row + (size_t) ct * HMX_FP16_TILE_N_ELMS)) + r1 / 2;
             *pv_out0 = Q6_V_lo_W(vp_p);
             if (ct + 1 < n_ct) {
                 *(pv_out0 + 16) = Q6_V_hi_W(vp_p);
@@ -405,7 +414,7 @@ static void lfm3_hmx_fa_pv_worker(const htp_thread_t * th, void * data) {
 
     for (uint32_t rt = 0; rt < fa->n_row_tiles; ++rt) {
         if (fa->kp0 >= fa->rt_max_ke[rt]) continue;
-        const __fp16 * p_row  = fa->vtcm_sp_tiles + (size_t) rt * LFM3_FA_BC_TILES * HMX_FP16_TILE_N_ELMS;
+        const __fp16 * p_row  = fa->vtcm_sp_tiles + (size_t) rt * fa->bc_tiles * HMX_FP16_TILE_N_ELMS;
         __fp16 *       do_row = fa->vtcm_do_tiles + (size_t) rt * LFM3_FA_D_TILES * HMX_FP16_TILE_N_ELMS;
         for (uint32_t dv = 0; dv < LFM3_FA_D_TILES; ++dv) {
             const __fp16 * v_col = fa->vtcm_v_tiles + (size_t) dv * v_stride;
@@ -562,14 +571,18 @@ static inline bool lfm3_hmx_fa_execute(struct htp_context * ctx, struct lfm3_hmx
     fa->n_row_tiles = (fa->n_rows_g + HMX_FP16_TILE_N_ROWS - 1) / HMX_FP16_TILE_N_ROWS;
     fa->q_scale     = 1.0f / sqrtf((float) LFM3_FA_D);
 
-    // Partition VTCM (~1.0 MB max, always << 8 MB VTCM!)
+    // Choose largest BC that fits cleanly in VTCM (1024 for decode M<=32 -> 4x fewer barriers;
+    // 512 for prefill M<=256 -> 2x fewer barriers!)
+    fa->bc       = (fa->m <= 32u) ? 1024u : 512u;
+    fa->bc_tiles = fa->bc / HMX_FP16_TILE_N_COLS;
+
     uint8_t * vp = ctx->vtcm_base;
     size_t sz_q  = hex_round_up((size_t) fa->n_row_tiles * LFM3_FA_D_TILES * HMX_FP16_TILE_SIZE, 2048);
-    size_t sz_kr = hex_round_up((size_t) LFM3_FA_BC * LFM3_FA_D * sizeof(__fp16), 2048);
-    size_t sz_kt = hex_round_up((size_t) LFM3_FA_BC_TILES * LFM3_FA_D_TILES * HMX_FP16_TILE_SIZE, 2048);
-    size_t sz_vr = hex_round_up((size_t) LFM3_FA_BC * LFM3_FA_D * sizeof(__fp16), 2048);
-    size_t sz_vt = hex_round_up((size_t) LFM3_FA_D_TILES * LFM3_FA_BC_TILES * HMX_FP16_TILE_SIZE, 2048);
-    size_t sz_sp = hex_round_up((size_t) fa->n_row_tiles * LFM3_FA_BC_TILES * HMX_FP16_TILE_SIZE, 2048);
+    size_t sz_kr = hex_round_up((size_t) fa->bc * LFM3_FA_D * sizeof(__fp16), 2048);
+    size_t sz_kt = hex_round_up((size_t) fa->bc_tiles * LFM3_FA_D_TILES * HMX_FP16_TILE_SIZE, 2048);
+    size_t sz_vr = hex_round_up((size_t) fa->bc * LFM3_FA_D * sizeof(__fp16), 2048);
+    size_t sz_vt = hex_round_up((size_t) LFM3_FA_D_TILES * fa->bc_tiles * HMX_FP16_TILE_SIZE, 2048);
+    size_t sz_sp = hex_round_up((size_t) fa->n_row_tiles * fa->bc_tiles * HMX_FP16_TILE_SIZE, 2048);
     size_t sz_do = hex_round_up((size_t) fa->n_row_tiles * LFM3_FA_D_TILES * HMX_FP16_TILE_SIZE, 2048);
     size_t sz_ac = hex_round_up((size_t) fa->n_rows_g * LFM3_FA_D * sizeof(float), 2048);
     size_t sz_ml = hex_round_up((size_t) fa->n_rows_g * sizeof(float), 256);
@@ -612,9 +625,9 @@ static inline bool lfm3_hmx_fa_execute(struct htp_context * ctx, struct lfm3_hmx
         work_queue_run(ctx->hvx_queue, lfm3_hmx_fa_q_prep_worker, fa, (int) ctx->n_hvx);
 
         if (global_ks < global_ke) {
-            for (uint32_t kp0 = global_ks; kp0 < global_ke; kp0 += LFM3_FA_BC) {
+            for (uint32_t kp0 = global_ks; kp0 < global_ke; kp0 += fa->bc) {
                 fa->kp0         = kp0;
-                fa->b_cnt       = (global_ke - kp0 < LFM3_FA_BC) ? (global_ke - kp0) : LFM3_FA_BC;
+                fa->b_cnt       = (global_ke - kp0 < fa->bc) ? (global_ke - kp0) : fa->bc;
                 fa->n_col_tiles = (fa->b_cnt + HMX_FP16_TILE_N_COLS - 1) / HMX_FP16_TILE_N_COLS;
 
                 work_queue_run(ctx->hvx_queue, lfm3_hmx_fa_kv_prep_worker, fa, (int) ctx->n_hvx);

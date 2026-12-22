@@ -9,7 +9,7 @@ extern "C" {
 
 #define LFM3_MAX_LAYERS        32
 #define LFM3_MAX_BATCH         32
-#define LFM3_PREFILL_MAX_BATCH 128
+#define LFM3_PREFILL_MAX_BATCH 256
 #define DFLASH2_MAX_LAYERS     8
 #define DFLASH2_MAX_TAPS    8
 #define DFLASH2_BLOCK_SIZE  16
