@@ -73,6 +73,35 @@ static inline void hvx_dot4_q4_f16_128(
     out[0] = tmp[0]; out[1] = tmp[1]; out[2] = tmp[2]; out[3] = tmp[3];
 }
 
+static inline HVX_Vector hvx_df2_dot_vhf2_128(const HVX_Vector qh[2], const __fp16 * restrict k16) {
+    const HVX_Vector * vk = (const HVX_Vector *) k16;
+    HVX_VectorPair p0 = Q6_Wsf_vmpy_VhfVhf(qh[0], vk[0]);
+    HVX_VectorPair p1 = Q6_Wsf_vmpy_VhfVhf(qh[1], vk[1]);
+    return Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(
+            Q6_Vqf32_vadd_VsfVsf(Q6_V_lo_W(p0), Q6_V_hi_W(p0)),
+            Q6_Vqf32_vadd_VsfVsf(Q6_V_lo_W(p1), Q6_V_hi_W(p1))));
+}
+
+static inline void hvx_df2_dot4_qh2_f16_128(
+        const HVX_Vector qh[2],
+        const __fp16 * restrict k0,
+        const __fp16 * restrict k1,
+        const __fp16 * restrict k2,
+        const __fp16 * restrict k3,
+        HVX_Vector scale_v,
+        float out[4]) {
+    HVX_Vector_x4 x4 = {
+        hvx_df2_dot_vhf2_128(qh, k0),
+        hvx_df2_dot_vhf2_128(qh, k1),
+        hvx_df2_dot_vhf2_128(qh, k2),
+        hvx_df2_dot_vhf2_128(qh, k3),
+    };
+    HVX_Vector red = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(hvx_vec_reduce_sum_f32x4(x4), scale_v));
+    float tmp[32] __attribute__((aligned(128)));
+    *(HVX_Vector *) tmp = red;
+    out[0] = tmp[0]; out[1] = tmp[1]; out[2] = tmp[2]; out[3] = tmp[3];
+}
+
 static inline float hvx_dot_q4_k16_128(const HVX_Vector q[4], const __fp16 * restrict k16) {
     const HVX_Vector * vk = (const HVX_Vector *) k16;
     HVX_VectorPair p0 = hvx_vec_f16_to_f32(vk[0]);
@@ -163,8 +192,8 @@ int lfm3_df2_inject(
 
     // Use top of va_draft_scratch for inject scratch
     uint64_t sc = df->va_draft_scratch;
-    uint64_t va_inpg = sc; sc += hex_round_up((size_t) LFM3_MAX_BATCH * H * sizeof(float), 4096);
-    uint64_t va_kv   = sc; sc += hex_round_up((size_t) LFM3_MAX_BATCH * 2 * KV_D * sizeof(float), 4096);
+    uint64_t va_inpg = sc; sc += hex_round_up((size_t) LFM3_PREFILL_MAX_BATCH * H * sizeof(float), 4096);
+    uint64_t va_kv   = sc; sc += hex_round_up((size_t) LFM3_PREFILL_MAX_BATCH * 2 * KV_D * sizeof(float), 4096);
 
     float * inpg_ptr = (float *) (uintptr_t) va_inpg;
     float * kv_ptr   = (float *) (uintptr_t) va_kv;
@@ -381,6 +410,8 @@ static void df2_attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsign
 
         const HVX_Vector * qv_ptr = (const HVX_Vector *) (a->qkv + (size_t) t * stride + hq * D);
         HVX_Vector qv[4]  = { qv_ptr[0], qv_ptr[1], qv_ptr[2], qv_ptr[3] };
+        HVX_Vector qh[2]  = { hvx_vec_f32_to_f16(qv[0], qv[1]), hvx_vec_f32_to_f16(qv[2], qv[3]) };
+        const HVX_Vector scale_v = hvx_vec_splat_f32(q_scale);
         HVX_Vector acc[4] = { Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero() };
         float m_max = -1e30f;
         float l_sum = 0.0f;
@@ -390,16 +421,20 @@ static void df2_attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsign
 
         for (uint32_t kp0 = 0; kp0 < a->cur_pos; kp0 += 32) {
             const uint32_t cnt = (a->cur_pos - kp0 < 32) ? (a->cur_pos - kp0) : 32;
+            if (kp0 + 32 < a->cur_pos) {
+                const uint32_t ncnt = (a->cur_pos - (kp0 + 32) < 32) ? (a->cur_pos - (kp0 + 32)) : 32;
+                hex_l2fetch_block(kc_head + (size_t) (kp0 + 32) * D, (size_t) ncnt * D * sizeof(__fp16));
+            }
             uint32_t j = 0;
             for (; j + 3 < cnt; j += 4) {
-                hvx_dot4_q4_f16_128(qv,
+                hvx_df2_dot4_qh2_f16_128(qh,
                         kc_head + (size_t) (kp0 + j + 0) * D,
                         kc_head + (size_t) (kp0 + j + 1) * D,
                         kc_head + (size_t) (kp0 + j + 2) * D,
                         kc_head + (size_t) (kp0 + j + 3) * D,
-                        q_scale, &scores[j]);
+                        scale_v, &scores[j]);
             }
-            for (; j < cnt; ++j) scores[j] = hvx_dot_q4_k16_128(qv, kc_head + (size_t) (kp0 + j) * D) * q_scale;
+            for (; j < cnt; ++j) scores[j] = hvx_vec_get_f32(hvx_vec_reduce_sum_f32(hvx_df2_dot_vhf2_128(qh, kc_head + (size_t) (kp0 + j) * D))) * q_scale;
             for (uint32_t u = cnt; u < 32; ++u) scores[u] = -1e30f;
 
             HVX_Vector sv = *(const HVX_Vector *) scores;
@@ -749,6 +784,8 @@ static void attn_tree_sdpa_worker(const htp_thread_t * th, unsigned int n, unsig
 
         const HVX_Vector * qv_ptr = (const HVX_Vector *) (a->qkv + (size_t) t * stride + hq * D);
         HVX_Vector qv[4]  = { qv_ptr[0], qv_ptr[1], qv_ptr[2], qv_ptr[3] };
+        HVX_Vector qh[2]  = { hvx_vec_f32_to_f16(qv[0], qv[1]), hvx_vec_f32_to_f16(qv[2], qv[3]) };
+        const HVX_Vector scale_v = hvx_vec_splat_f32(q_scale);
         HVX_Vector acc[4] = { Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero(), Q6_V_vzero() };
         float m_max = -1e30f;
         float l_sum = 0.0f;
@@ -759,16 +796,20 @@ static void attn_tree_sdpa_worker(const htp_thread_t * th, unsigned int n, unsig
         for (uint32_t kp0 = k_start; kp0 < k_commit_end; kp0 += 32) {
             const uint32_t cnt = (k_commit_end - kp0 < 32) ? (k_commit_end - kp0) : 32;
             const uint32_t lk0 = kp0 - kv_base_pos;
+            if (kp0 + 32 < k_commit_end) {
+                const uint32_t ncnt = (k_commit_end - (kp0 + 32) < 32) ? (k_commit_end - (kp0 + 32)) : 32;
+                hex_l2fetch_block(kc_head + (size_t) (lk0 + 32) * D, (size_t) ncnt * D * sizeof(__fp16));
+            }
             uint32_t j = 0;
             for (; j + 3 < cnt; j += 4) {
-                hvx_dot4_q4_f16_128(qv,
+                hvx_df2_dot4_qh2_f16_128(qh,
                         kc_head + (size_t) (lk0 + j + 0) * D,
                         kc_head + (size_t) (lk0 + j + 1) * D,
                         kc_head + (size_t) (lk0 + j + 2) * D,
                         kc_head + (size_t) (lk0 + j + 3) * D,
-                        q_scale, &scores[j]);
+                        scale_v, &scores[j]);
             }
-            for (; j < cnt; ++j) scores[j] = hvx_dot_q4_k16_128(qv, kc_head + (size_t) (lk0 + j) * D) * q_scale;
+            for (; j < cnt; ++j) scores[j] = hvx_vec_get_f32(hvx_vec_reduce_sum_f32(hvx_df2_dot_vhf2_128(qh, kc_head + (size_t) (lk0 + j) * D))) * q_scale;
             for (uint32_t u = cnt; u < 32; ++u) scores[u] = -1e30f;
 
             HVX_Vector sv = *(const HVX_Vector *) scores;

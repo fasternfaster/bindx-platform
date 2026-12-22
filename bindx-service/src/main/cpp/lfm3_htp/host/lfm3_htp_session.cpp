@@ -418,6 +418,7 @@ struct Lfm3HtpSession::Impl {
     IonBuf state_buf;
     IonBuf df_buf;
     IonBuf df_state_buf;
+    std::vector<int32_t> resident_tokens;
 };
 
 Lfm3HtpSession::~Lfm3HtpSession() {
@@ -533,7 +534,7 @@ bool Lfm3HtpSession::load(
     const size_t df_kv_b    = align_up(5ULL * 2 * max_seq_len * 4 * 128 * 2, 4096);
     const size_t tree_kv_b  = align_up(11ULL * 2 * LFM3_MAX_BATCH * 4 * 128 * 2, 4096);
     const size_t tree_bx_b  = align_up(13ULL * LFM3_MAX_BATCH * H * 4, 4096);
-    const size_t tap_tree_b = align_up((size_t) LFM3_MAX_BATCH * 5 * H * 4, 4096);
+    const size_t tap_tree_b = align_up((size_t) LFM3_PREFILL_MAX_BATCH * 5 * H * 4, 4096);
     const size_t df_scr_b   = 24ULL * 1024 * 1024;
 
     if (!alloc_ion(impl_->handle, body_cap, impl_->body_buf) ||
@@ -771,7 +772,16 @@ bool Lfm3HtpSession::load(
 
 bool Lfm3HtpSession::resetState() {
     if (!loaded_ || !impl_) return false;
+    impl_->resident_tokens.clear();
     return lfm3_htp_iface_reset_state(impl_->handle) == AEE_SUCCESS;
+}
+
+int Lfm3HtpSession::matchResidentPrefix(const int32_t * tokens, int n_tokens) const {
+    if (!loaded_ || !impl_ || !tokens || n_tokens <= 0) return 0;
+    const size_t r = impl_->resident_tokens.size();
+    if (r == 0 || static_cast<size_t>(n_tokens) <= r) return 0;
+    if (memcmp(tokens, impl_->resident_tokens.data(), r * sizeof(int32_t)) != 0) return 0;
+    return static_cast<int>(r);
 }
 
 bool Lfm3HtpSession::prefillWithTaps(
@@ -781,12 +791,18 @@ bool Lfm3HtpSession::prefillWithTaps(
         int32_t & out_token,
         double & out_ms) {
     if (!loaded_ || !impl_ || !tokens || n_tokens <= 0) return false;
+    if (start_pos == 0) {
+        impl_->resident_tokens.clear();
+    } else if (static_cast<size_t>(start_pos) != impl_->resident_tokens.size()) {
+        // State position mismatch; clear resident tracking so we never falsely reuse.
+        impl_->resident_tokens.clear();
+    }
     uint64 total_us = 0;
     int32 tok = -1;
     float ml = 0.0f;
     int offset = 0;
     while (offset < n_tokens) {
-        const int chunk = std::min<int>(n_tokens - offset, LFM3_MAX_BATCH);
+        const int chunk = std::min<int>(n_tokens - offset, LFM3_PREFILL_MAX_BATCH);
         const bool is_last = (offset + chunk == n_tokens);
         const uint32 flags = LFM3_FWD_FLAG_CAPTURE_TAPS | (is_last ? 0u : LFM3_FWD_FLAG_NO_LOGITS);
         uint64 us = 0;
@@ -801,10 +817,14 @@ bool Lfm3HtpSession::prefillWithTaps(
                 &us);
         if (err != AEE_SUCCESS) {
             __android_log_print(ANDROID_LOG_ERROR, LFM3_TAG, "prefillWithTaps failed at off=%d: 0x%x", offset, err);
+            impl_->resident_tokens.clear();
             return false;
         }
         total_us += us;
         offset += chunk;
+    }
+    if (static_cast<size_t>(start_pos) == impl_->resident_tokens.size()) {
+        impl_->resident_tokens.insert(impl_->resident_tokens.end(), tokens, tokens + n_tokens);
     }
     out_token = tok;
     out_ms = (double) total_us / 1000.0;
@@ -844,7 +864,18 @@ bool Lfm3HtpSession::specStep(
             &cu);
     if (err != AEE_SUCCESS) {
         __android_log_print(ANDROID_LOG_ERROR, LFM3_TAG, "specStep failed at pos=%d: 0x%x", cur_pos, err);
+        impl_->resident_tokens.clear();
         return false;
+    }
+    // spec_step commits `anchor_tok` at cur_pos and `out_tokens[0..n_acc-2]` at cur_pos+1..cur_pos+n_acc-1.
+    // `out_tokens[n_acc-1]` is the next anchor (not yet committed to KV/short-conv).
+    if (n_acc > 0 && static_cast<size_t>(cur_pos) == impl_->resident_tokens.size()) {
+        impl_->resident_tokens.push_back(anchor_tok);
+        for (int32 i = 0; i + 1 < n_acc; ++i) {
+            impl_->resident_tokens.push_back(out_tokens[i]);
+        }
+    } else if (n_acc > 0) {
+        impl_->resident_tokens.clear();
     }
     out_n_accepted = n_acc;
     out_draft_ms   = (double) du / 1000.0;

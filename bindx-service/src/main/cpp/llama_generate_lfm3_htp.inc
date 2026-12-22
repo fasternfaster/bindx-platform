@@ -3,6 +3,7 @@
 
         int32_t htp_anchor = lfm3_htp_anchor;
         int32_t htp_pos = lfm3_htp_pos;
+        int32_t htp_generated = 0;
         int htp_rounds = 0;
         double htp_sum_draft_ms = 0.0;
         double htp_sum_verify_ms = 0.0;
@@ -44,20 +45,21 @@
                 in_thinking = false;
             }
             note_think(piece_str);
+            htp_generated++;
             n_cur++;
             record_token_interval();
-            call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
+            call_turn_beat(env, thiz, beatMethod, context_base + htp_generated);
             return keep_going;
         };
 
         auto htp_t0 = std::chrono::steady_clock::now();
         // Emit the first token predicted by prefillWithTaps
-        if (htp_anchor >= 0 && n_cur < max_tokens) {
+        if (htp_anchor >= 0 && htp_generated < max_tokens) {
             htp_emit_id(static_cast<llama_token>(htp_anchor));
         }
 
         const uint32_t max_seq = g_active.lfm3_htp->maxSeqLen();
-        while (keep_going && !htp_saw_eog && n_cur < max_tokens &&
+        while (keep_going && !htp_saw_eog && htp_generated < max_tokens &&
                static_cast<uint32_t>(htp_pos + 32) < max_seq) {
             pause_chat_for_live_asr();
             int32_t out_buf[32];
@@ -85,7 +87,7 @@
             htp_rounds++;
             htp_rng ^= static_cast<uint64_t>(htp_rounds) * 0x2545F4914F6CDD1DULL;
 
-            for (int32_t k = 0; k < n_acc && n_cur < max_tokens && keep_going && !htp_saw_eog; ++k) {
+            for (int32_t k = 0; k < n_acc && htp_generated < max_tokens && keep_going && !htp_saw_eog; ++k) {
                 if (!htp_emit_id(static_cast<llama_token>(out_buf[k]))) {
                     break;
                 }
@@ -95,11 +97,11 @@
         }
         auto htp_t1 = std::chrono::steady_clock::now();
         double htp_wall_s = std::chrono::duration<double>(htp_t1 - htp_t0).count();
-        double htp_tps = htp_wall_s > 0.0 ? (static_cast<double>(n_cur) / htp_wall_s) : 0.0;
-        double mean_acc = htp_rounds > 0 ? (static_cast<double>(std::max(0, n_cur - 1)) / htp_rounds) : 0.0;
+        double htp_tps = htp_wall_s > 0.0 ? (static_cast<double>(htp_generated) / htp_wall_s) : 0.0;
+        double mean_acc = htp_rounds > 0 ? (static_cast<double>(std::max<int32_t>(0, htp_generated - 1)) / htp_rounds) : 0.0;
         __android_log_print(ANDROID_LOG_INFO, TAG,
                 "TEST_ENG_01_6_LFM3_HTP_DONE rounds=%d tokens=%d mean_acc=%.2f draft=%.1fms verify=%.1fms commit=%.1fms tps=%.2f",
-                htp_rounds, n_cur, mean_acc,
+                htp_rounds, htp_generated, mean_acc,
                 htp_rounds > 0 ? htp_sum_draft_ms / htp_rounds : 0.0,
                 htp_rounds > 0 ? htp_sum_verify_ms / htp_rounds : 0.0,
                 htp_rounds > 0 ? htp_sum_commit_ms / htp_rounds : 0.0,

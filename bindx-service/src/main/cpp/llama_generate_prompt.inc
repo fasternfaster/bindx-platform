@@ -347,18 +347,33 @@
 #ifdef BINDX_LFM3_HTP
     if (g_active.lfm3_htp != nullptr && g_active.lfm3_htp->isLoaded() &&
         jmixed_audio != JNI_TRUE && n_tokens > 0) {
-        const int32_t start_p = warm ? g_active.lfm3_htp_pos : 0;
-        if (static_cast<uint32_t>(start_p + n_tokens + 64) < g_active.lfm3_htp->maxSeqLen()) {
-            if (!warm) {
+        int32_t start_p = 0;
+        const int32_t * prefill_ptr = prompt_tokens.data();
+        int32_t prefill_len = n_tokens;
+        if (warm) {
+            start_p = g_active.lfm3_htp_pos;
+        } else {
+            const int reused = g_active.lfm3_htp->matchResidentPrefix(prompt_tokens.data(), n_tokens);
+            if (reused > 0) {
+                start_p = reused;
+                prefill_ptr = prompt_tokens.data() + reused;
+                prefill_len = n_tokens - reused;
+                __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "LFM3_HTP prefix reuse: skipped=%d/%d tokens, prefilling=%d",
+                        reused, n_tokens, prefill_len);
+            }
+        }
+        if (static_cast<uint32_t>(start_p + prefill_len + 64) < g_active.lfm3_htp->maxSeqLen()) {
+            if (start_p == 0) {
                 g_active.lfm3_htp->resetState();
                 g_active.lfm3_htp_pos = 0;
             }
             double htp_pre_ms = 0.0;
-            if (g_active.lfm3_htp->prefillWithTaps(prompt_tokens.data(), n_tokens, start_p, lfm3_htp_anchor, htp_pre_ms)) {
+            if (g_active.lfm3_htp->prefillWithTaps(prefill_ptr, prefill_len, start_p, lfm3_htp_anchor, htp_pre_ms)) {
                 lfm3_htp_active = true;
-                lfm3_htp_pos = start_p + n_tokens;
+                lfm3_htp_pos = start_p + prefill_len;
                 g_active.lfm3_htp_pos = lfm3_htp_pos;
-                evaluated = n_tokens;
+                evaluated = prefill_len;
                 context_base = lfm3_htp_pos;
                 call_turn_beat(env, thiz, beatMethod, lfm3_htp_pos);
             } else {
