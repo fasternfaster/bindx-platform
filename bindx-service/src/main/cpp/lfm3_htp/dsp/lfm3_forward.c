@@ -392,6 +392,46 @@ static inline float hvx_fwd_dot_f32(const float * restrict a, const float * rest
     return hvx_vec_get_f32(hvx_vec_reduce_sum_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(s0, s1))));
 }
 
+static inline void hvx_fwd_dot4_q4_f16_128(
+        const HVX_Vector q[4],
+        const __fp16 * restrict k0,
+        const __fp16 * restrict k1,
+        const __fp16 * restrict k2,
+        const __fp16 * restrict k3,
+        float q_scale,
+        float out[4]) {
+    const HVX_Vector * vk0 = (const HVX_Vector *) k0;
+    const HVX_Vector * vk1 = (const HVX_Vector *) k1;
+    const HVX_Vector * vk2 = (const HVX_Vector *) k2;
+    const HVX_Vector * vk3 = (const HVX_Vector *) k3;
+
+    HVX_VectorPair p0a = hvx_vec_f16_to_f32(vk0[0]), p0b = hvx_vec_f16_to_f32(vk0[1]);
+    HVX_Vector d0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(
+            Q6_Vqf32_vadd_Vqf32Vqf32(Q6_Vqf32_vmpy_VsfVsf(q[0], Q6_V_lo_W(p0a)), Q6_Vqf32_vmpy_VsfVsf(q[1], Q6_V_hi_W(p0a))),
+            Q6_Vqf32_vadd_Vqf32Vqf32(Q6_Vqf32_vmpy_VsfVsf(q[2], Q6_V_lo_W(p0b)), Q6_Vqf32_vmpy_VsfVsf(q[3], Q6_V_hi_W(p0b)))));
+
+    HVX_VectorPair p1a = hvx_vec_f16_to_f32(vk1[0]), p1b = hvx_vec_f16_to_f32(vk1[1]);
+    HVX_Vector d1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(
+            Q6_Vqf32_vadd_Vqf32Vqf32(Q6_Vqf32_vmpy_VsfVsf(q[0], Q6_V_lo_W(p1a)), Q6_Vqf32_vmpy_VsfVsf(q[1], Q6_V_hi_W(p1a))),
+            Q6_Vqf32_vadd_Vqf32Vqf32(Q6_Vqf32_vmpy_VsfVsf(q[2], Q6_V_lo_W(p1b)), Q6_Vqf32_vmpy_VsfVsf(q[3], Q6_V_hi_W(p1b)))));
+
+    HVX_VectorPair p2a = hvx_vec_f16_to_f32(vk2[0]), p2b = hvx_vec_f16_to_f32(vk2[1]);
+    HVX_Vector d2 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(
+            Q6_Vqf32_vadd_Vqf32Vqf32(Q6_Vqf32_vmpy_VsfVsf(q[0], Q6_V_lo_W(p2a)), Q6_Vqf32_vmpy_VsfVsf(q[1], Q6_V_hi_W(p2a))),
+            Q6_Vqf32_vadd_Vqf32Vqf32(Q6_Vqf32_vmpy_VsfVsf(q[2], Q6_V_lo_W(p2b)), Q6_Vqf32_vmpy_VsfVsf(q[3], Q6_V_hi_W(p2b)))));
+
+    HVX_VectorPair p3a = hvx_vec_f16_to_f32(vk3[0]), p3b = hvx_vec_f16_to_f32(vk3[1]);
+    HVX_Vector d3 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(
+            Q6_Vqf32_vadd_Vqf32Vqf32(Q6_Vqf32_vmpy_VsfVsf(q[0], Q6_V_lo_W(p3a)), Q6_Vqf32_vmpy_VsfVsf(q[1], Q6_V_hi_W(p3a))),
+            Q6_Vqf32_vadd_Vqf32Vqf32(Q6_Vqf32_vmpy_VsfVsf(q[2], Q6_V_lo_W(p3b)), Q6_Vqf32_vmpy_VsfVsf(q[3], Q6_V_hi_W(p3b)))));
+
+    HVX_Vector_x4 x4 = { d0, d1, d2, d3 };
+    HVX_Vector red = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(hvx_vec_reduce_sum_f32x4(x4), hvx_vec_splat_f32(q_scale)));
+    float tmp[32] __attribute__((aligned(128)));
+    *(HVX_Vector *) tmp = red;
+    out[0] = tmp[0]; out[1] = tmp[1]; out[2] = tmp[2]; out[3] = tmp[3];
+}
+
 static inline float hvx_fwd_dot_q4_k16_128(const HVX_Vector q[4], const __fp16 * restrict k16) {
     const HVX_Vector * vk = (const HVX_Vector *) k16;
     HVX_VectorPair p0 = hvx_vec_f16_to_f32(vk[0]);
@@ -443,11 +483,20 @@ static void attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned i
             float probs[32]  __attribute__((aligned(128)));
             for (uint32_t kp0 = k_start; kp0 < k_end; kp0 += 32) {
                 const uint32_t cnt = (k_end - kp0 < 32) ? (k_end - kp0) : 32;
-                for (uint32_t j = 0; j < cnt; ++j) {
-                    const __fp16 * kc = a->k_cache + (size_t) (kp0 + j) * kv_dim + hkv * D;
-                    scores[j] = hvx_fwd_dot_q4_k16_128(qv, kc) * q_scale;
+                const __fp16 * kc_head = a->k_cache + hkv * D;
+                uint32_t j = 0;
+                for (; j + 3 < cnt; j += 4) {
+                    hvx_fwd_dot4_q4_f16_128(qv,
+                            kc_head + (size_t) (kp0 + j + 0) * kv_dim,
+                            kc_head + (size_t) (kp0 + j + 1) * kv_dim,
+                            kc_head + (size_t) (kp0 + j + 2) * kv_dim,
+                            kc_head + (size_t) (kp0 + j + 3) * kv_dim,
+                            q_scale, &scores[j]);
                 }
-                for (uint32_t j = cnt; j < 32; ++j) scores[j] = -1e30f;
+                for (; j < cnt; ++j) {
+                    scores[j] = hvx_fwd_dot_q4_k16_128(qv, kc_head + (size_t) (kp0 + j) * kv_dim) * q_scale;
+                }
+                for (uint32_t u = cnt; u < 32; ++u) scores[u] = -1e30f;
 
                 HVX_Vector sv = *(const HVX_Vector *) scores;
                 const float bmax = hvx_vec_get_f32(hvx_vec_reduce_max_f32(sv));

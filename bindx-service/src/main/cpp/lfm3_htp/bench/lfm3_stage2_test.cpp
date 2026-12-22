@@ -657,12 +657,13 @@ int main(int argc, char ** argv) {
 
         int32 cur_pos = (int32) prompt.size();
         uint64 sum_d = 0, sum_v = 0, sum_c = 0;
+        uint64 sum_vg = 0, sum_vsc = 0, sum_va = 0, sum_vn = 0, sum_vlm = 0;
         int rounds = 0;
         uint64_t rng = 0x123456789ABCDEF0ULL;
 
         auto wall0 = std::chrono::steady_clock::now();
         while ((int) spec_toks.size() < target_gen) {
-            int32 out_buf[32];
+            int32 out_buf[32] = {};
             int32 n_acc = 0;
             uint64 du = 0, vu = 0, cu = 0;
             int err = lfm3_htp_iface_spec_step(
@@ -675,6 +676,11 @@ int main(int argc, char ** argv) {
             for (int k = 0; k < n_acc && (int) spec_toks.size() < target_gen; ++k) {
                 spec_toks.push_back(out_buf[k]);
             }
+            sum_vg  += (uint32_t) out_buf[27];
+            sum_vsc += (uint32_t) out_buf[28];
+            sum_va  += (uint32_t) out_buf[29];
+            sum_vn  += (uint32_t) out_buf[30];
+            sum_vlm += (uint32_t) out_buf[31];
             anchor   = out_buf[n_acc - 1];
             cur_pos += n_acc;
             sum_d   += du;
@@ -697,6 +703,10 @@ int main(int argc, char ** argv) {
         printf("\n[%s] %d tokens in %d rounds | mean_acc = %.2f tok/round\n", label, new_toks, rounds, mean_acc);
         printf("  Timing/round: draft=%5.2f ms | verify=%5.2f ms | commit=%4.2f ms | TOTAL=%5.2f ms\n",
                d_ms, v_ms, c_ms, tot_ms);
+        printf("  Verify split: gemm=%5.2f sc=%4.2f attn=%4.2f norm=%4.2f lm=%4.2f ms\n",
+               (double) sum_vg / (rounds * 1000.0), (double) sum_vsc / (rounds * 1000.0),
+               (double) sum_va / (rounds * 1000.0), (double) sum_vn / (rounds * 1000.0),
+               (double) sum_vlm / (rounds * 1000.0));
         printf("  Throughput:   DSP=%.2f tok/s | Wall=%.2f tok/s [%s]\n",
                dsp_tps, wall_tps, wall_tps >= 120.0 ? "PASS >= 120 tok/s" : "BELOW 120");
 
@@ -720,6 +730,22 @@ int main(int argc, char ** argv) {
 
     run_spec("TEST 2: DFlash2 Greedy (T=0.0)",          gen_tokens, 0.0f, 50, true);
     run_spec("TEST 3: DFlash2 Sampled (T=0.1, K=50)",   gen_tokens, 0.1f, 50, false);
+
+    // TEST 4: Real ChatML Instruct Prompt (how Spoke Chat / Liquid AI benchmarks run LFM3-1.7B-QAD!)
+    {
+        std::vector<int32> chat_prompt;
+        auto push_if = [&](const char * s) { int32_t id = find_tok(s); if (id >= 0) chat_prompt.push_back(id); };
+        chat_prompt.push_back(124894); // <|startoftext|>
+        push_if("<|im_start|>"); push_if("user"); push_if("Ċ");
+        for (const char * w : { "Explain", "Ġhow", "Ġphotosynthesis", "Ġworks", "Ġin", "Ġdetail", "." }) push_if(w);
+        push_if("<|im_end|>"); push_if("Ċ");
+        push_if("<|im_start|>"); push_if("assistant"); push_if("Ċ");
+        if (chat_prompt.size() >= 10) {
+            prompt = chat_prompt;
+            run_spec("TEST 4: ChatML Greedy (T=0.0)",        gen_tokens, 0.0f, 50, false);
+            run_spec("TEST 5: ChatML Sampled (T=0.1, K=50)", gen_tokens, 0.1f, 50, false);
+        }
+    }
 
     free_ion(h, df_state_buf); free_ion(h, df_buf);
     free_ion(h, state_buf); free_ion(h, embd_buf); free_ion(h, lm_buf); free_ion(h, body_buf);
