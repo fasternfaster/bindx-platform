@@ -444,11 +444,16 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         close_opened();
     }
 
+    // Preserve a dup'd target FD when loading on NPU so registerDraftNative can inspect/repack
+    // the GGUF for the dedicated LFM3+DFlash2 Hexagon HTP engine (Sprint 45).
+    int saved_npu_fd = (use_npu == JNI_TRUE && fd >= 0 && extra_fds.empty()) ? dup(fd) : -1;
+
     // Deterministically close original detached FDs (from ParcelFileDescriptor.detachFd)
     const int reported_fd = fd;
     close_inputs();
 
     if (!model) {
+        if (saved_npu_fd >= 0) close(saved_npu_fd);
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to load llama model (path='%s', fd=%d, shards=%zu)",
                             path_str.c_str(), reported_fd, opened_shard_count);
         return JNI_FALSE;
@@ -508,6 +513,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         log_cl_kernel_phase("context_alloc");
     }
     if (!ctx) {
+        if (saved_npu_fd >= 0) close(saved_npu_fd);
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to initialize llama_context from model");
         llama_model_free(model);
         return JNI_FALSE;
@@ -518,7 +524,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     g_active.model = model;
     g_active.ctx = ctx;
     g_active.vocab = vocab;
-    g_active.fd = -1;
+    g_active.fd = saved_npu_fd;
     g_active.n_threads = threads;
     g_active.n_batch = batch;
     g_active.ctx_params = cparams;
@@ -872,6 +878,10 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
         const uint32_t max_seq = std::max<uint32_t>(2048u, std::min<uint32_t>(4096u, static_cast<uint32_t>(g_active.ctx_params.n_ctx)));
         if (sess->load(g_active.fd, g_active.size, path_str, fd, g_native_lib_dir, max_seq, 48000u)) {
             g_active.lfm3_htp = std::move(sess);
+            if (g_active.fd >= 0) {
+                close(g_active.fd);
+                g_active.fd = -1;
+            }
             close_fd();
             __android_log_print(ANDROID_LOG_INFO, TAG,
                                 "TEST_ENG_01_6_LFM3_HTP_ACTIVE max_seq=%u draft=%s fd=%d",
