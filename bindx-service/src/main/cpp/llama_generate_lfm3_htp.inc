@@ -68,7 +68,7 @@
             if (!g_active.lfm3_htp->specStep(
                     htp_anchor,
                     htp_pos,
-                    24u,
+                    16u,
                     temperature,
                     top_k,
                     htp_rng,
