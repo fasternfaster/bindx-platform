@@ -24,6 +24,7 @@
 #include "domain.h"
 #include "lfm3_htp_iface.h"
 #include "lfm3_htp_types.h"
+#include "lfm3_d2t_48k.h"
 
 // --- dlopen wrapper for libcdsprpc.so ---
 typedef void * (*rpcmem_alloc_pfn)(int, uint32_t, int);
@@ -452,7 +453,7 @@ int main(int argc, char ** argv) {
     // Allocate ION arenas for Target + DFlash2
     IonBuf body_buf, lm_buf, embd_buf, state_buf, df_buf, df_state_buf;
     const size_t BODY_CAP   = 900ULL * 1024 * 1024;
-    const size_t LM_CAP     = q6k_tiled_bytes(H, V);
+    const size_t LM_CAP     = q4_tiled_bytes(H, V); // Two-stage Q4_0 128k screen + exact Q6_K rescore!
     const size_t EMBD_CAP   = align_up((size_t) V * (H / 256) * sizeof(block_q6_K), 4096);
     const size_t KV_BYTES   = align_up(11ULL * 2 * MAX_SEQ * 4 * 128 * 2, 4096);
     const size_t CONV_BYTES = align_up(13ULL * H * 6 * 4, 4096);
@@ -489,12 +490,12 @@ int main(int argc, char ** argv) {
     desc.rms_eps            = tg.f32_kv["lfm3.attention.layer_norm_rms_epsilon"];
     desc.rope_freq_base     = tg.f32_kv["lfm3.rope.freq_base"];
     desc.rope_freq_base_swa = tg.f32_kv["lfm3.rope.freq_base_swa"];
-    desc.lm_head_wtype      = 14;
+    desc.lm_head_wtype      = 2; // HTP_TYPE_Q4_0 (screen -> exact Q6_K rescore on DSP!)
 
     const uint8_t * raw_embd = tg.tensor_data("token_embd.weight");
     memcpy(embd_buf.ptr, raw_embd, (size_t) V * (H / 256) * sizeof(block_q6_K));
     desc.va_tok_embd_raw  = embd_buf.dsp_va;
-    repack_q6_k_to_tiled_parallel(raw_embd, lm_buf.ptr, H, V);
+    quantize_q6k_rows_to_q4_0_tiled_parallel(raw_embd, nullptr, V, H, lm_buf.ptr);
     desc.va_lm_head_tiled = lm_buf.dsp_va;
 
     size_t body_off = 0;
@@ -615,19 +616,25 @@ int main(int argc, char ** argv) {
         return p;
     };
 
-    // Pruned Q4_0 draft lm_head (55 MB instead of 80 MB Q6_K) + d2t including special tokens (<think>, </think>, <|im_end|>, etc.)
+    // Pruned Q4_0 draft lm_head using Liquid AI's exact token_freq_mix.npy top-48k table
+    // (plus ensuring <|im_end|>=124900 and </think>=124902 are present for ChatML!)
     df.draft_vocab = d_vocab;
-    if (d_vocab < V) {
+    if (d_vocab == 48000u && V > 48000u) {
         int32_t * d2t_ptr = (int32_t *) df_alloc((size_t) d_vocab * sizeof(int32_t), df.va_draft_d2t);
-        const uint32_t n_special = 32;
-        const uint32_t n_base = d_vocab - n_special;
-        for (uint32_t i = 0; i < n_base; ++i) d2t_ptr[i] = (int32_t) i;
-        for (uint32_t i = 0; i < n_special; ++i) d2t_ptr[n_base + i] = (int32_t) (124893u + i);
+        memcpy(d2t_ptr, kLfm3D2t48k, 48000 * sizeof(int32_t));
+        d2t_ptr[47998] = 124900; // <|im_end|>
+        d2t_ptr[47999] = 124902; // </think>
+        uint8_t * p_dlm = df_alloc(q4_tiled_bytes(H, d_vocab), df.va_draft_lm_head);
+        quantize_q6k_rows_to_q4_0_tiled_parallel(raw_embd, d2t_ptr, d_vocab, H, p_dlm);
+        df.draft_lm_wtype = 2; // HTP_TYPE_Q4_0
+    } else if (d_vocab < V) {
+        int32_t * d2t_ptr = (int32_t *) df_alloc((size_t) d_vocab * sizeof(int32_t), df.va_draft_d2t);
+        for (uint32_t i = 0; i < d_vocab; ++i) d2t_ptr[i] = kLfm3D2t48k[i];
         uint8_t * p_dlm = df_alloc(q4_tiled_bytes(H, d_vocab), df.va_draft_lm_head);
         quantize_q6k_rows_to_q4_0_tiled_parallel(raw_embd, d2t_ptr, d_vocab, H, p_dlm);
         df.draft_lm_wtype = 2; // HTP_TYPE_Q4_0
     } else {
-        df.draft_lm_wtype   = 14; // Q6_K
+        df.draft_lm_wtype   = 2;
         df.va_draft_lm_head = desc.va_lm_head_tiled;
         df.va_draft_d2t     = 0;
     }

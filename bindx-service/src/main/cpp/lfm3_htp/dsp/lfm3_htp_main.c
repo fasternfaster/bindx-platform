@@ -43,7 +43,7 @@ atomic_uint htp_thread_count = 0;
 
 struct lfm3_htp_handle {
     struct htp_context * ctx;
-    bool                 vtcm_locked;
+    bool                 session_active;
     struct lfm3_runtime  rt;
 };
 
@@ -185,11 +185,26 @@ AEEResult lfm3_htp_iface_open(const char * uri, remote_handle64 * handle) {
     return AEE_SUCCESS;
 }
 
+static void ensure_session_active(struct lfm3_htp_handle * h) {
+    if (!h->session_active) {
+        vtcm_acquire_session(h->ctx);
+        h->session_active = true;
+    }
+}
+
+static void ensure_session_released(struct lfm3_htp_handle * h) {
+    if (h->session_active && h->ctx) {
+        vtcm_release_session(h->ctx);
+        h->session_active = false;
+    }
+}
+
 AEEResult lfm3_htp_iface_stop(remote_handle64 handle) {
     struct lfm3_htp_handle * h = (struct lfm3_htp_handle *) handle;
     if (!h || !h->ctx) {
         return AEE_SUCCESS;
     }
+    ensure_session_released(h);
     struct htp_context * ctx = h->ctx;
 
     if (ctx->dma_proxy) {
@@ -412,14 +427,14 @@ AEEResult lfm3_htp_iface_bench_dma(
 struct kparams_cache_entry {
     uint32_t k, n, m;
     int      wtype;
-    uint8_t  use_w8a8, is_glu, valid;
+    uint8_t  use_w8a8, is_glu, has_norm, valid;
     struct htp_mm_kernel_params kp;
 };
-#define KPARAMS_CACHE_SIZE 32
+#define KPARAMS_CACHE_SIZE 64
 static struct kparams_cache_entry g_kp_cache[KPARAMS_CACHE_SIZE];
 static uint32_t g_kp_cache_next = 0;
 
-// Helper: build htp_mm_kernel_params for a 2D HMX GEMM (or fused SwiGLU)
+// Helper: build htp_mm_kernel_params for a 2D HMX GEMM (or fused SwiGLU) with optional fused RMSNorm
 static bool build_hmx_kparams(
         struct htp_context * ctx,
         uint32_t k,
@@ -428,12 +443,16 @@ static bool build_hmx_kparams(
         int wtype,
         bool use_w8a8,
         bool is_glu,
+        bool has_norm,
+        float norm_eps,
         struct htp_mm_kernel_params * kp) {
     for (uint32_t i = 0; i < KPARAMS_CACHE_SIZE; ++i) {
         const struct kparams_cache_entry * e = &g_kp_cache[i];
         if (e->valid && e->k == k && e->n == n && e->m == m &&
-            e->wtype == wtype && e->use_w8a8 == (uint8_t) use_w8a8 && e->is_glu == (uint8_t) is_glu) {
+            e->wtype == wtype && e->use_w8a8 == (uint8_t) use_w8a8 &&
+            e->is_glu == (uint8_t) is_glu && e->has_norm == (uint8_t) has_norm) {
             *kp = e->kp;
+            if (has_norm) kp->norm_eps = norm_eps;
             return true;
         }
     }
@@ -445,6 +464,7 @@ static bool build_hmx_kparams(
     const int aligned_tile_size = htp_tensor_get_tile_padded_size(wtype);
     const int n_hvx = (int) ctx->n_hvx;
     const bool pipeline = true;
+    const size_t norm_size = has_norm ? htp_mm_fused_norm_vtcm_bytes(k_pad) : 0;
 
     const int kernel_type = use_w8a8 ? HTP_MM_KERNEL_HMX_W8A8_2D : HTP_MM_KERNEL_HMX_F16_2D;
     size_t m_chunk = 0, n_chunk = 0, vtcm_size = 0;
@@ -454,12 +474,12 @@ static bool build_hmx_kparams(
     if (is_glu) {
         ok = htp_mm_hmx_solve_2d_params_glu(
                 kernel_type, wtype, k_pad, n_pad, m_pad, m, n_hvx, pipeline,
-                aligned_tile_size, sizeof(float), 0, 0, ctx->vtcm_size,
+                aligned_tile_size, sizeof(float), 0, norm_size, ctx->vtcm_size,
                 &m_chunk, &n_chunk, &act_hvx, &vtcm_size);
     } else {
         ok = htp_mm_hmx_solve_2d_params_ex_scaled(
                 kernel_type, wtype, k_pad, 0, n_pad, m_pad, m, n_hvx, pipeline,
-                false, aligned_tile_size, 0, 0, 0, sizeof(float), sizeof(float),
+                false, aligned_tile_size, 0, 0, norm_size, sizeof(float), sizeof(float),
                 ctx->vtcm_size, &m_chunk, &n_chunk, &act_hvx, &vtcm_size);
     }
     if (!ok) {
@@ -474,6 +494,8 @@ static bool build_hmx_kparams(
     kp->kernel_type       = (uint8_t) kernel_type;
     kp->flags             = pipeline ? HTP_MM_FLAG_PIPELINE : 0;
     kp->glu_op            = is_glu ? HTP_OP_GLU_SWIGLU : 0;
+    kp->norm_w_idx        = has_norm ? 3 : 0;
+    kp->norm_eps          = has_norm ? norm_eps : 0.0f;
     kp->n_hmx             = 1;
     kp->n_hvx             = (uint8_t) n_hvx;
     kp->n_act_hvx         = (uint8_t) act_hvx;
@@ -492,12 +514,13 @@ static bool build_hmx_kparams(
     struct kparams_cache_entry * slot = &g_kp_cache[g_kp_cache_next++ & (KPARAMS_CACHE_SIZE - 1)];
     slot->k = k; slot->n = n; slot->m = m; slot->wtype = wtype;
     slot->use_w8a8 = (uint8_t) use_w8a8; slot->is_glu = (uint8_t) is_glu;
+    slot->has_norm = (uint8_t) has_norm;
     slot->kp = *kp;
     slot->valid = 1;
     return true;
 }
 
-int lfm3_run_hmx_gemm_2d(
+int lfm3_run_hmx_gemm_2d_norm(
         struct htp_context * ctx,
         uint64_t w_va,
         uint64_t a_va,
@@ -506,11 +529,23 @@ int lfm3_run_hmx_gemm_2d(
         uint32_t n,
         uint32_t m,
         int wtype,
-        bool use_w8a8) {
+        bool use_w8a8,
+        uint64_t norm_w_va,
+        float norm_eps) {
+    const bool has_norm = (norm_w_va != 0);
     struct htp_mm_kernel_params kp;
-    if (!build_hmx_kparams(ctx, k, n, m, wtype, use_w8a8, false, &kp)) {
-        FARF(ERROR, "lfm3-htp: build_hmx_kparams failed k=%u n=%u m=%u wtype=%d w8a8=%d", k, n, m, wtype, (int) use_w8a8);
+    if (!build_hmx_kparams(ctx, k, n, m, wtype, use_w8a8, false, has_norm, norm_eps, &kp)) {
+        FARF(ERROR, "lfm3-htp: build_hmx_kparams failed k=%u n=%u m=%u wtype=%d w8a8=%d norm=%d",
+             k, n, m, wtype, (int) use_w8a8, (int) has_norm);
         return -1;
+    }
+
+    struct htp_tensor t_norm;
+    memset(&t_norm, 0, sizeof(t_norm));
+    if (has_norm) {
+        t_norm.type  = HTP_TYPE_F32;
+        t_norm.ne[0] = k; t_norm.ne[1] = 1; t_norm.ne[2] = 1; t_norm.ne[3] = 1;
+        t_norm.data  = norm_w_va;
     }
 
     struct htp_ops_context octx;
@@ -518,6 +553,7 @@ int lfm3_run_hmx_gemm_2d(
     octx.ctx       = ctx;
     octx.n_hvx     = ctx->n_hvx;
     octx.n_hvx_div = ctx->n_hvx_div;
+    if (has_norm) octx.src[3] = &t_norm;
     memcpy(octx.kernel_params, &kp, sizeof(kp));
 
     const int weight_stride = (int) (((k / htp_tensor_get_tile_k(wtype)) * htp_tensor_get_tile_size(wtype)) / 32);
@@ -550,7 +586,7 @@ int lfm3_run_hmx_gemm_2d(
     return use_w8a8 ? hmx_w8a8_mm_2d(&octx, &kp, &p) : hmx_f16_mm_2d(&octx, &kp, &p);
 }
 
-int lfm3_run_hmx_glu_2d(
+int lfm3_run_hmx_glu_2d_norm(
         struct htp_context * ctx,
         uint64_t w_gate_va,
         uint64_t w_up_va,
@@ -560,18 +596,22 @@ int lfm3_run_hmx_glu_2d(
         uint32_t n,
         uint32_t m,
         int wtype,
-        bool use_w8a8) {
+        bool use_w8a8,
+        uint64_t norm_w_va,
+        float norm_eps) {
+    const bool has_norm = (norm_w_va != 0);
     struct htp_mm_kernel_params kp;
-    if (!build_hmx_kparams(ctx, k, n, m, wtype, use_w8a8, true, &kp)) {
-        FARF(ERROR, "lfm3-htp: build_hmx_kparams(glu) failed k=%u n=%u m=%u", k, n, m);
+    if (!build_hmx_kparams(ctx, k, n, m, wtype, use_w8a8, true, has_norm, norm_eps, &kp)) {
+        FARF(ERROR, "lfm3-htp: build_hmx_kparams(glu) failed k=%u n=%u m=%u norm=%d", k, n, m, (int) has_norm);
         return -1;
     }
 
-    struct htp_tensor t_gate, t_up, t_act, t_dst;
+    struct htp_tensor t_gate, t_up, t_act, t_dst, t_norm;
     memset(&t_gate, 0, sizeof(t_gate));
     memset(&t_up,   0, sizeof(t_up));
     memset(&t_act,  0, sizeof(t_act));
     memset(&t_dst,  0, sizeof(t_dst));
+    memset(&t_norm, 0, sizeof(t_norm));
 
     const uint32_t weight_stride = ((k / htp_tensor_get_tile_k(wtype)) * htp_tensor_get_tile_size(wtype)) / 32;
 
@@ -595,6 +635,12 @@ int lfm3_run_hmx_glu_2d(
     t_dst.nb[1] = n * sizeof(float);
     t_dst.data  = d_va;
 
+    if (has_norm) {
+        t_norm.type  = HTP_TYPE_F32;
+        t_norm.ne[0] = k; t_norm.ne[1] = 1; t_norm.ne[2] = 1; t_norm.ne[3] = 1;
+        t_norm.data  = norm_w_va;
+    }
+
     struct htp_ops_context octx;
     memset(&octx, 0, sizeof(octx));
     octx.ctx       = ctx;
@@ -603,6 +649,7 @@ int lfm3_run_hmx_glu_2d(
     octx.src[0]    = &t_gate;
     octx.src[1]    = &t_up;
     octx.src[2]    = &t_act;
+    if (has_norm) octx.src[3] = &t_norm;
     octx.dsts[0]   = &t_dst;
     memcpy(octx.kernel_params, &kp, sizeof(kp));
 
@@ -826,6 +873,7 @@ AEEResult lfm3_htp_iface_reset_state(remote_handle64 handle) {
     if (!h || !h->ctx) {
         return AEE_EBADPARM;
     }
+    ensure_session_released(h);
     lfm3_rt_reset(&h->rt);
     return AEE_SUCCESS;
 }
@@ -843,14 +891,12 @@ AEEResult lfm3_htp_iface_forward_tokens(
     if (!h || !h->ctx || !h->rt.loaded || !tokens || tokensLen <= 0) {
         return AEE_EBADPARM;
     }
-    struct htp_context * ctx = h->ctx;
-    vtcm_acquire_session(ctx);
+    ensure_session_active(h);
 
     uint64_t t0 = HAP_perf_get_time_us();
-    int ret = lfm3_rt_forward(ctx, &h->rt, tokens, tokensLen, start_pos, flags, out_token, out_max_logit);
+    int ret = lfm3_rt_forward(h->ctx, &h->rt, tokens, tokensLen, start_pos, flags, out_token, out_max_logit);
     uint64_t t1 = HAP_perf_get_time_us();
 
-    vtcm_release_session(ctx);
     *out_us = t1 - t0;
     return (ret == 0) ? AEE_SUCCESS : AEE_EFAILED;
 }
@@ -885,13 +931,11 @@ AEEResult lfm3_htp_iface_spec_step(
     if (!h || !h->ctx || !h->rt.loaded || !h->rt.df2_loaded || !out_tokens || out_tokensLen <= 0) {
         return AEE_EBADPARM;
     }
-    struct htp_context * ctx = h->ctx;
-    vtcm_acquire_session(ctx);
+    ensure_session_active(h);
 
     int ret = lfm3_df2_spec_step(
-            ctx, &h->rt, anchor_tok, cur_pos, tree_size, temp, top_k, rng_seed, flags,
+            h->ctx, &h->rt, anchor_tok, cur_pos, tree_size, temp, top_k, rng_seed, flags,
             out_tokens, out_tokensLen, out_n_accepted, out_draft_us, out_verify_us, out_commit_us);
 
-    vtcm_release_session(ctx);
     return (ret == 0) ? AEE_SUCCESS : AEE_EFAILED;
 }

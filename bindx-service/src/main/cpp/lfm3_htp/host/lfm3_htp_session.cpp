@@ -22,6 +22,7 @@
 #include "htp-drv.h"
 #include "lfm3_htp_iface.h"
 #include "lfm3_htp_types.h"
+#include "lfm3_d2t_48k.h"
 
 #ifndef CDSP_DOMAIN_ID
 #define CDSP_DOMAIN_ID 3
@@ -519,7 +520,7 @@ bool Lfm3HtpSession::load(
     max_seq_len_ = max_seq_len;
 
     const size_t body_cap   = 900ULL * 1024 * 1024;
-    const size_t lm_cap     = q6k_tiled_bytes(H, V);
+    const size_t lm_cap     = q4_tiled_bytes(H, V);
     const size_t embd_cap   = align_up((size_t) V * (H / 256) * sizeof(block_q6_K), 4096);
     const size_t kv_bytes   = align_up(11ULL * 2 * max_seq_len * 4 * 128 * 2, 4096);
     const size_t conv_bytes = align_up(13ULL * H * 6 * 4, 4096);
@@ -556,12 +557,12 @@ bool Lfm3HtpSession::load(
     desc.rms_eps            = tg.f32_kv["lfm3.attention.layer_norm_rms_epsilon"];
     desc.rope_freq_base     = tg.f32_kv["lfm3.rope.freq_base"];
     desc.rope_freq_base_swa = tg.f32_kv["lfm3.rope.freq_base_swa"];
-    desc.lm_head_wtype      = 14;
+    desc.lm_head_wtype      = 2; // Two-stage Q4_0 screen -> exact Q6_K rescore on DSP!
 
     const uint8_t * raw_embd = tg.tensorData("token_embd.weight");
     memcpy(impl_->embd_buf.ptr, raw_embd, (size_t) V * (H / 256) * sizeof(block_q6_K));
     desc.va_tok_embd_raw  = impl_->embd_buf.dsp_va;
-    repack_q6_k_to_tiled_parallel(raw_embd, impl_->lm_buf.ptr, H, V);
+    quantize_q6k_rows_to_q4_0_tiled_parallel(raw_embd, nullptr, V, H, impl_->lm_buf.ptr);
     desc.va_lm_head_tiled = impl_->lm_buf.dsp_va;
 
     size_t body_off = 0;
@@ -680,17 +681,22 @@ bool Lfm3HtpSession::load(
     };
 
     df.draft_vocab = std::min<uint32_t>(draft_vocab, V);
-    if (df.draft_vocab < V) {
+    if (df.draft_vocab == 48000u && V > 48000u) {
         auto * d2t_ptr = reinterpret_cast<int32_t *>(df_alloc((size_t) df.draft_vocab * sizeof(int32_t), df.va_draft_d2t));
-        const uint32_t n_special = 32;
-        const uint32_t n_base = df.draft_vocab - n_special;
-        for (uint32_t i = 0; i < n_base; ++i) d2t_ptr[i] = (int32_t) i;
-        for (uint32_t i = 0; i < n_special; ++i) d2t_ptr[n_base + i] = (int32_t) (124893u + i);
+        memcpy(d2t_ptr, kLfm3D2t48k, 48000 * sizeof(int32_t));
+        d2t_ptr[47998] = 124900; // <|im_end|>
+        d2t_ptr[47999] = 124902; // </think>
         uint8_t * p_dlm = df_alloc(q4_tiled_bytes(H, df.draft_vocab), df.va_draft_lm_head);
         quantize_q6k_rows_to_q4_0_tiled_parallel(raw_embd, d2t_ptr, df.draft_vocab, H, p_dlm);
-        df.draft_lm_wtype = 2; // HTP_TYPE_Q4_0
+        df.draft_lm_wtype = 2;
+    } else if (df.draft_vocab < V) {
+        auto * d2t_ptr = reinterpret_cast<int32_t *>(df_alloc((size_t) df.draft_vocab * sizeof(int32_t), df.va_draft_d2t));
+        for (uint32_t i = 0; i < df.draft_vocab; ++i) d2t_ptr[i] = kLfm3D2t48k[i];
+        uint8_t * p_dlm = df_alloc(q4_tiled_bytes(H, df.draft_vocab), df.va_draft_lm_head);
+        quantize_q6k_rows_to_q4_0_tiled_parallel(raw_embd, d2t_ptr, df.draft_vocab, H, p_dlm);
+        df.draft_lm_wtype = 2;
     } else {
-        df.draft_lm_wtype   = 14;
+        df.draft_lm_wtype   = 2;
         df.va_draft_lm_head = desc.va_lm_head_tiled;
         df.va_draft_d2t     = 0;
     }

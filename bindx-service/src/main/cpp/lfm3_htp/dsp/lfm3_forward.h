@@ -22,8 +22,8 @@ struct lfm3_runtime {
     float                     df2_inv_freq[64];
 };
 
-// Shared HMX GEMM helpers implemented in lfm3_htp_main.c
-int lfm3_run_hmx_gemm_2d(
+// Shared HMX GEMM helpers implemented in lfm3_htp_main.c (with optional fused RMSNorm!)
+int lfm3_run_hmx_gemm_2d_norm(
         struct htp_context * ctx,
         uint64_t w_va,
         uint64_t a_va,
@@ -32,9 +32,11 @@ int lfm3_run_hmx_gemm_2d(
         uint32_t n,
         uint32_t m,
         int wtype,
-        bool use_w8a8);
+        bool use_w8a8,
+        uint64_t norm_w_va,
+        float norm_eps);
 
-int lfm3_run_hmx_glu_2d(
+int lfm3_run_hmx_glu_2d_norm(
         struct htp_context * ctx,
         uint64_t w_gate_va,
         uint64_t w_up_va,
@@ -44,7 +46,36 @@ int lfm3_run_hmx_glu_2d(
         uint32_t n,
         uint32_t m,
         int wtype,
-        bool use_w8a8);
+        bool use_w8a8,
+        uint64_t norm_w_va,
+        float norm_eps);
+
+static inline int lfm3_run_hmx_gemm_2d(
+        struct htp_context * ctx,
+        uint64_t w_va,
+        uint64_t a_va,
+        uint64_t d_va,
+        uint32_t k,
+        uint32_t n,
+        uint32_t m,
+        int wtype,
+        bool use_w8a8) {
+    return lfm3_run_hmx_gemm_2d_norm(ctx, w_va, a_va, d_va, k, n, m, wtype, use_w8a8, 0, 0.0f);
+}
+
+static inline int lfm3_run_hmx_glu_2d(
+        struct htp_context * ctx,
+        uint64_t w_gate_va,
+        uint64_t w_up_va,
+        uint64_t a_va,
+        uint64_t d_va,
+        uint32_t k,
+        uint32_t n,
+        uint32_t m,
+        int wtype,
+        bool use_w8a8) {
+    return lfm3_run_hmx_glu_2d_norm(ctx, w_gate_va, w_up_va, a_va, d_va, k, n, m, wtype, use_w8a8, 0, 0.0f);
+}
 
 // Shared utility kernels from lfm3_forward.c
 void lfm3_dcache_flush(void * ptr, size_t bytes);
