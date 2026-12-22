@@ -21,7 +21,7 @@ public:
     // Lightweight GGUF header check (< 1 ms, zero weight I/O).
     // Returns true iff target_fd is an LFM3-1.7B Q4_0/Q6_K model and draft_path is a
     // compatible DFlash2 Q4_0 drafter.
-    static bool isEligibleGguf(int target_fd, size_t target_size, const std::string & draft_path);
+    static bool isEligibleGguf(int target_fd, size_t target_size, const std::string & draft_path, int draft_fd = -1);
 
     // Opens liblfm3_htp_v79.so via FastRPC unsigned PD, repacks weights, and loads both
     // models onto HTP0. Returns false on any error (caller falls back to LlamaEngine).
@@ -29,6 +29,7 @@ public:
         int target_fd,
         size_t target_size,
         const std::string & draft_path,
+        int draft_fd,
         const std::string & native_lib_dir,
         uint32_t max_seq_len = 4096,
         uint32_t draft_vocab = 48000);

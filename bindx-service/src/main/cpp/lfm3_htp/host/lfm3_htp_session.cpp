@@ -424,10 +424,11 @@ Lfm3HtpSession::~Lfm3HtpSession() {
     unload();
 }
 
-bool Lfm3HtpSession::isEligibleGguf(int target_fd, size_t target_size, const std::string & draft_path) {
-    if (target_fd < 0 || draft_path.empty()) return false;
+bool Lfm3HtpSession::isEligibleGguf(int target_fd, size_t target_size, const std::string & draft_path, int draft_fd) {
+    if (target_fd < 0 || (draft_path.empty() && draft_fd < 0)) return false;
     GgufView tg, dg;
-    if (!tg.mapFd(target_fd, target_size) || !dg.openPath(draft_path)) return false;
+    const bool draft_ok = !draft_path.empty() ? dg.openPath(draft_path) : dg.mapFd(draft_fd, 0);
+    if (!tg.mapFd(target_fd, target_size) || !draft_ok) return false;
 
     auto it_arch = tg.str_kv.find("general.architecture");
     auto it_darch = dg.str_kv.find("general.architecture");
@@ -455,6 +456,7 @@ bool Lfm3HtpSession::load(
         int target_fd,
         size_t target_size,
         const std::string & draft_path,
+        int draft_fd,
         const std::string & native_lib_dir,
         uint32_t max_seq_len,
         uint32_t draft_vocab) {
@@ -462,7 +464,8 @@ bool Lfm3HtpSession::load(
 
     auto t0 = std::chrono::steady_clock::now();
     GgufView tg, dg;
-    if (!tg.mapFd(target_fd, target_size) || !dg.openPath(draft_path)) {
+    const bool draft_ok = !draft_path.empty() ? dg.openPath(draft_path) : dg.mapFd(draft_fd, 0);
+    if (!tg.mapFd(target_fd, target_size) || !draft_ok) {
         __android_log_print(ANDROID_LOG_ERROR, LFM3_TAG, "Failed to mmap target/draft GGUF");
         return false;
     }
