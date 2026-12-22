@@ -14,6 +14,9 @@
 #include "hvx-inverse.h"
 #include "hvx-sqrt.h"
 #include "hvx-exp.h"
+#include "lfm3_hmx_fa.h"
+
+static struct lfm3_hmx_fa_ctx g_fwd_hmx_fa;
 
 #define LFM3_QK_K 256
 struct __attribute__((packed)) lfm3_block_q6_K {
@@ -834,10 +837,37 @@ int lfm3_rt_forward(
                 .rms_eps     = d->rms_eps,
             };
             work_queue_run(ctx->hvx_queue, attn_prep_kv_and_q_worker, &aa, (int) ctx->n_hvx);
-            if (vtcm_k != NULL) {
-                work_queue_run(ctx->hvx_queue, attn_vtcm_mirror_worker, &aa, (int) d->n_head_kv);
+            bool used_hmx_fa = false;
+            if (M >= 8 && win_len >= 64 && ctx->hmx_queue != NULL) {
+                struct lfm3_hmx_fa_ctx * fa = &g_fwd_hmx_fa;
+                fa->qkv         = bcx_ptr;
+                fa->k_cache     = k_cache;
+                fa->v_cache     = v_cache;
+                fa->attn_out    = tmp_ptr;
+                fa->m           = M;
+                fa->n_embd      = H;
+                fa->n_head      = d->n_head;
+                fa->n_head_kv   = d->n_head_kv;
+                fa->qkv_stride  = QKV_D;
+                fa->max_seq_len = d->max_seq_len;
+                fa->has_gate    = true;
+                fa->tail_mode   = LFM3_FA_TAIL_NONE;
+                fa->tree_k      = NULL;
+                fa->tree_v      = NULL;
+                fa->anc_mask    = NULL;
+                for (uint32_t t = 0; t < M; ++t) {
+                    const uint32_t pos = (uint32_t) start_pos + t;
+                    fa->q_ks[t] = (L->is_swa && pos >= d->n_swa) ? (pos - d->n_swa + 1) : 0;
+                    fa->q_ke[t] = pos + 1;
+                }
+                used_hmx_fa = lfm3_hmx_fa_execute(ctx, fa);
             }
-            work_queue_run(ctx->hvx_queue, attn_sdpa_worker, &aa, (int) ctx->n_hvx);
+            if (!used_hmx_fa) {
+                if (vtcm_k != NULL) {
+                    work_queue_run(ctx->hvx_queue, attn_vtcm_mirror_worker, &aa, (int) d->n_head_kv);
+                }
+                work_queue_run(ctx->hvx_queue, attn_sdpa_worker, &aa, (int) ctx->n_hvx);
+            }
             // Discard dirty L2 lines in bcx_ptr (modified in-place by attn_prep_kv_and_q)
             // so future DMA writes to va_bcx cannot race with L2 writebacks!
             dcache_inv(bcx_ptr, (size_t) M * QKV_D * sizeof(float));

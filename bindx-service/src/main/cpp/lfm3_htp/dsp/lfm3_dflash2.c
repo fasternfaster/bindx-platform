@@ -12,6 +12,9 @@
 #include "hvx-base.h"
 #include "hvx-reduce.h"
 #include "hvx-exp.h"
+#include "lfm3_hmx_fa.h"
+
+static struct lfm3_hmx_fa_ctx g_df2_hmx_fa;
 
 // --- HVX Vector Helpers for Attention, Gate, Top-K & Selector ---
 static inline float hvx_dot_f32_aligned(const float * restrict a, const float * restrict b, uint32_t dim) {
@@ -1069,9 +1072,10 @@ static int df2_phase1_draft(
         lfm3_dcache_inv(dqkv_ptr, (size_t) B * QKV_D * sizeof(float));
 
         const __fp16 * kv_base = (const __fp16 *) (uintptr_t) df->va_draft_kv_cache + (size_t) dl * df_kv_layer_elems;
+        const bool use_df_hmx_fa = ((uint32_t) cur_pos >= 256u && ctx->hmx_queue != NULL);
         __fp16 * df_vtcm_k = NULL, * df_vtcm_v = NULL;
         const size_t df_kv_half_bytes = (size_t) df->n_head_kv * (uint32_t) cur_pos * df->head_dim * sizeof(__fp16);
-        if (cur_pos > 0 && df_kv_half_bytes * 2 <= ctx->vtcm_size) {
+        if (!use_df_hmx_fa && cur_pos > 0 && df_kv_half_bytes * 2 <= ctx->vtcm_size) {
             df_vtcm_k = (__fp16 *) ctx->vtcm_base;
             df_vtcm_v = (__fp16 *) (ctx->vtcm_base + hex_round_up(df_kv_half_bytes, 128));
         }
@@ -1096,7 +1100,33 @@ static int df2_phase1_draft(
             .rms_eps     = df->rms_eps,
         };
         work_queue_run(ctx->hvx_queue, df2_attn_prep_qk_worker, &da, (int) ctx->n_hvx);
-        work_queue_run(ctx->hvx_queue, df2_attn_sdpa_worker, &da, (int) ctx->n_hvx);
+        bool did_df_hmx = false;
+        if (use_df_hmx_fa) {
+            struct lfm3_hmx_fa_ctx * fa = &g_df2_hmx_fa;
+            fa->qkv         = dqkv_ptr;
+            fa->k_cache     = kv_base;
+            fa->v_cache     = kv_base + (size_t) d->max_seq_len * KV_D;
+            fa->attn_out    = dtmp_ptr;
+            fa->m           = B;
+            fa->n_embd      = H;
+            fa->n_head      = df->n_head;
+            fa->n_head_kv   = df->n_head_kv;
+            fa->qkv_stride  = QKV_D;
+            fa->max_seq_len = d->max_seq_len;
+            fa->has_gate    = false;
+            fa->tail_mode   = LFM3_FA_TAIL_SELF;
+            fa->tree_k      = NULL;
+            fa->tree_v      = NULL;
+            fa->anc_mask    = NULL;
+            for (uint32_t t = 0; t < B; ++t) {
+                fa->q_ks[t] = 0;
+                fa->q_ke[t] = (uint32_t) cur_pos;
+            }
+            did_df_hmx = lfm3_hmx_fa_execute(ctx, fa);
+        }
+        if (!did_df_hmx) {
+            work_queue_run(ctx->hvx_queue, df2_attn_sdpa_worker, &da, (int) ctx->n_hvx);
+        }
         lfm3_dcache_inv(dqkv_ptr, (size_t) B * QKV_D * sizeof(float));
         lfm3_dcache_flush(dtmp_ptr, (size_t) B * H * sizeof(float));
 
@@ -1316,9 +1346,10 @@ static int df2_phase2_verify(
 
             const uint32_t win_start = (L->is_swa && (uint32_t) cur_pos > d->n_swa) ? ((uint32_t) cur_pos - d->n_swa) : 0;
             const uint32_t win_len   = ((uint32_t) cur_pos > win_start) ? ((uint32_t) cur_pos - win_start) : 0;
+            const bool use_ver_hmx_fa = (win_len >= 256u && ctx->hmx_queue != NULL);
             __fp16 * vtcm_k = NULL, * vtcm_v = NULL;
             const size_t kv_half_bytes = (size_t) d->n_head_kv * win_len * d->head_dim * sizeof(__fp16);
-            if (win_len > 0 && kv_half_bytes * 2 <= ctx->vtcm_size) {
+            if (!use_ver_hmx_fa && win_len > 0 && kv_half_bytes * 2 <= ctx->vtcm_size) {
                 vtcm_k = (__fp16 *) ctx->vtcm_base;
                 vtcm_v = (__fp16 *) (ctx->vtcm_base + hex_round_up(kv_half_bytes, 128));
             }
@@ -1352,7 +1383,35 @@ static int df2_phase2_verify(
                 .rms_eps     = d->rms_eps,
             };
             work_queue_run(ctx->hvx_queue, attn_tree_prep_worker, &aa, (int) ctx->n_hvx);
-            work_queue_run(ctx->hvx_queue, attn_tree_sdpa_worker, &aa, (int) ctx->n_hvx);
+            bool did_ver_hmx = false;
+            if (use_ver_hmx_fa) {
+                struct lfm3_hmx_fa_ctx * fa = &g_df2_hmx_fa;
+                fa->qkv         = bcx_ptr;
+                fa->k_cache     = kv_base;
+                fa->v_cache     = kv_base + (size_t) d->max_seq_len * KV_D;
+                fa->attn_out    = tmp_ptr;
+                fa->m           = M;
+                fa->n_embd      = H;
+                fa->n_head      = d->n_head;
+                fa->n_head_kv   = d->n_head_kv;
+                fa->qkv_stride  = QKV_D;
+                fa->max_seq_len = d->max_seq_len;
+                fa->has_gate    = true;
+                fa->tail_mode   = LFM3_FA_TAIL_TREE;
+                fa->tree_k      = tkv_base;
+                fa->tree_v      = tkv_base + (size_t) LFM3_MAX_BATCH * KV_D;
+                fa->anc_mask    = g_tree.anc_mask;
+                for (uint32_t t = 0; t < M; ++t) {
+                    const uint32_t pos = (uint32_t) cur_pos + (uint32_t) g_tree.tree_depth[t];
+                    const uint32_t ks = (L->is_swa && pos >= d->n_swa) ? (pos - d->n_swa + 1) : 0;
+                    fa->q_ks[t] = ks;
+                    fa->q_ke[t] = (ks < (uint32_t) cur_pos) ? (uint32_t) cur_pos : ks;
+                }
+                did_ver_hmx = lfm3_hmx_fa_execute(ctx, fa);
+            }
+            if (!did_ver_hmx) {
+                work_queue_run(ctx->hvx_queue, attn_tree_sdpa_worker, &aa, (int) ctx->n_hvx);
+            }
             lfm3_dcache_inv(bcx_ptr, (size_t) M * QKV_D * sizeof(float));
             lfm3_dcache_flush(tmp_ptr, (size_t) M * H * sizeof(float));
             p_attn += HAP_perf_get_time_us() - ta0;
