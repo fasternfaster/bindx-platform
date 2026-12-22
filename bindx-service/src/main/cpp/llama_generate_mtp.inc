@@ -10,6 +10,10 @@
         int generated = 0;
         int n_drafted = 0;
         int n_accepted = 0;
+        int n_rounds = 0;
+        double ms_draft = 0.0;
+        double ms_verify = 0.0;
+        double ms_inject = 0.0;
         bool saw_eog = false;
         bool stop_failed = false;
         bool id_last_in_kv = false;
@@ -61,7 +65,8 @@
                     common_chat_input ready = utf8_stream_buf.substr(0, ready_len);
                     utf8_stream_buf = utf8_stream_buf.substr(ready_len);
                     std::string client = render_special ? standardizer.push(ready) : ready.text;
-                    if (thought_session) in_thinking = standardizer.thinking();
+                    update_raw_thinking(client, raw_in_thinking);
+                    in_thinking = (thought_session && standardizer.thinking()) || raw_in_thinking;
                     if (!emit(client)) {
                         if (!keep_going && !env->ExceptionCheck()) {
                             __android_log_print(ANDROID_LOG_INFO, TAG, "Generation cancelled by client");
@@ -109,9 +114,12 @@
                 slot.prompt = &prompt_tgt;
                 slot.result = &draft;
                 slot.result_q = nullptr;
+                const auto t_d0 = phase_clock::now();
                 common_speculative_draft(g_active.spec);
+                ms_draft += ms_since(t_d0);
                 if ((int) draft.size() > n_draft_max) draft.resize(n_draft_max);
             }
+            n_rounds++;
 
             const llama_pos start = n_past;
             // Gemma 4 drafts every candidate at pos0. Drop that cell before the target writes the real tokens.
@@ -128,18 +136,22 @@
             }
             {
                 ScopedGpuComputeLock gpu(LockRole::Chat);
+                const auto t_v0 = phase_clock::now();
                 if (llama_process(g_active.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
                     __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP verify llama_process failed");
                     stop_failed = true;
                     hit_cap = false;
                     break;
                 }
+                ms_verify += ms_since(t_v0);
+                const auto t_i0 = phase_clock::now();
                 if (!common_speculative_process(g_active.spec, batch)) {
                     __android_log_print(ANDROID_LOG_ERROR, TAG, "MTP verify common_speculative_process failed");
                     stop_failed = true;
                     hit_cap = false;
                     break;
                 }
+                ms_inject += ms_since(t_i0);
             }
 
             llama_tokens ids;
@@ -193,7 +205,7 @@
             }
             if (saw_eog || !keep_going || stop_failed) break;
 
-            const bool thought_budget_reached = in_thinking && (thought_room_closed || (max_thought_tokens > 0 && thought_tokens >= max_thought_tokens));
+            const bool thought_budget_reached = in_thinking && (thought_room_closed || (max_thought_tokens >= 0 && thought_tokens >= max_thought_tokens));
             const bool max_tokens_hit_in_thought = in_thinking && generated >= max_steps;
             if (thought_budget_reached || max_tokens_hit_in_thought) {
                 if (max_tokens_hit_in_thought && !thought_budget_reached) {
@@ -203,7 +215,10 @@
                     __android_log_print(ANDROID_LOG_INFO, TAG, "Thought budget reached (%d >= %d). Force-closing thinking block.", thought_tokens, max_thought_tokens);
                 }
                 in_thinking = false;
-                max_steps = std::max(max_steps, generated + 512);
+                raw_in_thinking = false;
+                if (max_thought_tokens != 0 || max_tokens_hit_in_thought) {
+                    max_steps = std::max(max_steps, generated + 512);
+                }
 
                 if (!utf8_stream_buf.empty() && !env->ExceptionCheck()) {
                     common_chat_input pending = std::move(utf8_stream_buf);
@@ -215,6 +230,7 @@
                 std::string kv_close = "</think>\n";
                 if (thought_session) {
                     client_close = standardizer.force_close();
+                    if (client_close.empty()) client_close = "\n</think>\n";
                     kv_close = standardizer.kv_end_tag();
                 }
                 if (!env->ExceptionCheck()) emit(client_close);
@@ -276,5 +292,6 @@
                 hit_cap = false;
             }
         }
-        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_ENG_01_6_MTP drafted=%d accepted=%d generated=%d",
-                            n_drafted, n_accepted, generated);
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+                            "TEST_ENG_01_6_MTP drafted=%d accepted=%d generated=%d rounds=%d draft_ms=%.1f verify_ms=%.1f inject_ms=%.1f",
+                            n_drafted, n_accepted, generated, n_rounds, ms_draft, ms_verify, ms_inject);

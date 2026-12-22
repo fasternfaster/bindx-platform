@@ -148,7 +148,31 @@
     bool logged_client = false;
     bool in_thinking = (formatted_prompt.rfind("<think>") != std::string::npos &&
                         formatted_prompt.rfind("</think>") == std::string::npos);
+    bool raw_in_thinking = in_thinking;
     int thought_tokens = 0;
+
+    // Tracks literal <think>/<thinking> blocks in emitted text (including when enable_thinking=false
+    // causes common_chat_session to pass <think> through as content_delta rather than reasoning).
+    auto update_raw_thinking = [](const std::string& text, bool& state) {
+        size_t pos = 0;
+        while (pos < text.size()) {
+            const size_t open1 = text.find("<think>", pos);
+            const size_t open2 = text.find("<thinking>", pos);
+            const size_t open3 = text.find("<think\n", pos);
+            const size_t close1 = text.find("</think>", pos);
+            const size_t close2 = text.find("</thinking>", pos);
+            const size_t next_open = std::min(open1, std::min(open2, open3));
+            const size_t next_close = std::min(close1, close2);
+            if (next_open == std::string::npos && next_close == std::string::npos) break;
+            if (next_open < next_close) {
+                state = true;
+                pos = next_open + 1;
+            } else {
+                state = false;
+                pos = next_close + 1;
+            }
+        }
+    };
 
     // Sends one client chunk. Empty text is held by the parser and is not a token.
     auto emit = [&](const std::string& text) -> bool {
@@ -445,7 +469,8 @@
                 common_chat_input ready = utf8_stream_buf.substr(0, ready_len);
                 utf8_stream_buf = utf8_stream_buf.substr(ready_len);
                 std::string client = render_special ? standardizer.push(ready) : ready.text;
-                if (thought_session) in_thinking = standardizer.thinking();
+                update_raw_thinking(client, raw_in_thinking);
+                in_thinking = (thought_session && standardizer.thinking()) || raw_in_thinking;
                 if (!emit(client)) {
                     if (!keep_going && !env->ExceptionCheck()) {
                         __android_log_print(ANDROID_LOG_INFO, TAG, "Generation cancelled by client at step %d", step);
@@ -478,9 +503,10 @@
 
         note_think(piece_str);
 
-        // Positive budget only. -1 is unlimited and must not force-close.
-        // A budget that the prompt clamp reduced to zero still closes, so thinking cannot fill the window.
-        bool thought_budget_reached = in_thinking && (thought_room_closed || (max_thought_tokens > 0 && thought_tokens >= max_thought_tokens));
+        // -1 is unlimited and must not force-close.
+        // 0 (thinking off or prompt clamp reduced to zero) closes immediately if the model
+        // ignores the template's closed-thinking suffix and opens a thought block anyway.
+        bool thought_budget_reached = in_thinking && (thought_room_closed || (max_thought_tokens >= 0 && thought_tokens >= max_thought_tokens));
         bool max_tokens_hit_in_thought = in_thinking && (step + 1 >= max_steps);
         if (thought_budget_reached || max_tokens_hit_in_thought) {
             if (max_tokens_hit_in_thought && !thought_budget_reached) {
@@ -490,7 +516,10 @@
                 __android_log_print(ANDROID_LOG_INFO, TAG, "Thought budget reached (%d >= %d). Force-closing thinking block.", thought_tokens, max_thought_tokens);
             }
             in_thinking = false;
-            max_steps = std::max(max_steps, step + 512);
+            raw_in_thinking = false;
+            if (max_thought_tokens != 0 || max_tokens_hit_in_thought) {
+                max_steps = std::max(max_steps, step + 512);
+            }
 
             if (!utf8_stream_buf.empty() && !env->ExceptionCheck()) {
                 common_chat_input pending = std::move(utf8_stream_buf);
@@ -503,6 +532,7 @@
             std::string kv_close = "</think>\n";
             if (thought_session) {
                 client_close = standardizer.force_close();
+                if (client_close.empty()) client_close = "\n</think>\n";
                 kv_close = standardizer.kv_end_tag();
             }
             if (!env->ExceptionCheck()) emit(client_close);

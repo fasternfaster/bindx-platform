@@ -547,6 +547,116 @@ static std::string without_standard_think_tags(std::string text) {
 }
 
 // Turns the template's reasoning/answer split into the one <think> stream Spoke reads.
+// Fallback parser for XML <tool_call><function=name><parameter=k>v</parameter></function></tool_call>
+// blocks that llama.cpp's strict PEG parser (e.g. qwen3-coder / LFM3) rejects when the tool name is
+// a deferred/undeclared tool not listed in inputs.tools.
+static common_json parse_xml_tool_calls_fallback(const std::string& raw) {
+    common_json arr = common_json::array();
+    if (raw.find("<function=") == std::string::npos) return arr;
+
+    // Strip <think>...</think> and <thinking>...</thinking> blocks first.
+    std::string text;
+    text.reserve(raw.size());
+    size_t i = 0;
+    while (i < raw.size()) {
+        const size_t o1 = raw.find("<think>", i);
+        const size_t o2 = raw.find("<thinking>", i);
+        const size_t o = std::min(o1, o2);
+        if (o == std::string::npos) {
+            text.append(raw, i, raw.size() - i);
+            break;
+        }
+        text.append(raw, i, o - i);
+        const bool long_tag = (o == o2);
+        const std::string close_tag = long_tag ? "</thinking>" : "</think>";
+        const size_t c = raw.find(close_tag, o + (long_tag ? 10 : 7));
+        if (c == std::string::npos) break;
+        i = c + close_tag.size();
+    }
+
+    auto trim = [](std::string s) {
+        size_t a = s.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) return std::string();
+        size_t b = s.find_last_not_of(" \t\r\n");
+        return s.substr(a, b - a + 1);
+    };
+
+    auto strip_edge_newlines = [](std::string s) {
+        if (!s.empty() && s.front() == '\r') s.erase(0, 1);
+        if (!s.empty() && s.front() == '\n') s.erase(0, 1);
+        if (!s.empty() && s.back() == '\n') s.pop_back();
+        if (!s.empty() && s.back() == '\r') s.pop_back();
+        return s;
+    };
+
+    size_t tc_pos = 0;
+    while (tc_pos < text.size()) {
+        const size_t tc_open = text.find("<tool_call>", tc_pos);
+        if (tc_open == std::string::npos) break;
+        const size_t body_start = tc_open + 11;
+        const size_t tc_close = text.find("</tool_call>", body_start);
+        const size_t body_end = (tc_close == std::string::npos) ? text.size() : tc_close;
+        tc_pos = (tc_close == std::string::npos) ? text.size() : (tc_close + 12);
+
+        size_t fn_pos = body_start;
+        while (fn_pos < body_end) {
+            const size_t fn_open = text.find("<function=", fn_pos);
+            if (fn_open == std::string::npos || fn_open >= body_end) break;
+            const size_t name_start = fn_open + 10;
+            const size_t name_end = text.find('>', name_start);
+            if (name_end == std::string::npos || name_end >= body_end) break;
+            const std::string name = trim(text.substr(name_start, name_end - name_start));
+            const size_t fn_body_start = name_end + 1;
+            const size_t fn_close = text.find("</function>", fn_body_start);
+            const size_t fn_body_end = (fn_close == std::string::npos || fn_close > body_end) ? body_end : fn_close;
+            fn_pos = (fn_close == std::string::npos || fn_close > body_end) ? body_end : (fn_close + 11);
+            if (name.empty()) continue;
+
+            common_json args = common_json::object();
+            size_t p_pos = fn_body_start;
+            while (p_pos < fn_body_end) {
+                const size_t p_open = text.find("<parameter=", p_pos);
+                if (p_open == std::string::npos || p_open >= fn_body_end) break;
+                const size_t k_start = p_open + 11;
+                const size_t k_end = text.find('>', k_start);
+                if (k_end == std::string::npos || k_end >= fn_body_end) break;
+                const std::string key = trim(text.substr(k_start, k_end - k_start));
+                const size_t v_start = k_end + 1;
+                const size_t p_close = text.find("</parameter>", v_start);
+                if (p_close == std::string::npos || p_close > fn_body_end) break;
+                p_pos = p_close + 12;
+                if (key.empty()) continue;
+
+                const std::string val = strip_edge_newlines(text.substr(v_start, p_close - v_start));
+                const std::string tval = trim(val);
+                bool stored_json = false;
+                if (!tval.empty()) {
+                    const char ch = tval.front();
+                    if (ch == '{' || ch == '[' || ch == '"' || ch == '-' ||
+                        (ch >= '0' && ch <= '9') || tval == "true" || tval == "false" || tval == "null") {
+                        try {
+                            args[key] = common_json::parse(tval);
+                            stored_json = true;
+                        } catch (const std::exception&) {
+                            // Not valid JSON; keep raw string below.
+                        }
+                    }
+                }
+                if (!stored_json) {
+                    args[key] = val;
+                }
+            }
+
+            arr.push_back({
+                {"id", "call_" + std::to_string(arr.size())},
+                {"name", name},
+                {"arguments", args.dump()},
+            });
+        }
+    }
+    return arr;
+}
+
 // With tools, a parsed call is not forwarded as text. Raw XML is dropped if the parser throws.
 class ThoughtStandardizer {
 public:
@@ -556,6 +666,7 @@ public:
     bool active() const { return session != nullptr && alive; }
     bool thinking() const { return open; }
     bool opened() const { return ever_opened; }
+    const std::string& rawFed() const { return fed; }
 
     // True once the raw generation contains a template stop that ends a tool call.
     bool sawToolStop() const {
@@ -574,6 +685,14 @@ public:
             for (const auto& tc : session->msg().tool_calls) {
                 if (tc.name.empty()) continue;
                 arr.push_back({{"id", tc.id}, {"name", tc.name}, {"arguments", tc.arguments}});
+            }
+            if (arr.empty()) {
+                arr = parse_xml_tool_calls_fallback(fed);
+                if (!arr.empty()) {
+                    __android_log_print(ANDROID_LOG_INFO, TAG,
+                            "Fallback XML tool parser recovered %zu deferred/undeclared tool call(s)",
+                            arr.size());
+                }
             }
             if (arr.empty()) return "";
             return arr.dump();

@@ -128,7 +128,25 @@
         const std::string calls = standardizer.toolCallsJson();
         if (!calls.empty()) {
             call_tool_calls(env, thiz, toolMethod, calls);
+        } else if (gen_tokens > 0 && !logged_client) {
+            std::string raw = standardizer.rawFed();
+            if (raw.size() > 240) raw.resize(240);
+            for (char& c : raw) {
+                if (c == '\n' || c == '\r') c = ' ';
+            }
+            __android_log_print(ANDROID_LOG_WARN, TAG,
+                    "Empty client output with tools_requested=1 after %d tokens; raw='%s'",
+                    gen_tokens, raw.c_str());
         }
+    } else if (gen_tokens > 0 && !logged_client && thought_session) {
+        std::string raw = standardizer.rawFed();
+        if (raw.size() > 240) raw.resize(240);
+        for (char& c : raw) {
+            if (c == '\n' || c == '\r') c = ' ';
+        }
+        __android_log_print(ANDROID_LOG_WARN, TAG,
+                "Empty client output after %d tokens; raw='%s'",
+                gen_tokens, raw.c_str());
     }
     call_turn_counts(
         env,
