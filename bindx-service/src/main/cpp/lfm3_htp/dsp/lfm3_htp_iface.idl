@@ -1,0 +1,94 @@
+// FastRPC IDL interface for Dedicated LFM3 + DFlash2 Hexagon HTP Engine (Stage 0+)
+
+#ifndef LFM3_HTP_IFACE_IDL
+#define LFM3_HTP_IFACE_IDL
+
+#include "AEEStdDef.idl"
+#include "remote.idl"
+
+interface lfm3_htp_iface : remote_handle64 {
+    AEEResult init(
+        in uint32 n_hvx,
+        in uint32 n_hmx,
+        in uint64 vtcm_size,
+        in uint32 power_mode,
+        rout uint32 out_n_hvx,
+        rout uint32 out_n_hmx,
+        rout uint64 out_vtcm_size);
+
+    AEEResult stop();
+
+    AEEResult mmap_buf(in int32 fd, in uint64 size, rout uint64 dsp_va);
+    AEEResult munmap_buf(in uint64 dsp_va, in uint64 size);
+
+    // Stage 0 microbenchmarks
+    AEEResult bench_dma(
+        in uint64 src_va,
+        in uint64 total_bytes,
+        in uint32 chunk_bytes,
+        in uint32 iters,
+        rout uint64 out_us);
+
+    // mode: 0 = HMX_F16_2D, 1 = HMX_W8A8_2D, 2 = HMX_F16_GLU, 3 = HMX_W8A8_GLU
+    AEEResult bench_gemm(
+        in uint64 w_va,
+        in uint64 w2_va,
+        in uint64 a_va,
+        in uint64 d_va,
+        in uint32 k,
+        in uint32 n,
+        in uint32 m,
+        in uint32 wtype,
+        in uint32 mode,
+        in uint32 iters,
+        rout uint64 out_us);
+
+    // Full LFM3-1.7B (24L) verify + DFlash2 (5L) draft + lm_head cycle benchmark
+    // mode: 0 = HMX_F16, 1 = HMX_W8A8
+    // lm_wtype: 2 = Q4_0, 14 = Q6_K
+    AEEResult bench_cycle(
+        in uint64 weights_va,
+        in uint64 weights_bytes,
+        in uint64 act_va,
+        in uint64 dst_va,
+        in uint32 verify_m,
+        in uint32 draft_m,
+        in uint32 lm_verify_vocab,
+        in uint32 lm_draft_vocab,
+        in uint32 lm_wtype,
+        in uint32 mode,
+        in uint32 iters,
+        rout uint64 out_verify_us,
+        rout uint64 out_draft_us,
+        rout uint64 out_lm_verify_us,
+        rout uint64 out_lm_draft_us);
+
+    // Stage 1: Plain LFM3-1.7B model load & forward
+    AEEResult load_model(in sequence<uint8> desc_bytes);
+    AEEResult reset_state();
+    AEEResult forward_tokens(
+        in sequence<int32> tokens,
+        in int32 start_pos,
+        in uint32 flags,
+        rout int32 out_token,
+        rout float out_max_logit,
+        rout uint64 out_us);
+
+    // Stage 2: DFlash2 drafter load & single-RPC speculative tree cycle
+    AEEResult load_dflash2(in sequence<uint8> desc_bytes);
+    AEEResult spec_step(
+        in int32 anchor_tok,
+        in int32 cur_pos,
+        in uint32 tree_size,
+        in float temp,
+        in int32 top_k,
+        in uint64 rng_seed,
+        in uint32 flags,
+        rout sequence<int32> out_tokens,
+        rout int32 out_n_accepted,
+        rout uint64 out_draft_us,
+        rout uint64 out_verify_us,
+        rout uint64 out_commit_us);
+};
+
+#endif /* LFM3_HTP_IFACE_IDL */

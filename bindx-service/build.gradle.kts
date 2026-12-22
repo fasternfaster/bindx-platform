@@ -168,6 +168,7 @@ val bindxDeclaredNativeLibs = mapOf(
         "libbindx_stt.so",
         "libbindx_whisper.so",
         "libggml-htp-v79.so",
+        "liblfm3_htp_v79.so",
         "libsherpa-onnx-c-api.so",
         "libQnnHtp.so",
         "libQnnHtpPrepare.so",

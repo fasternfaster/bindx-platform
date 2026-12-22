@@ -44,6 +44,7 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     # driver compiler bugs). Hexagon is not built here (see the GGML_HEXAGON note above).
     include(cmake/BindxOpenCL.cmake)
     include(cmake/BindxHexagon.cmake)
+    include(cmake/BindxLfm3Htp.cmake)
     if(BINDX_VULKAN)
         include(cmake/BindxVulkan.cmake)
     endif()
@@ -91,6 +92,7 @@ target_include_directories(
     llama.cpp/include
     llama.cpp/ggml/include
     llama.cpp/tools/mtmd
+    $<$<STREQUAL:${ANDROID_ABI},arm64-v8a>:${CMAKE_CURRENT_SOURCE_DIR}/lfm3_htp/host>
 )
 
 target_link_libraries(
@@ -101,12 +103,13 @@ target_link_libraries(
     llama
     ggml
     $<$<STREQUAL:${ANDROID_ABI},arm64-v8a>:bindx_ggml_hexagon>
+    $<$<STREQUAL:${ANDROID_ABI},arm64-v8a>:bindx_lfm3_htp>
     ${log-lib}
     ${dl-lib}
 )
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
-    target_compile_definitions(bindx_llama PRIVATE BINDX_GGML_HEXAGON=1)
+    target_compile_definitions(bindx_llama PRIVATE BINDX_GGML_HEXAGON=1 BINDX_LFM3_HTP=1)
 endif()
 
 if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")

@@ -287,6 +287,7 @@ class ModelTuningPrefsResolutionTest {
         assertFalse(ModelTuningPrefs.mtpDraftDefault(AccelerationPreference.CPU_ONLY, dflashUri))
         assertFalse(ModelTuningPrefs.mtpDraftDefault(AccelerationPreference.AUTO, dflashUri))
         assertFalse(ModelTuningPrefs.mtpDraftDefault(AccelerationPreference.PREFER_GPU, dflashUri))
+        assertTrue(ModelTuningPrefs.mtpDraftDefault(AccelerationPreference.PREFER_NPU, dflashUri))
         assertFalse(ModelTuningPrefs.resolveMtpDraft(prefs, "nanbeige", AccelerationPreference.CPU_ONLY, dflashUri))
         assertFalse(ModelTuningPrefs.resolveMtpDraft(prefs, "nanbeige", AccelerationPreference.AUTO, dflashUri))
 

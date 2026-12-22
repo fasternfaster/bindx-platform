@@ -330,6 +330,11 @@
     bool thought_cut_by_max_tokens = false;
     const bool render_special = standardizer.active();
     // Plain text with a resident draft. Image, audio, and mixed-audio turns keep the loop below.
+#ifdef BINDX_LFM3_HTP
+    if (lfm3_htp_active) {
+#include "llama_generate_lfm3_htp.inc"
+    } else
+#endif
     if (mtp_active) {
 #include "llama_generate_mtp.inc"
     } else for (int step = 0; step < max_steps; ++step) {
