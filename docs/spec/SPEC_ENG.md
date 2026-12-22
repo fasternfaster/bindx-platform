@@ -312,6 +312,46 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 **Tests:** [`LoopGuardTest`](../../bindx-common/src/test/kotlin/org/bindx/runtime/common/LoopGuardTest.kt)
 *   **Universal Stream Loop Guard ([`ENG-01.10`](#req-eng-01-10)):** Lightweight stream-level repetition detector in `:bindx-common` (`LoopGuard`) active across all text engines (`llama.cpp`, LiteRT, TensorFold), configurable per model under Core Generation Parameters (`Off`, `Balanced` default, `Strict`). Checks exact token-hash suffix periodicity every 16 tokens in `Balanced` (`p = 8..128`, 3 repeats for `< 32` or 2 repeats for `p >= 32`; `Strict`: every 8 tokens, `p = 6..128`, 2 repeats for `p >= 16`) plus periodic fuzzy checks (zlib compression ratio on the last 512 bytes `< 0.22` and 4-gram uniqueness on the last 256 tokens `< 0.30`), and resets its window across `</think>` so drafted answers do not false-positive. When a loop occurs inside `<think>`, TensorFold truncates the repeated cycle, closes `</think>`, and runs a bounded recovery pass to emit a final answer; when a loop occurs in the answer, decoding halts cleanly and records `finishReason = "loop"`.
 
+### ENG-01.11 Dedicated LFM3 + DFlash2 Hexagon HTP Engine
+###### req-eng-01-11
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-11) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Shipped 2026-12-21 (Sprint 45 closed, SM_S938U / Snapdragon 8 Elite HTP v79). `liblfm3_htp_v79.so` packaged in `:bindx-service` (`BindxLfm3Htp.cmake`). Standalone `lfm3_stage2_test` reached 134.9 tok/s (greedy); end-to-end `:bindx-service` verified 2026-12-21 on `LFM3-1.7B-QAD-Q4_0` + `LFM3-1.7B-DFlash2-Q4_0` (`tree_size=16`, `temp=0.1, top_k=50`): 1,189–2,058 tok/s prefill, 71.9–86.5 tok/s sampled decode (75.7 tok/s at 1.4k ctx, 89.6 tok/s at 3k ctx), 1.77 s cold load directly from Q4_0 GGUFs.
+**Summary:** Dedicated Hexagon HTP v79 inference engine (`liblfm3_htp_v79.so`) for LFM3 + DFlash2 speculative tree verification directly from Q4_0 GGUF weights.
+*   **Dedicated LFM3 + DFlash2 Hexagon HTP Engine ([`ENG-01.11`](#req-eng-01-11)):** Native Hexagon DSP skeleton (`liblfm3_htp_v79.so`) and FastRPC host session (`Lfm3HtpSession`) packaged inside `:bindx-service` executing 24-layer LFM3 (`LFM3-1.7B` and compatible fine-tunes) plus 5-layer DFlash2 speculative decoding directly from published `Q4_0` GGUF files with zero QNN context-binary conversion. Runs the entire `commit → draft → tree-verify → accept` cycle on the Hexagon DSP in a single FastRPC call, with automatic fallback to `LlamaEngine` for non-LFM3 models, non-NPU preferences, or unsupported SoCs.
+
+#### ENG-01.11.1 Direct Q4_0 GGUF Loader, HMX/HVX Forward & HMX FP16 FlashAttention
+###### req-eng-01-11-1
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-11-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Verified 2026-12-21 on SM_S938U (`lfm3_stage1_test` greedy token-for-token parity vs `llama.cpp`; dynamic HMX FP16 FlashAttention `BC=1024/512` + prefill `M=256` achieving 1,837–2,058 tok/s prefill).
+**Summary:** Direct Q4_0 GGUF loading via Android SAF FDs, HMX/HVX 24-layer LFM3 forward, and HMX FP16 FlashAttention prefill.
+*   **Direct Q4_0 GGUF Loader & HMX/HVX Forward ([`ENG-01.11.1`](#req-eng-01-11-1)):** Reads target and draft `Q4_0` GGUFs directly (supporting detached Android SAF file descriptors), repacks weights into HMX-friendly tiles in zero-copy ION/RPCMEM buffers, and executes all 24 LFM3 layers (18 3-tap short-conv + 6 GQA attention layers with fused `attn_gate` QKV, fused HMX RMSNorm, head-major VTCM KV cache, and dynamic HMX FP16 FlashAttention) on Hexagon HTP v79 with greedy token-for-token parity against `llama.cpp`.
+
+#### ENG-01.11.2 On-DSP DFlash2 Best-First Draft Tree & Single-RPC Verify Cycle
+###### req-eng-01-11-2
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-11-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Verified 2026-12-21 on SM_S938U. Default `tree_size=16` selected via 48-run interleaved Latin-square sweep. Supports greedy and probabilistic rejection sampling (`temp`, `top_k`, `repeat_penalty`), 48k pruned `token_freq_mix` draft `lm_head`, 2-stage Q4_0→Q6_K `lm_head` screening, and deferred `conv_commit` / `kv_move` / `tap_move`.
+**Summary:** On-DSP 5-layer DFlash2 drafter, 48k pruned draft `lm_head`, best-first tree verification, and on-DSP rejection sampling.
+*   **DFlash2 Best-First Draft Tree & Single-RPC Cycle ([`ENG-01.11.2`](#req-eng-01-11-2)):** Captures target feature taps on-DSP at layers `[3, 7, 11, 19, 23]`, runs the 5-layer DFlash2 drafter with a 48k pruned `token_freq_mix` `lm_head` (plus special tokens) and `Q8_0` selector lattice, builds a best-first draft tree (default `tree_size=16`), verifies all tree nodes in one forward pass using tree-parent indexing for both attention and 3-tap short-conv without mutating committed states, and executes greedy or probabilistic rejection sampling (`spec_accept`) and deferred state commit on-DSP inside the same FastRPC round.
+
+#### ENG-01.11.3 Runtime Wiring, SAF Draft Handoff & Warm Multi-Turn Prefix Reuse
+###### req-eng-01-11-3
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-11-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Verified 2026-12-21 on SM_S938U via `TestControlReceiver` and Spoke Chat. Preserves dup'd target and SAF draft FDs on NPU load, supports exact prefix reuse / warm multi-turn suffix prefill, thinking-budget force-close (`ENG-01.3.6`), tool-call stop, and clean VTCM release on fallback.
+**Summary:** `:bindx-service` integration, SAF FD handoff, warm multi-turn prefix reuse, thinking force-close, and clean fallback.
+*   **Runtime Wiring & Multi-Turn Lifecycle ([`ENG-01.11.3`](#req-eng-01-11-3)):** Routes eligible LFM3 + DFlash2 packs on Snapdragon HTP v79 when `PREFER_NPU` is active (with DFlash2 defaulting on for `PREFER_NPU` and off for CPU/GPU/Auto in `ModelTuningPrefs`, [`ENG-01.6.5`](#req-eng-01-6-5)), preserves duplicated target and detached SAF draft FDs across load handoff, supports exact token-prefix reuse and warm multi-turn suffix prefill, honors thinking-budget force-close ([`ENG-01.3.6`](#req-eng-01-3-6)) and tool-call stops, and releases VTCM cleanly on fallback to `LlamaEngine`.
+
+#### ENG-01.11.4 Native Packaging & Build Integration
+###### req-eng-01-11-4
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-11-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** `BindxLfm3Htp.cmake` compiles `liblfm3_htp_v79.so` with Hexagon SDK 6.7.0.1 and packages it into `:bindx-service` `arm64-v8a` APK libs; `./gradlew :bindx-service:assembleDebug` and `ModelTuningPrefsResolutionTest` pass.
+**Summary:** CMake/Hexagon SDK build integration and APK packaging for `liblfm3_htp_v79.so`.
+*   **Native Packaging & Build Integration ([`ENG-01.11.4`](#req-eng-01-11-4)):** Compiles `liblfm3_htp_v79.so` via `BindxLfm3Htp.cmake` (Hexagon SDK 6.7.0.1) and packages the DSP skeleton alongside `libbindx_llama.so` in `:bindx-service` (`arm64-v8a`), enabling zero-sidecar discovery via `ADSP_LIBRARY_PATH` at runtime.
+
 ---
 
 ## ENG-02 Hardware Acceleration Backends

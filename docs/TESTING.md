@@ -532,6 +532,7 @@ The curated catalog benchmarks (model_catalog.json) are sourced from physical ha
 | gemma-4-E2B-it | TEXT_LLM | LiteRtLlmEngine (GPU) | **23.6 t/s** | 52 runs | Galaxy S25 Adreno 830 OpenCL |
 | gemma-4-E4B-it | TEXT_LLM | LiteRtLlmEngine (GPU) | **15.8 t/s** | 33 runs | Galaxy S25 Adreno 830 OpenCL |
 | LFM3-1.7B-QAD-Q4_0 | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **35.0 t/s** | 10 runs | Galaxy S25 SM8750 |
+| LFM3-1.7B-QAD-Q4_0 + DFlash2 | TEXT_LLM | Lfm3HtpEngine (Hexagon HTP v79) | **71.9–86.5 t/s** decode, **1,189–2,058 t/s** prefill (up to **134.9 t/s** greedy bench) | 3 app runs + bench | Galaxy S25 SM8750 (`tree_size=16`, `temp=0.1, top_k=50`, 2026-12-21) |
 | LFM3-Omni-2B-Q4_K_M | TEXT_LLM | LlamaEngine (GPU OpenCL) | **24.9 t/s** | 30 runs | Galaxy S25 Adreno 830 |
 | LFM3-VL-2B-QAD-Q4_0 | TEXT_LLM | LlamaEngine (CPU/KleidiAI) | **30.3 t/s** | 11 runs | Galaxy S25 SM8750 |
 | Bonsai-1.7B-Q1_0 | TEXT_LLM | LlamaEngine (CPU) | **25.4 t/s** | 5 runs | Galaxy S25 SM8750 |

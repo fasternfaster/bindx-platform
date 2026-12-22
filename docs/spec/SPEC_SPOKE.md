@@ -596,6 +596,9 @@ Spoke Chat settings surfaces the prompt-size cost of enabled tools and skills so
 
 ### SPOKE-20.3 Tiered Tool Discovery & Context-Gated Follower Tools
 ###### req-spoke-20-3
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-20-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Shipped 2026-12-21 (`ef9197ea`).
 **Summary:** Context-gated follower tools (Tier 0) and on-demand `load_tools` schema discovery (Tier 2) to minimize local prefill cost without toggling tools off
 *   **Tier 0 (Context-Gated Follower Tools):** Follower tools are omitted (0 tokens) until their prerequisite chat/turn state exists: `search_page`/`read_page` (requires an opened page in the branch), `canvas_edit`/`canvas_read` (requires an active canvas draft/version), and `scroll_page`/`click_page`/`type_page` (requires an active `view_page` in the turn), alongside existing document and image zoom gates.
 *   **Tier 1 & Tier 2 Partitioning (`load_tools`):** Controlled by Settings → Tools → **Deferred tool discovery** (`LocalScopeToggle`: `Off / Local / Always`, default `Local`). When active and enabled tools exceed the activation threshold (`> 6` tools or `> 1000` schema tokens), Tier 1 core tools (`clock`, `calculator`, `search_chat`, `web_search`, `open_page`, `ask_user`, and active Tier 0 tools) plus `load_tools` stay in `toolsJson`, while Tier 2 tools (Workspace, Code, Phone data, Memory management, `web_request`, `canvas_write`, `generate_image`, Skills, and MCP/Platform tools) appear as a 1-line summary catalog in the system prompt. Calling `load_tools(names/query)` returns full JSON schemas in the tool output (keeping `toolsJson` immutable on local models for KV prefix reuse) and does not count toward `maxRounds` (separate cap of 3 discovery calls per turn).
