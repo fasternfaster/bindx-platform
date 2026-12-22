@@ -104,6 +104,7 @@
                 htp_rounds > 0 ? htp_sum_verify_ms / htp_rounds : 0.0,
                 htp_rounds > 0 ? htp_sum_commit_ms / htp_rounds : 0.0,
                 htp_tps);
+        g_active.lfm3_htp_pos = htp_pos;
         if (htp_saw_eog || !keep_going) {
             hit_cap = false;
         }

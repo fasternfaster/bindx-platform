@@ -26,6 +26,7 @@ struct ModelInstance {
     common_speculative* spec = nullptr;
 #ifdef BINDX_LFM3_HTP
     std::unique_ptr<bindx::Lfm3HtpSession> lfm3_htp;
+    int32_t lfm3_htp_pos = 0;
 #endif
     common_chat_templates_ptr templates;
     bool template_can_think = false;
@@ -687,6 +688,7 @@ static void unload_locked() {
     }
 #ifdef BINDX_LFM3_HTP
     g_active.lfm3_htp.reset();
+    g_active.lfm3_htp_pos = 0;
 #endif
     if (g_active.draft_ctx != nullptr) {
         llama_free(g_active.draft_ctx);

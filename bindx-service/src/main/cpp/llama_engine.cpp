@@ -108,6 +108,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_clearKvNative(JNIEnv*, jobject) {
 #ifdef BINDX_LFM3_HTP
     if (g_active.lfm3_htp != nullptr) {
         g_active.lfm3_htp->resetState();
+        g_active.lfm3_htp_pos = 0;
     }
 #endif
 }
