@@ -230,6 +230,83 @@ static void dequant_q4_0_to_f32(const uint8_t * src_bytes, float * dst, uint32_t
     }
 }
 
+static void quantize_q6k_rows_to_q4_0_tiled_parallel(
+        const uint8_t * raw_q6k,
+        const int32_t * d2t,
+        uint32_t n_rows,
+        uint32_t k,
+        uint8_t * dst_tiled) {
+    const block_q6_K * src = (const block_q6_K *) raw_q6k;
+    const uint32_t n_col_tiles = (n_rows + 31) / 32;
+    const uint32_t n_k_tiles   = k / 32;
+    const uint32_t n_sb        = k / 256;
+
+    std::vector<std::thread> pool;
+    const unsigned nt = 6;
+    for (unsigned tid = 0; tid < nt; ++tid) {
+        pool.emplace_back([&, tid]() {
+            const uint32_t ct0 = (n_col_tiles * tid) / nt;
+            const uint32_t ct1 = (n_col_tiles * (tid + 1)) / nt;
+            float row_f32[2048];
+            block_q4_0 row_q4[64];
+            for (uint32_t ct = ct0; ct < ct1; ++ct) {
+                for (uint32_t row = 0; row < 32; ++row) {
+                    const uint32_t dr = ct * 32 + row;
+                    if (dr < n_rows) {
+                        const uint32_t tr = d2t ? (uint32_t) d2t[dr] : dr;
+                        // Dequantize Q6_K row -> F32
+                        for (uint32_t sb = 0; sb < n_sb; ++sb) {
+                            const block_q6_K * b = &src[(size_t) tr * n_sb + sb];
+                            const float d = fp16_to_fp32(b->d);
+                            for (int e = 0; e < 256; ++e) {
+                                int q = (int) q6_k_get_quant(b, e) - 32;
+                                row_f32[sb * 256 + e] = d * (float) b->scales[e / 16] * (float) q;
+                            }
+                        }
+                        // Quantize F32 -> Q4_0 blocks and pack directly into HMX tile layout
+                        for (uint32_t kt = 0; kt < n_k_tiles; ++kt) {
+                            const float * x = row_f32 + kt * 32;
+                            float amax = 0.0f, vmax = 0.0f;
+                            for (int j = 0; j < 32; ++j) {
+                                float av = fabsf(x[j]);
+                                if (av > amax) { amax = av; vmax = x[j]; }
+                            }
+                            const float d = vmax / -8.0f;
+                            const float id = (d != 0.0f) ? (1.0f / d) : 0.0f;
+                            row_q4[kt].d = fp32_to_fp16(d);
+                            for (int j = 0; j < 16; ++j) {
+                                int xi0 = (int) (x[j]      * id + 8.5f);
+                                int xi1 = (int) (x[j + 16] * id + 8.5f);
+                                xi0 = xi0 < 0 ? 0 : (xi0 > 15 ? 15 : xi0);
+                                xi1 = xi1 < 0 ? 0 : (xi1 > 15 ? 15 : xi1);
+                                row_q4[kt].qs[j] = (uint8_t) (xi0 | (xi1 << 4));
+                            }
+                            uint8_t * tile_dst = dst_tiled + ((size_t) ct * n_k_tiles + kt) * TILE_SIZE_Q4_0;
+                            uint16_t * scale_dst = (uint16_t *) (tile_dst + 512);
+                            const uint8_t * qs = row_q4[kt].qs;
+                            for (int j = 0; j < 4; ++j) {
+                                tile_dst[0 * 128 + row * 4 + j] = (uint8_t) (((qs[4 + j] & 0x0F) << 4) | (qs[0 + j] & 0x0F));
+                                tile_dst[1 * 128 + row * 4 + j] = (uint8_t) (((qs[12 + j] & 0x0F) << 4) | (qs[8 + j] & 0x0F));
+                                tile_dst[2 * 128 + row * 4 + j] = (uint8_t) ((qs[4 + j] & 0xF0) | (qs[0 + j] >> 4));
+                                tile_dst[3 * 128 + row * 4 + j] = (uint8_t) ((qs[12 + j] & 0xF0) | (qs[8 + j] >> 4));
+                            }
+                            scale_dst[row] = row_q4[kt].d;
+                        }
+                    } else {
+                        for (uint32_t kt = 0; kt < n_k_tiles; ++kt) {
+                            uint8_t * tile_dst = dst_tiled + ((size_t) ct * n_k_tiles + kt) * TILE_SIZE_Q4_0;
+                            uint16_t * scale_dst = (uint16_t *) (tile_dst + 512);
+                            for (int i = 0; i < 4; ++i) memset(tile_dst + i * 128 + row * 4, 0x88, 4);
+                            scale_dst[row] = 0;
+                        }
+                    }
+                }
+            }
+        });
+    }
+    for (auto & th : pool) th.join();
+}
+
 struct GgufTensor {
     std::string name;
     uint32_t    ndims = 0;
@@ -381,7 +458,7 @@ int main(int argc, char ** argv) {
     const size_t CONV_BYTES = align_up(13ULL * H * 6 * 4, 4096);
     const size_t SCR_BYTES  = 48ULL * 1024 * 1024; // 48 MB for M=32 tree verify + 32*128k logits
 
-    const size_t DF_W_CAP   = 260ULL * 1024 * 1024; // 154 MB Q4_0 + 70 MB Q8_0 selectors + F32 norms/convs
+    const size_t DF_W_CAP   = 340ULL * 1024 * 1024; // 154 MB Q4_0 + 70 MB Q8_0 selectors + 55 MB Q4_0 draft lm_head + F32 norms/convs
     const size_t DF_KV_B    = align_up(5ULL * 2 * MAX_SEQ * 4 * 128 * 2, 4096);
     const size_t TREE_KV_B  = align_up(11ULL * 2 * LFM3_MAX_BATCH * 4 * 128 * 2, 4096);
     const size_t TREE_BX_B  = align_up(13ULL * LFM3_MAX_BATCH * H * 4, 4096);
@@ -466,9 +543,10 @@ int main(int argc, char ** argv) {
         } else {
             copy_f32_tg(pfx + "attn_q_norm.weight", 128, L.va_q_norm);
             copy_f32_tg(pfx + "attn_k_norm.weight", 128, L.va_k_norm);
-            T.p_qkv       = body_alloc(q4_tiled_bytes(H, H + 1024), L.va_qkv);
-            T.p_attn_out  = body_alloc(q4_tiled_bytes(H, H),        L.va_attn_out);
-            T.p_attn_gate = (float *) body_alloc(16 * H * 4,        L.va_attn_gate);
+            T.p_qkv       = body_alloc(q4_tiled_bytes(H, H + 1024 + 32), L.va_qkv); // fused Q+K+V+Gate!
+            T.p_attn_out  = body_alloc(q4_tiled_bytes(H, H),             L.va_attn_out);
+            T.p_attn_gate = nullptr;
+            L.va_attn_gate = 0;
         }
     }
     desc.n_attn_layers = attn_idx;
@@ -494,11 +572,11 @@ int main(int argc, char ** argv) {
                         repack_q4_0_to_tiled(tg.tensor_data(pfx + "shortconv.in_proj.weight"),  T.p_sc_in,  H, 3 * H);
                         repack_q4_0_to_tiled(tg.tensor_data(pfx + "shortconv.out_proj.weight"), T.p_sc_out, H, H);
                     } else {
-                        repack_q4_0_to_tiled(tg.tensor_data(pfx + "attn_q.weight"), T.p_qkv,                   H, H);
-                        repack_q4_0_to_tiled(tg.tensor_data(pfx + "attn_k.weight"), T.p_qkv + exact_q,         H, 512);
-                        repack_q4_0_to_tiled(tg.tensor_data(pfx + "attn_v.weight"), T.p_qkv + exact_q + exact_k, H, 512);
+                        repack_q4_0_to_tiled(tg.tensor_data(pfx + "attn_q.weight"),    T.p_qkv,                             H, H);
+                        repack_q4_0_to_tiled(tg.tensor_data(pfx + "attn_k.weight"),    T.p_qkv + exact_q,                   H, 512);
+                        repack_q4_0_to_tiled(tg.tensor_data(pfx + "attn_v.weight"),    T.p_qkv + exact_q + exact_k,         H, 512);
+                        repack_q4_0_to_tiled(tg.tensor_data(pfx + "attn_gate.weight"), T.p_qkv + exact_q + 2 * exact_k,     H, 16);
                         repack_q4_0_to_tiled(tg.tensor_data(pfx + "attn_output.weight"), T.p_attn_out, H, H);
-                        dequant_q4_0_to_f32 (tg.tensor_data(pfx + "attn_gate.weight"),   T.p_attn_gate, H, 16);
                     }
                 }
             });
@@ -527,12 +605,6 @@ int main(int argc, char ** argv) {
     df.n_target_layers = (uint32_t) tlayers.size();
     for (uint32_t i = 0; i < df.n_target_layers; ++i) df.target_layers[i] = tlayers[i];
 
-    // Pruned draft lm_head: alias first `d_vocab` (e.g. 48000) rows of tiled target lm_head!
-    df.draft_vocab      = d_vocab;
-    df.draft_lm_wtype   = 14; // Q6_K
-    df.va_draft_lm_head = desc.va_lm_head_tiled;
-    df.va_draft_d2t     = 0;
-
     size_t df_off = 0;
     auto df_alloc = [&](size_t sz, uint64_t & va_out) -> uint8_t * {
         sz = align_up(sz, 4096);
@@ -542,6 +614,23 @@ int main(int argc, char ** argv) {
         df_off += sz;
         return p;
     };
+
+    // Pruned Q4_0 draft lm_head (55 MB instead of 80 MB Q6_K) + d2t including special tokens (<think>, </think>, <|im_end|>, etc.)
+    df.draft_vocab = d_vocab;
+    if (d_vocab < V) {
+        int32_t * d2t_ptr = (int32_t *) df_alloc((size_t) d_vocab * sizeof(int32_t), df.va_draft_d2t);
+        const uint32_t n_special = 32;
+        const uint32_t n_base = d_vocab - n_special;
+        for (uint32_t i = 0; i < n_base; ++i) d2t_ptr[i] = (int32_t) i;
+        for (uint32_t i = 0; i < n_special; ++i) d2t_ptr[n_base + i] = (int32_t) (124893u + i);
+        uint8_t * p_dlm = df_alloc(q4_tiled_bytes(H, d_vocab), df.va_draft_lm_head);
+        quantize_q6k_rows_to_q4_0_tiled_parallel(raw_embd, d2t_ptr, d_vocab, H, p_dlm);
+        df.draft_lm_wtype = 2; // HTP_TYPE_Q4_0
+    } else {
+        df.draft_lm_wtype   = 14; // Q6_K
+        df.va_draft_lm_head = desc.va_lm_head_tiled;
+        df.va_draft_d2t     = 0;
+    }
     auto copy_f32_dg = [&](const std::string & name, size_t n_elems, uint64_t & va_out) {
         memcpy(df_alloc(n_elems * 4, va_out), dg.tensor_data(name), n_elems * 4);
     };

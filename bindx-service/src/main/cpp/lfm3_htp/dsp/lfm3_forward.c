@@ -298,19 +298,18 @@ static void shortconv_worker(const htp_thread_t * th, unsigned int n, unsigned i
     }
 }
 
-// --- 5. GQA Attention (QK-norm + NeoX RoPE + FP16 KV append + SWA/Full SDPA + Sigmoid Gate) ---
+// --- 5. GQA Attention (QK-norm + NeoX RoPE + Head-Major FP16 KV + Fused QKV+Gate) ---
 struct attn_args {
-    float *       qkv;        // [m, n_embd + 2*n_kv_embd] (modified in-place for Q/K norm+rope)
-    const float * h_norm;     // [m, n_embd] (for attn_gate)
+    float *       qkv;        // [m, n_embd + 2*n_kv_embd + 32] (last 16 = attn_gate)
     const float * q_norm_w;   // [head_dim]
     const float * k_norm_w;   // [head_dim]
-    const float * attn_gate;  // [n_head, n_embd]
     const float * inv_freq;   // [head_dim / 2]
-    __fp16 *      k_cache;    // [max_seq_len, n_kv_embd]
-    __fp16 *      v_cache;    // [max_seq_len, n_kv_embd]
+    __fp16 *      k_cache;    // [n_head_kv][max_seq_len][head_dim]
+    __fp16 *      v_cache;    // [n_head_kv][max_seq_len][head_dim]
     float *       attn_out;   // [m, n_embd]
     uint32_t      m;
     uint32_t      start_pos;
+    uint32_t      max_seq_len;
     uint32_t      n_embd;
     uint32_t      n_head;
     uint32_t      n_head_kv;
@@ -323,8 +322,8 @@ struct attn_args {
 static void attn_prep_kv_and_q(const struct attn_args * a) {
     const uint32_t D = a->head_dim;
     const uint32_t half = D / 2;
-    const uint32_t qkv_stride = a->n_embd + 2 * a->n_head_kv * D;
     const uint32_t kv_dim = a->n_head_kv * D;
+    const uint32_t qkv_stride = a->n_embd + 2 * kv_dim + 32;
     const float inv_d = 1.0f / (float) D;
 
     for (uint32_t t = 0; t < a->m; ++t) {
@@ -333,7 +332,6 @@ static void attn_prep_kv_and_q(const struct attn_args * a) {
         float * k_base = q_base + a->n_embd;
         float * v_base = k_base + kv_dim;
 
-        // Precompute cos/sin for this token position
         float cos_t[64], sin_t[64];
         for (uint32_t i = 0; i < half; ++i) {
             float theta = (float) pos * a->inv_freq[i];
@@ -341,7 +339,6 @@ static void attn_prep_kv_and_q(const struct attn_args * a) {
             sin_t[i] = sinf(theta);
         }
 
-        // Q: per-head RMSNorm + NeoX RoPE
         for (uint32_t h = 0; h < a->n_head; ++h) {
             float * q = q_base + h * D;
             float ss = 0.0f;
@@ -355,9 +352,7 @@ static void attn_prep_kv_and_q(const struct attn_args * a) {
             }
         }
 
-        // K: per-head RMSNorm + NeoX RoPE + store FP16 K & V into KV cache
-        __fp16 * kc_dst = a->k_cache + (size_t) pos * kv_dim;
-        __fp16 * vc_dst = a->v_cache + (size_t) pos * kv_dim;
+        // Head-major KV store: [hkv][pos][D]
         for (uint32_t h = 0; h < a->n_head_kv; ++h) {
             float * k = k_base + h * D;
             const float * v = v_base + h * D;
@@ -370,26 +365,14 @@ static void attn_prep_kv_and_q(const struct attn_args * a) {
                 k[i]        = x0 * cos_t[i] - x1 * sin_t[i];
                 k[i + half] = x0 * sin_t[i] + x1 * cos_t[i];
             }
-            __fp16 * kc_h = kc_dst + h * D;
-            __fp16 * vc_h = vc_dst + h * D;
+            __fp16 * kc_h = a->k_cache + ((size_t) h * a->max_seq_len + pos) * D;
+            __fp16 * vc_h = a->v_cache + ((size_t) h * a->max_seq_len + pos) * D;
             for (uint32_t d = 0; d < D; ++d) {
                 kc_h[d] = (__fp16) k[d];
                 vc_h[d] = (__fp16) v[d];
             }
         }
     }
-}
-
-static inline float hvx_fwd_dot_f32(const float * restrict a, const float * restrict b, uint32_t dim) {
-    const HVX_Vector * va = (const HVX_Vector *) a;
-    const HVX_Vector * vb = (const HVX_Vector *) b;
-    const uint32_t nvec = dim >> 5;
-    HVX_Vector s0 = Q6_V_vzero(), s1 = Q6_V_vzero();
-    for (uint32_t k = 0; k < nvec; k += 2) {
-        s0 = Q6_Vqf32_vadd_Vqf32Vqf32(s0, Q6_Vqf32_vmpy_VsfVsf(va[k],     vb[k]));
-        s1 = Q6_Vqf32_vadd_Vqf32Vqf32(s1, Q6_Vqf32_vmpy_VsfVsf(va[k + 1], vb[k + 1]));
-    }
-    return hvx_vec_get_f32(hvx_vec_reduce_sum_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vqf32(s0, s1))));
 }
 
 static inline void hvx_fwd_dot4_q4_f16_128(
@@ -459,14 +442,15 @@ static void attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned i
     (void) th;
     const struct attn_args * a = (const struct attn_args *) data;
     const uint32_t D = a->head_dim;
-    const uint32_t qkv_stride = a->n_embd + 2 * a->n_head_kv * D;
     const uint32_t kv_dim = a->n_head_kv * D;
+    const uint32_t qkv_stride = a->n_embd + 2 * kv_dim + 32;
     const uint32_t gqa_ratio = a->n_head / a->n_head_kv;
     const float q_scale = 1.0f / sqrtf((float) D);
 
     for (uint32_t hq = i; hq < a->n_head; hq += n) {
         const uint32_t hkv = hq / gqa_ratio;
-        const float * gate_w = a->attn_gate + (size_t) hq * a->n_embd;
+        const __fp16 * kc_head = a->k_cache + (size_t) hkv * a->max_seq_len * D;
+        const __fp16 * vc_head = a->v_cache + (size_t) hkv * a->max_seq_len * D;
 
         for (uint32_t t = 0; t < a->m; ++t) {
             const uint32_t pos = a->start_pos + t;
@@ -483,18 +467,17 @@ static void attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned i
             float probs[32]  __attribute__((aligned(128)));
             for (uint32_t kp0 = k_start; kp0 < k_end; kp0 += 32) {
                 const uint32_t cnt = (k_end - kp0 < 32) ? (k_end - kp0) : 32;
-                const __fp16 * kc_head = a->k_cache + hkv * D;
                 uint32_t j = 0;
                 for (; j + 3 < cnt; j += 4) {
                     hvx_fwd_dot4_q4_f16_128(qv,
-                            kc_head + (size_t) (kp0 + j + 0) * kv_dim,
-                            kc_head + (size_t) (kp0 + j + 1) * kv_dim,
-                            kc_head + (size_t) (kp0 + j + 2) * kv_dim,
-                            kc_head + (size_t) (kp0 + j + 3) * kv_dim,
+                            kc_head + (size_t) (kp0 + j + 0) * D,
+                            kc_head + (size_t) (kp0 + j + 1) * D,
+                            kc_head + (size_t) (kp0 + j + 2) * D,
+                            kc_head + (size_t) (kp0 + j + 3) * D,
                             q_scale, &scores[j]);
                 }
                 for (; j < cnt; ++j) {
-                    scores[j] = hvx_fwd_dot_q4_k16_128(qv, kc_head + (size_t) (kp0 + j) * kv_dim) * q_scale;
+                    scores[j] = hvx_fwd_dot_q4_k16_128(qv, kc_head + (size_t) (kp0 + j) * D) * q_scale;
                 }
                 for (uint32_t u = cnt; u < 32; ++u) scores[u] = -1e30f;
 
@@ -514,16 +497,15 @@ static void attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned i
 
                 HVX_Vector pv = hvx_vec_exp_f32(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(sv, hvx_vec_splat_f32(m_max))));
                 *(HVX_Vector *) probs = pv;
-                for (uint32_t j = 0; j < cnt; ++j) {
-                    const float p = probs[j];
+                for (uint32_t u = 0; u < cnt; ++u) {
+                    const float p = probs[u];
                     l_sum += p;
-                    const __fp16 * vc = a->v_cache + (size_t) (kp0 + j) * kv_dim + hkv * D;
-                    hvx_fwd_acc_f16_128(acc, vc, hvx_vec_splat_f32(p));
+                    hvx_fwd_acc_f16_128(acc, vc_head + (size_t) (kp0 + u) * D, hvx_vec_splat_f32(p));
                 }
             }
 
-            const float * hn = a->h_norm + (size_t) t * a->n_embd;
-            const float g_dot = hvx_fwd_dot_f32(gate_w, hn, a->n_embd);
+            // Head sigmoid gate fused inside QKV output at offset (n_embd + 2*kv_dim + hq)!
+            const float g_dot = a->qkv[(size_t) t * qkv_stride + a->n_embd + 2 * kv_dim + hq];
             const float gate = 1.0f / (1.0f + expf(-g_dot));
             const HVX_Vector inv_lg = hvx_vec_splat_f32(gate / l_sum);
 
@@ -609,7 +591,7 @@ int lfm3_rt_forward(
     const uint32_t H    = d->n_embd;
     const uint32_t FFN  = d->n_ff;
     const uint32_t KV_D = d->n_head_kv * d->head_dim;
-    const uint32_t QKV_D = H + 2 * KV_D;
+    const uint32_t QKV_D = H + 2 * KV_D + 32; // fused Q(2048)+K(512)+V(512)+Gate(16+16pad)
     const bool use_w8a8 = (flags & LFM3_FWD_FLAG_USE_F16_HMX) == 0;
 
     // Partition scratch buffer with FIXED offsets (sized for LFM3_MAX_BATCH)
@@ -717,24 +699,23 @@ int lfm3_rt_forward(
             __fp16 * v_cache = kv_base + (size_t) d->max_seq_len * KV_D;
 
             struct attn_args aa = {
-                .qkv       = bcx_ptr,
-                .h_norm    = h_norm_ptr,
-                .q_norm_w  = (const float *) (uintptr_t) L->va_q_norm,
-                .k_norm_w  = (const float *) (uintptr_t) L->va_k_norm,
-                .attn_gate = (const float *) (uintptr_t) L->va_attn_gate,
-                .inv_freq  = L->is_swa ? rt->inv_freq_swa : rt->inv_freq_full,
-                .k_cache   = k_cache,
-                .v_cache   = v_cache,
-                .attn_out  = tmp_ptr,
-                .m         = M,
-                .start_pos = (uint32_t) start_pos,
-                .n_embd    = H,
-                .n_head    = d->n_head,
-                .n_head_kv = d->n_head_kv,
-                .head_dim  = d->head_dim,
-                .n_swa     = d->n_swa,
-                .is_swa    = L->is_swa,
-                .rms_eps   = d->rms_eps,
+                .qkv         = bcx_ptr,
+                .q_norm_w    = (const float *) (uintptr_t) L->va_q_norm,
+                .k_norm_w    = (const float *) (uintptr_t) L->va_k_norm,
+                .inv_freq    = L->is_swa ? rt->inv_freq_swa : rt->inv_freq_full,
+                .k_cache     = k_cache,
+                .v_cache     = v_cache,
+                .attn_out    = tmp_ptr,
+                .m           = M,
+                .start_pos   = (uint32_t) start_pos,
+                .max_seq_len = d->max_seq_len,
+                .n_embd      = H,
+                .n_head      = d->n_head,
+                .n_head_kv   = d->n_head_kv,
+                .head_dim    = d->head_dim,
+                .n_swa       = d->n_swa,
+                .is_swa      = L->is_swa,
+                .rms_eps     = d->rms_eps,
             };
             attn_prep_kv_and_q(&aa);
             work_queue_run(ctx->hvx_queue, attn_sdpa_worker, &aa, (int) ctx->n_hvx);
