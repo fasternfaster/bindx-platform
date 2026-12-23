@@ -10,7 +10,13 @@
         }
     } text_wants_off;
 
-    if (!g_active.model || !g_active.ctx || !g_active.vocab) {
+    const bool has_lfm3_htp =
+#ifdef BINDX_LFM3_HTP
+        (g_active.lfm3_htp != nullptr && g_active.lfm3_htp->isLoaded());
+#else
+        false;
+#endif
+    if (!g_active.model || (!g_active.ctx && !has_lfm3_htp) || !g_active.vocab) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Cannot generate: no active model resident.");
         return JNI_FALSE;
     }
@@ -147,7 +153,7 @@
         // Frame before the KV is touched, so a template that cannot frame leaves the context as it was.
         std::string framed;
         if (!build_warm_turn(source, max_thought_tokens, framed)) return JNI_FALSE;
-        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        llama_memory_t mem = g_active.ctx ? llama_get_memory(g_active.ctx) : nullptr;
         if (incoming_lo >= 0 && incoming_hi > incoming_lo && mem) {
             ScopedGpuComputeLock gpu(LockRole::Chat);
             if (!llama_memory_seq_rm(mem, 0, incoming_lo, incoming_hi)) {
@@ -289,7 +295,7 @@
     // Reuse cached KV prefix when possible on non-warm structured/tool turns; otherwise clear KV.
     if (!warm) {
         ScopedGpuComputeLock gpu(LockRole::Chat);
-        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        llama_memory_t mem = g_active.ctx ? llama_get_memory(g_active.ctx) : nullptr;
         if (!use_mtp && jmixed_audio != JNI_TRUE && !g_kv_tokens.empty() && mem != nullptr) {
             const size_t max_common = std::min(g_kv_tokens.size(), prompt_tokens.size());
             size_t lcp = 0;
@@ -334,7 +340,7 @@
         }
     } else {
         g_kv_tokens.clear();
-        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        llama_memory_t mem = g_active.ctx ? llama_get_memory(g_active.ctx) : nullptr;
         if (mem) {
             llama_pos pos = llama_memory_seq_pos_max(mem, 0);
             if (pos >= 0) context_base = static_cast<int>(pos) + 1;
@@ -374,7 +380,7 @@
                 lfm3_htp_pos = start_p + prefill_len;
                 g_active.lfm3_htp_pos = lfm3_htp_pos;
                 evaluated = prefill_len;
-                context_base = lfm3_htp_pos;
+                context_base = warm ? start_p : 0;
                 call_turn_beat(env, thiz, beatMethod, lfm3_htp_pos);
             } else {
                 __android_log_print(ANDROID_LOG_WARN, TAG, "LFM3_HTP prefillWithTaps failed; releasing VTCM and falling back");
@@ -391,7 +397,9 @@
         // Prefill already completed on Hexagon HTP0 with target taps injected into DFlash2.
     } else
 #endif
-    if (use_mtp) {
+    if (!ensure_llama_ctx_locked()) {
+        return JNI_FALSE;
+    } else if (use_mtp) {
         mtp_id_last = prompt_tokens.back();
         mtp_prompt.assign(prompt_tokens.begin(), prompt_tokens.end() - 1);
         mtp_n_past = context_base + n_tokens - 1;

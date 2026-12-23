@@ -40,11 +40,9 @@ public:
     // Resets KV cache and short-conv recurrent states for a new conversation.
     bool resetState();
 
-    // Returns the number of leading prompt tokens that EXACTLY match the entire
-    // sequence currently resident in HTP0's KV + short-conv + DFlash2 KV cache
-    // (returns 0 if the resident cache is empty or does not match an exact prefix
-    // of `tokens[0..n_tokens-1]`, or if `n_tokens <= resident_count`).
-    int matchResidentPrefix(const int32_t * tokens, int n_tokens) const;
+    // Returns the number of leading prompt tokens already resident in HTP0's KV + short-conv +
+    // DFlash2 KV cache (either exact resident match or conv-checkpoint rollback for multi-turn/tool loops).
+    int matchResidentPrefix(const int32_t * tokens, int n_tokens);
 
     // Prefills `n_tokens` starting at `start_pos` in chunks of <= LFM3_PREFILL_MAX_BATCH (128),
     // capturing target feature taps [3, 7, 11, 19, 23] and injecting them into DFlash2's KV cache.

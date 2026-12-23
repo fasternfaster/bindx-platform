@@ -240,6 +240,10 @@ AEEResult lfm3_htp_iface_stop(remote_handle64 handle) {
         free(h->rt.conv_w_t);
         h->rt.conv_w_t = NULL;
     }
+    if (h->rt.conv_ckpt) {
+        free(h->rt.conv_ckpt);
+        h->rt.conv_ckpt = NULL;
+    }
     free(ctx);
     h->ctx = NULL;
     return AEE_SUCCESS;

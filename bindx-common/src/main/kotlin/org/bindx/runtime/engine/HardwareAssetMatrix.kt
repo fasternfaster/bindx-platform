@@ -237,6 +237,9 @@ object HardwareAssetMatrix {
 
         val isNpuModel = isSerializedBin || isLiteRtBundle
         val isGpuActive = activeBackend?.contains("GPU", ignoreCase = true) == true
+        val isNpuActive =
+            activeBackend?.contains("NPU", ignoreCase = true) == true ||
+                activeBackend?.contains("HTP", ignoreCase = true) == true
         val isExplicitCpu =
             activeBackend?.equals("CPU", ignoreCase = true) == true ||
                 activeBackend?.contains("CPU Fallback", ignoreCase = true) == true
@@ -264,6 +267,9 @@ object HardwareAssetMatrix {
 
                 // GGUF (llama.cpp OpenCL) on the Adreno GPU is accelerated, not a CPU fallback.
                 !isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
+
+                // GGUF (dedicated LFM3-HTP or llama.cpp ggml-hexagon) on Hexagon NPU is accelerated.
+                !isNpuModel && isNpuActive -> OptimizationTier.FULLY_ACCELERATED
 
                 isFlagshipSnapdragon && isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
 

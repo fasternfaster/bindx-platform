@@ -45,7 +45,7 @@
     // The sheet's tier budget is already capped. Once the prompt is known, leave the answer reserve and headroom.
     bool thought_room_closed = false;
     if (max_thought_tokens > 0 && thought_context_reserve > 0) {
-        const int n_ctx = llama_n_ctx(g_active.ctx);
+        const int n_ctx = g_active.ctx ? (int)llama_n_ctx(g_active.ctx) : (int)g_active.ctx_params.n_ctx;
         const int occupied = context_base + n_tokens;
         int room = n_ctx - occupied - thought_context_reserve;
         if (room < 0) room = 0;
@@ -69,7 +69,7 @@
     llama_pos think_lo = -1;
     llama_pos think_hi = -1;
     auto note_think = [&](const std::string& piece) {
-        llama_memory_t thought_mem = llama_get_memory(g_active.ctx);
+        llama_memory_t thought_mem = g_active.ctx ? llama_get_memory(g_active.ctx) : nullptr;
         if (!thought_mem) return;
         llama_pos pos = llama_memory_seq_pos_max(thought_mem, 0);
         if (piece.find("<think>") != std::string::npos || piece.find("<think\n") != std::string::npos) {

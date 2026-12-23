@@ -44,6 +44,12 @@ struct lfm3_layer_desc {
     uint64_t va_attn_gate;     // F32 (n_head, n_embd) row-major [h * n_embd + d]
     uint64_t va_q_norm;        // F32 (head_dim)
     uint64_t va_k_norm;        // F32 (head_dim)
+
+    // Per-layer KV cache (valid if is_attn; if va_k_cache == 0, falls back to va_kv_cache)
+    uint64_t va_k_cache;       // FP16 [n_head_kv][kv_cap][head_dim]
+    uint64_t va_v_cache;       // FP16 [n_head_kv][kv_cap][head_dim]
+    uint32_t kv_cap;           // max_seq_len for full attn, or power-of-2 ring cap for SWA
+    uint32_t kv_mask;          // 0 for linear (full attn), or (kv_cap - 1) for ring-buffered SWA
 };
 
 struct lfm3_model_desc {
@@ -144,9 +150,11 @@ struct dflash2_model_desc {
 };
 
 // Flags for forward_tokens / spec_step
-#define LFM3_FWD_FLAG_USE_F16_HMX  (1u << 0) // use HMX F16 instead of W8A8
-#define LFM3_FWD_FLAG_NO_LOGITS    (1u << 1) // skip lm_head (prefill intermediate chunks)
-#define LFM3_FWD_FLAG_CAPTURE_TAPS (1u << 2) // capture target taps & inject into DFlash2 KV
+#define LFM3_FWD_FLAG_USE_F16_HMX       (1u << 0) // use HMX F16 instead of W8A8
+#define LFM3_FWD_FLAG_NO_LOGITS         (1u << 1) // skip lm_head (prefill intermediate chunks)
+#define LFM3_FWD_FLAG_CAPTURE_TAPS      (1u << 2) // capture target taps & inject into DFlash2 KV
+#define LFM3_FWD_FLAG_SAVE_CONV_CKPT    (1u << 3) // snapshot va_conv_state into rt->conv_ckpt after forward
+#define LFM3_FWD_FLAG_RESTORE_CONV_CKPT (1u << 4) // restore va_conv_state from rt->conv_ckpt before forward
 
 #ifdef __cplusplus
 }

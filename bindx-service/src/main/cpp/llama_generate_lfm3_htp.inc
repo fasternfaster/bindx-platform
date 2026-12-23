@@ -49,7 +49,6 @@
             htp_generated++;
             n_cur++;
             record_token_interval();
-            call_turn_beat(env, thiz, beatMethod, context_base + htp_generated);
             if (tools_requested && standardizer.sawToolStop()) {
                 __android_log_print(ANDROID_LOG_INFO, TAG, "Tool call stop (LFM3-HTP) at token %d", htp_generated);
                 htp_saw_eog = true;
@@ -147,7 +146,7 @@
                     n_cur += n_closure;
                     note_think(kv_close);
                     if (!env->ExceptionCheck()) {
-                        call_turn_beat(env, thiz, beatMethod, context_base + htp_generated);
+                        call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
                     }
                     htp_anchor = next_anchor;
                     __android_log_print(ANDROID_LOG_INFO, TAG,
@@ -169,6 +168,7 @@
         // Emit the first token predicted by prefillWithTaps
         if (htp_anchor >= 0 && htp_generated < max_steps) {
             htp_emit_id(static_cast<llama_token>(htp_anchor));
+            call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
             htp_maybe_force_close();
         }
 
@@ -204,6 +204,9 @@
                 if (!htp_emit_id(static_cast<llama_token>(out_buf[k]))) {
                     break;
                 }
+            }
+            if (!env->ExceptionCheck()) {
+                call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
             }
             htp_anchor = out_buf[n_acc - 1];
             htp_pos += n_acc;

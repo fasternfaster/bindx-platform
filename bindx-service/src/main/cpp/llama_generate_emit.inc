@@ -37,7 +37,7 @@
         __android_log_print(ANDROID_LOG_WARN, TAG, "LFM3 mixed KV left in place; next turn prefills clean");
     } else if (!mixed_drop.empty()) {
         g_kv_tokens.clear();
-        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        llama_memory_t mem = g_active.ctx ? llama_get_memory(g_active.ctx) : nullptr;
         bool excised = mem != nullptr && llama_memory_can_shift(mem);
         if (excised) {
             ScopedGpuComputeLock gpu(LockRole::Chat);
@@ -122,7 +122,8 @@
     __android_log_print(ANDROID_LOG_INFO, TAG,
                         "CONTEXT_TURN_NATIVE prompt_tokens=%d completion_tokens=%d context_base=%d n_cur=%d context_total=%d n_ctx=%d warm=%d media=%d finish=%s",
                         n_tokens, gen_tokens, context_base, n_cur, context_base + n_cur,
-                        (int)llama_n_ctx(g_active.ctx), warm ? 1 : 0, frame_bitmaps.empty() ? 0 : 1,
+                        g_active.ctx ? (int)llama_n_ctx(g_active.ctx) : (int)g_active.ctx_params.n_ctx,
+                        warm ? 1 : 0, frame_bitmaps.empty() ? 0 : 1,
                         (hit_cap || thought_cut_by_max_tokens) ? "LENGTH" : "STOP");
     if (tools_requested) {
         const std::string calls = standardizer.toolCallsJson();

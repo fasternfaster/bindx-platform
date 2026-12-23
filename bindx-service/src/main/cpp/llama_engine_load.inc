@@ -875,17 +875,26 @@ Java_org_bindx_runtime_engine_LlamaEngine_registerDraftNative(
     if (g_active.use_npu && g_active.mtmd == nullptr && (!path_str.empty() || fd >= 0) &&
         bindx::Lfm3HtpSession::isEligibleGguf(g_active.fd, g_active.size, path_str, fd)) {
         auto sess = std::make_unique<bindx::Lfm3HtpSession>();
-        const uint32_t max_seq = std::max<uint32_t>(2048u, std::min<uint32_t>(4096u, static_cast<uint32_t>(g_active.ctx_params.n_ctx)));
-        if (sess->load(g_active.fd, g_active.size, path_str, fd, g_native_lib_dir, max_seq, 48000u)) {
+        const uint32_t req_max_seq = std::max<uint32_t>(2048u, static_cast<uint32_t>(g_active.ctx_params.n_ctx));
+        if (sess->load(g_active.fd, g_active.size, path_str, fd, g_native_lib_dir, req_max_seq, 48000u)) {
             g_active.lfm3_htp = std::move(sess);
             if (g_active.fd >= 0) {
                 close(g_active.fd);
                 g_active.fd = -1;
             }
             close_fd();
+            // Free duplicate llama.cpp KV/compute context while dedicated HTP engine owns text turns;
+            // lazily recreated via ensure_llama_ctx_locked() only if a turn falls back to llama.cpp.
+            if (g_active.ctx != nullptr) {
+                llama_free(g_active.ctx);
+                g_active.ctx = nullptr;
+                g_kv_tokens.clear();
+                ledger_set_context("chat", ResidentContextInfo{}, g_active.size);
+            }
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                                "TEST_ENG_01_6_LFM3_HTP_ACTIVE max_seq=%u draft=%s fd=%d",
-                                max_seq, path_str.empty() ? "<saf-fd>" : path_str.c_str(), fd);
+                                "TEST_ENG_01_6_LFM3_HTP_ACTIVE max_seq=%u (req=%u) draft=%s fd=%d (freed llama ctx)",
+                                g_active.lfm3_htp->maxSeqLen(), req_max_seq,
+                                path_str.empty() ? "<saf-fd>" : path_str.c_str(), fd);
             return JNI_TRUE;
         }
         __android_log_print(ANDROID_LOG_WARN, TAG,

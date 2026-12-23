@@ -95,8 +95,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_clearKvNative(JNIEnv*, jobject) {
     std::shared_lock<std::shared_mutex> weights_lock(g_weights_mutex);
     std::lock_guard<std::mutex> chat_lock(g_chat_mutex);
-    if (!g_active.ctx) return;
-    {
+    if (g_active.ctx != nullptr) {
         ScopedGpuComputeLock gpu(LockRole::Other);
         llama_memory_t mem = llama_get_memory(g_active.ctx);
         if (mem) llama_memory_clear(mem, true);

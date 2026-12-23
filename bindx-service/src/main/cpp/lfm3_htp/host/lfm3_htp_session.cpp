@@ -419,6 +419,9 @@ struct Lfm3HtpSession::Impl {
     IonBuf df_buf;
     IonBuf df_state_buf;
     std::vector<int32_t> resident_tokens;
+    std::vector<int32_t> ckpt_tokens;
+    bool pending_restore_ckpt = false;
+    uint32_t safe_rollback_limit = UINT32_MAX;
 };
 
 Lfm3HtpSession::~Lfm3HtpSession() {
@@ -519,19 +522,44 @@ bool Lfm3HtpSession::load(
 
     const uint32_t H = tg.u32_kv["lfm3.embedding_length"];
     const uint32_t FFN = tg.u32_kv["lfm3.feed_forward_length"];
+    const uint32_t n_layer = tg.u32_kv["lfm3.block_count"];
+    const uint32_t n_swa = tg.u32_kv["lfm3.attention.sliding_window"];
     const auto & embd_t = tg.tensors.at("token_embd.weight");
     const uint32_t V = (uint32_t) embd_t.dims[1];
-    max_seq_len_ = max_seq_len;
+    const auto & hkv_arr = tg.arr_u32["lfm3.attention.head_count_kv"];
+    const auto & swa_arr = tg.arr_u32["lfm3.attention.sliding_window_pattern"];
+    const uint32_t df_n_layer = dg.u32_kv["dflash.block_count"];
+
+    uint32_t n_full_attn = 0, n_swa_attn = 0;
+    for (uint32_t il = 0; il < n_layer; ++il) {
+        if (hkv_arr[il] > 0) {
+            if (swa_arr[il]) n_swa_attn++; else n_full_attn++;
+        }
+    }
+    // Power-of-2 ring capacity for SWA layers: must hold n_swa + prefill chunk + verify batch
+    uint32_t swa_cap = 512u;
+    const uint32_t swa_min = n_swa + LFM3_PREFILL_MAX_BATCH + LFM3_MAX_BATCH;
+    while (swa_cap < swa_min) swa_cap <<= 1;
+
+    // Fit requested max_seq_len inside Hexagon CDSP's 32-bit VA budget (~1150 MB KV headroom
+    // on top of ~1.69 GB fixed weights/scratch), then step down gracefully if ION alloc fails.
+    const size_t bytes_per_tok_full = (size_t) (n_full_attn + df_n_layer) * 2 * 4 * 128 * 2;
+    const size_t swa_fixed_bytes    = (size_t) n_swa_attn * 2 * swa_cap * 4 * 128 * 2;
+    const size_t kv_va_budget       = 1150ULL * 1024 * 1024;
+    if (bytes_per_tok_full > 0 && kv_va_budget > swa_fixed_bytes) {
+        const uint32_t va_max_seq = (uint32_t) ((kv_va_budget - swa_fixed_bytes) / bytes_per_tok_full) & ~255u;
+        if (va_max_seq >= 2048u && max_seq_len > va_max_seq) {
+            max_seq_len = va_max_seq;
+        }
+    }
 
     const size_t body_cap   = 900ULL * 1024 * 1024;
     const size_t lm_cap     = q4_tiled_bytes(H, V);
     const size_t embd_cap   = align_up((size_t) V * (H / 256) * sizeof(block_q6_K), 4096);
-    const size_t kv_bytes   = align_up(11ULL * 2 * max_seq_len * 4 * 128 * 2, 4096);
     const size_t conv_bytes = align_up(13ULL * H * 6 * 4, 4096);
     const size_t scr_bytes  = 48ULL * 1024 * 1024;
 
     const size_t df_w_cap   = 340ULL * 1024 * 1024;
-    const size_t df_kv_b    = align_up(5ULL * 2 * max_seq_len * 4 * 128 * 2, 4096);
     const size_t tree_kv_b  = align_up(11ULL * 2 * LFM3_MAX_BATCH * 4 * 128 * 2, 4096);
     const size_t tree_bx_b  = align_up(13ULL * LFM3_MAX_BATCH * H * 4, 4096);
     const size_t tap_tree_b = align_up((size_t) LFM3_PREFILL_MAX_BATCH * 5 * H * 4, 4096);
@@ -540,12 +568,38 @@ bool Lfm3HtpSession::load(
     if (!alloc_ion(impl_->handle, body_cap, impl_->body_buf) ||
         !alloc_ion(impl_->handle, lm_cap, impl_->lm_buf) ||
         !alloc_ion(impl_->handle, embd_cap, impl_->embd_buf) ||
-        !alloc_ion(impl_->handle, kv_bytes + conv_bytes + scr_bytes, impl_->state_buf) ||
-        !alloc_ion(impl_->handle, df_w_cap, impl_->df_buf) ||
-        !alloc_ion(impl_->handle, df_kv_b + tree_kv_b + tree_bx_b + tap_tree_b + df_scr_b, impl_->df_state_buf)) {
+        !alloc_ion(impl_->handle, df_w_cap, impl_->df_buf)) {
         unload();
         return false;
     }
+
+    size_t kv_bytes = 0, df_kv_b = 0;
+    uint32_t eff_swa_cap = 0;
+    bool kv_ok = false;
+    while (max_seq_len >= 2048u) {
+        eff_swa_cap = (max_seq_len > swa_cap) ? swa_cap : max_seq_len;
+        kv_bytes = align_up(
+            (size_t) n_full_attn * 2 * max_seq_len * 4 * 128 * 2 +
+            (size_t) n_swa_attn  * 2 * eff_swa_cap * 4 * 128 * 2, 4096);
+        df_kv_b  = align_up((size_t) df_n_layer * 2 * max_seq_len * 4 * 128 * 2, 4096);
+        if (alloc_ion(impl_->handle, kv_bytes + conv_bytes + scr_bytes, impl_->state_buf) &&
+            alloc_ion(impl_->handle, df_kv_b + tree_kv_b + tree_bx_b + tap_tree_b + df_scr_b, impl_->df_state_buf)) {
+            kv_ok = true;
+            break;
+        }
+        free_ion(impl_->handle, impl_->state_buf);
+        free_ion(impl_->handle, impl_->df_state_buf);
+        if (max_seq_len <= 2048u) break;
+        max_seq_len = std::max<uint32_t>(2048u, (max_seq_len * 3u / 4u) & ~255u);
+    }
+    if (!kv_ok) {
+        unload();
+        return false;
+    }
+    max_seq_len_ = max_seq_len;
+    impl_->safe_rollback_limit = (n_swa_attn > 0 && max_seq_len > swa_cap && eff_swa_cap > n_swa)
+            ? (eff_swa_cap - n_swa)
+            : UINT32_MAX;
 
     struct lfm3_model_desc desc {};
     desc.n_layer            = tg.u32_kv["lfm3.block_count"];
@@ -590,15 +644,26 @@ bool Lfm3HtpSession::load(
     };
     std::vector<LTask> ltasks(desc.n_layer);
     uint32_t attn_idx = 0, conv_idx = 0;
-    const auto & hkv_arr = tg.arr_u32["lfm3.attention.head_count_kv"];
-    const auto & swa_arr = tg.arr_u32["lfm3.attention.sliding_window_pattern"];
+    size_t kv_off = 0;
 
     for (uint32_t il = 0; il < desc.n_layer; ++il) {
         auto & L = desc.layers[il];
         auto & T = ltasks[il];
         L.is_attn = hkv_arr[il] > 0 ? 1 : 0;
         L.is_swa  = swa_arr[il];
-        if (L.is_attn) L.attn_idx = attn_idx++; else L.conv_idx = conv_idx++;
+        if (L.is_attn) {
+            L.attn_idx = attn_idx++;
+            const bool use_ring = (L.is_swa != 0 && max_seq_len > swa_cap);
+            L.kv_cap  = use_ring ? swa_cap : max_seq_len;
+            L.kv_mask = use_ring ? (swa_cap - 1u) : 0u;
+            const size_t half_b = (size_t) L.kv_cap * 4 * 128 * sizeof(uint16_t);
+            L.va_k_cache = impl_->state_buf.dsp_va + kv_off;
+            kv_off += half_b;
+            L.va_v_cache = impl_->state_buf.dsp_va + kv_off;
+            kv_off += half_b;
+        } else {
+            L.conv_idx = conv_idx++;
+        }
 
         std::string pfx = "blk." + std::to_string(il) + ".";
         copy_f32_tg(pfx + "attn_norm.weight",           H, L.va_attn_norm);
@@ -688,8 +753,19 @@ bool Lfm3HtpSession::load(
     if (df.draft_vocab == 48000u && V > 48000u) {
         auto * d2t_ptr = reinterpret_cast<int32_t *>(df_alloc((size_t) df.draft_vocab * sizeof(int32_t), df.va_draft_d2t));
         memcpy(d2t_ptr, kLfm3D2t48k, 48000 * sizeof(int32_t));
-        d2t_ptr[47998] = 124900; // <|im_end|>
-        d2t_ptr[47999] = 124902; // </think>
+        // Ensure all ChatML & tool-calling special tokens are present in the 48k draft vocab
+        const int32_t specials[] = { 124899, 124900, 124901, 124902, 125019, 125020, 125021, 125022 };
+        uint32_t tail = 47999u;
+        for (int32_t sp : specials) {
+            if (sp < 0 || static_cast<uint32_t>(sp) >= V) continue;
+            bool found = false;
+            for (uint32_t i = 0; i < 48000u; ++i) {
+                if (d2t_ptr[i] == sp) { found = true; break; }
+            }
+            if (!found && tail > 47980u) {
+                d2t_ptr[tail--] = sp;
+            }
+        }
         uint8_t * p_dlm = df_alloc(q4_tiled_bytes(H, df.draft_vocab), df.va_draft_lm_head);
         quantize_q6k_rows_to_q4_0_tiled_parallel(raw_embd, d2t_ptr, df.draft_vocab, H, p_dlm);
         df.draft_lm_wtype = 2;
@@ -764,24 +840,38 @@ bool Lfm3HtpSession::load(
     loaded_ = true;
     auto t1 = std::chrono::steady_clock::now();
     __android_log_print(ANDROID_LOG_INFO, LFM3_TAG,
-            "LFM3_HTP_ENGINE_READY hvx=%u hmx=%u vtcm=%lluKB max_seq=%u draft_vocab=%u load=%.2fs",
-            n_hvx, n_hmx, (unsigned long long) (vtcm_sz / 1024), max_seq_len, df.draft_vocab,
-            std::chrono::duration<double>(t1 - t0).count());
+            "LFM3_HTP_ENGINE_READY hvx=%u hmx=%u vtcm=%lluKB max_seq=%u (full=%u swa=%u@%u kv=%.1fMB) draft_vocab=%u load=%.2fs",
+            n_hvx, n_hmx, (unsigned long long) (vtcm_sz / 1024), max_seq_len,
+            n_full_attn, n_swa_attn, eff_swa_cap, (double) (kv_bytes + df_kv_b) / (1024.0 * 1024.0),
+            df.draft_vocab, std::chrono::duration<double>(t1 - t0).count());
     return true;
 }
 
 bool Lfm3HtpSession::resetState() {
     if (!loaded_ || !impl_) return false;
     impl_->resident_tokens.clear();
+    impl_->ckpt_tokens.clear();
+    impl_->pending_restore_ckpt = false;
     return lfm3_htp_iface_reset_state(impl_->handle) == AEE_SUCCESS;
 }
 
-int Lfm3HtpSession::matchResidentPrefix(const int32_t * tokens, int n_tokens) const {
+int Lfm3HtpSession::matchResidentPrefix(const int32_t * tokens, int n_tokens) {
     if (!loaded_ || !impl_ || !tokens || n_tokens <= 0) return 0;
+    impl_->pending_restore_ckpt = false;
     const size_t r = impl_->resident_tokens.size();
-    if (r == 0 || static_cast<size_t>(n_tokens) <= r) return 0;
-    if (memcmp(tokens, impl_->resident_tokens.data(), r * sizeof(int32_t)) != 0) return 0;
-    return static_cast<int>(r);
+    if (r > 0 && static_cast<size_t>(n_tokens) > r &&
+        memcmp(tokens, impl_->resident_tokens.data(), r * sizeof(int32_t)) == 0) {
+        return static_cast<int>(r);
+    }
+    const size_t c = impl_->ckpt_tokens.size();
+    if (c > 0 && static_cast<size_t>(n_tokens) > c && r >= c &&
+        (r - c) < impl_->safe_rollback_limit &&
+        memcmp(tokens, impl_->ckpt_tokens.data(), c * sizeof(int32_t)) == 0) {
+        impl_->resident_tokens.resize(c);
+        impl_->pending_restore_ckpt = true;
+        return static_cast<int>(c);
+    }
+    return 0;
 }
 
 bool Lfm3HtpSession::prefillWithTaps(
@@ -793,18 +883,41 @@ bool Lfm3HtpSession::prefillWithTaps(
     if (!loaded_ || !impl_ || !tokens || n_tokens <= 0) return false;
     if (start_pos == 0) {
         impl_->resident_tokens.clear();
+        impl_->ckpt_tokens.clear();
+        impl_->pending_restore_ckpt = false;
     } else if (static_cast<size_t>(start_pos) != impl_->resident_tokens.size()) {
         // State position mismatch; clear resident tracking so we never falsely reuse.
         impl_->resident_tokens.clear();
+        impl_->ckpt_tokens.clear();
+        impl_->pending_restore_ckpt = false;
     }
+
+    // Snapshot conv_state right before trailing <think></think> (124901, 124902) when present,
+    // because multi-tool / multi-turn ChatML templates strip empty <think></think> from history.
+    int ckpt_rel = n_tokens;
+    if (n_tokens >= 3 && tokens[n_tokens - 2] == 124901 && tokens[n_tokens - 1] == 124902) {
+        ckpt_rel = n_tokens - 2;
+    }
+
     uint64 total_us = 0;
     int32 tok = -1;
     float ml = 0.0f;
     int offset = 0;
     while (offset < n_tokens) {
-        const int chunk = std::min<int>(n_tokens - offset, LFM3_PREFILL_MAX_BATCH);
+        int chunk = std::min<int>(n_tokens - offset, LFM3_PREFILL_MAX_BATCH);
+        if (offset < ckpt_rel && offset + chunk > ckpt_rel) {
+            chunk = ckpt_rel - offset;
+        }
         const bool is_last = (offset + chunk == n_tokens);
-        const uint32 flags = LFM3_FWD_FLAG_CAPTURE_TAPS | (is_last ? 0u : LFM3_FWD_FLAG_NO_LOGITS);
+        const bool do_save_ckpt = (offset + chunk == ckpt_rel);
+        uint32 flags = LFM3_FWD_FLAG_CAPTURE_TAPS | (is_last ? 0u : LFM3_FWD_FLAG_NO_LOGITS);
+        if (offset == 0 && impl_->pending_restore_ckpt) {
+            flags |= LFM3_FWD_FLAG_RESTORE_CONV_CKPT;
+            impl_->pending_restore_ckpt = false;
+        }
+        if (do_save_ckpt) {
+            flags |= LFM3_FWD_FLAG_SAVE_CONV_CKPT;
+        }
         uint64 us = 0;
         int err = lfm3_htp_iface_forward_tokens(
                 impl_->handle,
@@ -818,6 +931,8 @@ bool Lfm3HtpSession::prefillWithTaps(
         if (err != AEE_SUCCESS) {
             __android_log_print(ANDROID_LOG_ERROR, LFM3_TAG, "prefillWithTaps failed at off=%d: 0x%x", offset, err);
             impl_->resident_tokens.clear();
+            impl_->ckpt_tokens.clear();
+            impl_->pending_restore_ckpt = false;
             return false;
         }
         total_us += us;
@@ -825,6 +940,9 @@ bool Lfm3HtpSession::prefillWithTaps(
     }
     if (static_cast<size_t>(start_pos) == impl_->resident_tokens.size()) {
         impl_->resident_tokens.insert(impl_->resident_tokens.end(), tokens, tokens + n_tokens);
+        impl_->ckpt_tokens.assign(
+                impl_->resident_tokens.begin(),
+                impl_->resident_tokens.begin() + static_cast<ptrdiff_t>(start_pos + ckpt_rel));
     }
     out_token = tok;
     out_ms = (double) total_us / 1000.0;

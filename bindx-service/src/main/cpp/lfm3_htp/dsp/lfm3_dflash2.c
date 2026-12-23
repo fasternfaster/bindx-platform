@@ -686,6 +686,7 @@ struct attn_tree_args {
     uint32_t         M;
     uint32_t         cur_pos;
     uint32_t         max_seq_len;
+    uint32_t         kv_mask;
     uint32_t         H;
     uint32_t         n_head;
     uint32_t         n_head_kv;
@@ -706,13 +707,26 @@ static void attn_tree_prep_worker(const htp_thread_t * th, unsigned int n, unsig
     const HVX_Vector * vkw = (const HVX_Vector *) a->k_norm_w;
 
     if (a->vtcm_k && idx < a->n_head_kv && a->win_len > 0) {
-        const size_t copy_bytes = (size_t) a->win_len * D * sizeof(__fp16);
-        memcpy(a->vtcm_k + (size_t) idx * a->win_len * D,
-               a->k_cache + ((size_t) idx * a->max_seq_len + a->win_start) * D,
-               copy_bytes);
-        memcpy(a->vtcm_v + (size_t) idx * a->win_len * D,
-               a->v_cache + ((size_t) idx * a->max_seq_len + a->win_start) * D,
-               copy_bytes);
+        __fp16 * dst_k = a->vtcm_k + (size_t) idx * a->win_len * D;
+        __fp16 * dst_v = a->vtcm_v + (size_t) idx * a->win_len * D;
+        const __fp16 * src_k = a->k_cache + (size_t) idx * a->max_seq_len * D;
+        const __fp16 * src_v = a->v_cache + (size_t) idx * a->max_seq_len * D;
+        if (!a->kv_mask) {
+            const size_t copy_bytes = (size_t) a->win_len * D * sizeof(__fp16);
+            memcpy(dst_k, src_k + (size_t) a->win_start * D, copy_bytes);
+            memcpy(dst_v, src_v + (size_t) a->win_start * D, copy_bytes);
+        } else {
+            const uint32_t s0    = a->win_start & a->kv_mask;
+            const uint32_t first = (s0 + a->win_len > a->max_seq_len) ? (a->max_seq_len - s0) : a->win_len;
+            const size_t   b1    = (size_t) first * D * sizeof(__fp16);
+            memcpy(dst_k, src_k + (size_t) s0 * D, b1);
+            memcpy(dst_v, src_v + (size_t) s0 * D, b1);
+            if (first < a->win_len) {
+                const size_t b2 = (size_t) (a->win_len - first) * D * sizeof(__fp16);
+                memcpy(dst_k + (size_t) first * D, src_k, b2);
+                memcpy(dst_v + (size_t) first * D, src_v, b2);
+            }
+        }
     }
 
     for (uint32_t t = idx; t < a->M; t += n) {
@@ -931,6 +945,7 @@ struct df2_sel_args {
     int32_t                        anchor_tok;
     uint32_t                       n_pos;
     uint32_t                       rank;
+    float                          temp;
 };
 
 static float g_sel_succ[8][16][256] __attribute__((aligned(128)));
@@ -996,6 +1011,7 @@ static int df2_phase1_draft(
         int32_t anchor_tok,
         int32_t cur_pos,
         uint32_t tree_size,
+        float temp,
         bool use_w8a8) {
     const struct lfm3_model_desc *    d  = &rt->desc;
     const struct dflash2_model_desc * df = &rt->df2;
@@ -1113,6 +1129,7 @@ static int df2_phase1_draft(
             fa->n_head_kv   = df->n_head_kv;
             fa->qkv_stride  = QKV_D;
             fa->max_seq_len = d->max_seq_len;
+            fa->kv_mask     = 0u;
             fa->has_gate    = false;
             fa->tail_mode   = LFM3_FA_TAIL_SELF;
             fa->tree_k      = NULL;
@@ -1177,6 +1194,7 @@ static int df2_phase1_draft(
         .anchor_tok = anchor_tok,
         .n_pos      = B - 1,
         .rank       = df->selector_rank,
+        .temp       = temp,
     };
     work_queue_run(ctx->hvx_queue, df2_selector_worker, &sel_a, (int) ctx->n_hvx);
 
@@ -1341,7 +1359,11 @@ static int df2_phase2_verify(
             p_gemm += HAP_perf_get_time_us() - tg0;
 
             uint64_t ta0 = HAP_perf_get_time_us();
+            const uint32_t kv_cap  = (L->va_k_cache != 0 && L->kv_cap > 0) ? L->kv_cap : d->max_seq_len;
+            const uint32_t kv_mask = (L->va_k_cache != 0) ? L->kv_mask : 0u;
             const __fp16 * kv_base = (const __fp16 *) (uintptr_t) d->va_kv_cache + (size_t) L->attn_idx * kv_layer_elems;
+            const __fp16 * k_cache = (L->va_k_cache != 0) ? (const __fp16 *) (uintptr_t) L->va_k_cache : kv_base;
+            const __fp16 * v_cache = (L->va_v_cache != 0) ? (const __fp16 *) (uintptr_t) L->va_v_cache : (kv_base + (size_t) d->max_seq_len * KV_D);
             __fp16 * tkv_base      = (__fp16 *) (uintptr_t) df->va_tree_kv + (size_t) L->attn_idx * tree_kv_layer_elems;
 
             const uint32_t win_start = (L->is_swa && (uint32_t) cur_pos > d->n_swa) ? ((uint32_t) cur_pos - d->n_swa) : 0;
@@ -1360,8 +1382,8 @@ static int df2_phase2_verify(
                 .k_norm_w    = (const float *) (uintptr_t) L->va_k_norm,
                 .cos_tab     = L->is_swa ? &g_tgt_cos_swa[0][0] : &g_tgt_cos_full[0][0],
                 .sin_tab     = L->is_swa ? &g_tgt_sin_swa[0][0] : &g_tgt_sin_full[0][0],
-                .k_cache     = kv_base,
-                .v_cache     = kv_base + (size_t) d->max_seq_len * KV_D,
+                .k_cache     = k_cache,
+                .v_cache     = v_cache,
                 .vtcm_k      = vtcm_k,
                 .vtcm_v      = vtcm_v,
                 .win_start   = win_start,
@@ -1373,7 +1395,8 @@ static int df2_phase2_verify(
                 .anc_mask    = g_tree.anc_mask,
                 .M           = M,
                 .cur_pos     = (uint32_t) cur_pos,
-                .max_seq_len = d->max_seq_len,
+                .max_seq_len = kv_cap,
+                .kv_mask     = kv_mask,
                 .H           = H,
                 .n_head      = d->n_head,
                 .n_head_kv   = d->n_head_kv,
@@ -1387,15 +1410,16 @@ static int df2_phase2_verify(
             if (use_ver_hmx_fa) {
                 struct lfm3_hmx_fa_ctx * fa = &g_df2_hmx_fa;
                 fa->qkv         = bcx_ptr;
-                fa->k_cache     = kv_base;
-                fa->v_cache     = kv_base + (size_t) d->max_seq_len * KV_D;
+                fa->k_cache     = k_cache;
+                fa->v_cache     = v_cache;
                 fa->attn_out    = tmp_ptr;
                 fa->m           = M;
                 fa->n_embd      = H;
                 fa->n_head      = d->n_head;
                 fa->n_head_kv   = d->n_head_kv;
                 fa->qkv_stride  = QKV_D;
-                fa->max_seq_len = d->max_seq_len;
+                fa->max_seq_len = kv_cap;
+                fa->kv_mask     = kv_mask;
                 fa->has_gate    = true;
                 fa->tail_mode   = LFM3_FA_TAIL_TREE;
                 fa->tree_k      = tkv_base;
@@ -1600,8 +1624,27 @@ static int df2_phase3_commit(
                 }
             }
             if (two_stage_rescore) {
-                struct q6k_rescore_args ra = { embd_raw, h_node, tk_ids, tk_vals, (uint32_t) K, H, q6_row_bytes };
+                // Partition candidates within (max_q4 - margin) to the front so low-temp
+                // sampling only rescores tokens that carry non-negligible probability mass.
+                float max_q4 = tk_vals[0];
+                for (int k = 1; k < K; ++k) if (tk_vals[k] > max_q4) max_q4 = tk_vals[k];
+                const float margin = (temp <= 0.25f) ? 3.5f : 8.0f;
+                const float cutoff = max_q4 - margin;
+                int n_rescore = 0;
+                for (int k = 0; k < K; ++k) {
+                    if (tk_vals[k] >= cutoff) {
+                        if (k != n_rescore) {
+                            float tv = tk_vals[n_rescore]; tk_vals[n_rescore] = tk_vals[k]; tk_vals[k] = tv;
+                            int32_t ti = tk_ids[n_rescore]; tk_ids[n_rescore] = tk_ids[k]; tk_ids[k] = ti;
+                        }
+                        n_rescore++;
+                    }
+                }
+                if (n_rescore < 8 && K >= 8) n_rescore = 8;
+                if (n_rescore > K) n_rescore = K;
+                struct q6k_rescore_args ra = { embd_raw, h_node, tk_ids, tk_vals, (uint32_t) n_rescore, H, q6_row_bytes };
                 work_queue_run(ctx->hvx_queue, q6k_rescore_worker, &ra, (int) ctx->n_hvx);
+                for (int k = n_rescore; k < K; ++k) tk_vals[k] = -1e30f;
             }
             float max_l = tk_vals[0];
             for (int k = 1; k < K; ++k) if (tk_vals[k] > max_l) max_l = tk_vals[k];
@@ -1660,26 +1703,32 @@ static int df2_phase3_commit(
         }
     }
 
-    // Head-major kv_commit: [n_head_kv][max_seq_len][D]
+    // Head-major kv_commit: [n_head_kv][kv_cap][D] (supports SWA ring-buffer)
     const size_t kv_layer_elems      = (size_t) 2 * d->max_seq_len * KV_D;
     const size_t tree_kv_layer_elems = (size_t) 2 * LFM3_MAX_BATCH * KV_D;
     const uint32_t D = d->head_dim;
-    for (uint32_t ai = 0; ai < d->n_attn_layers; ++ai) {
+    for (uint32_t il = 0; il < d->n_layer; ++il) {
+        const struct lfm3_layer_desc * L = &d->layers[il];
+        if (!L->is_attn) continue;
+        const uint32_t ai      = L->attn_idx;
+        const uint32_t kv_cap  = (L->va_k_cache != 0 && L->kv_cap > 0) ? L->kv_cap : d->max_seq_len;
+        const uint32_t kv_mask = (L->va_k_cache != 0) ? L->kv_mask : 0u;
         __fp16 * kv_base       = (__fp16 *) (uintptr_t) d->va_kv_cache + (size_t) ai * kv_layer_elems;
-        __fp16 * k_cache       = kv_base;
-        __fp16 * v_cache       = kv_base + (size_t) d->max_seq_len * KV_D;
+        __fp16 * k_cache       = (L->va_k_cache != 0) ? (__fp16 *) (uintptr_t) L->va_k_cache : kv_base;
+        __fp16 * v_cache       = (L->va_v_cache != 0) ? (__fp16 *) (uintptr_t) L->va_v_cache : (kv_base + (size_t) d->max_seq_len * KV_D);
         const __fp16 * tk_base = (const __fp16 *) (uintptr_t) df->va_tree_kv + (size_t) ai * tree_kv_layer_elems;
         const __fp16 * tv_base = tk_base + (size_t) LFM3_MAX_BATCH * KV_D;
         for (uint32_t hkv = 0; hkv < d->n_head_kv; ++hkv) {
-            __fp16 * kh = k_cache + (size_t) hkv * d->max_seq_len * D;
-            __fp16 * vh = v_cache + (size_t) hkv * d->max_seq_len * D;
+            __fp16 * kh = k_cache + (size_t) hkv * kv_cap * D;
+            __fp16 * vh = v_cache + (size_t) hkv * kv_cap * D;
             const __fp16 * tkh = tk_base + (size_t) hkv * LFM3_MAX_BATCH * D;
             const __fp16 * tvh = tv_base + (size_t) hkv * LFM3_MAX_BATCH * D;
             for (uint32_t k = 0; k < n_path; ++k) {
                 const uint32_t nid = (uint32_t) path[k];
                 const uint32_t dst_pos = (uint32_t) cur_pos + k;
-                memcpy(kh + (size_t) dst_pos * D, tkh + (size_t) nid * D, (size_t) D * sizeof(__fp16));
-                memcpy(vh + (size_t) dst_pos * D, tvh + (size_t) nid * D, (size_t) D * sizeof(__fp16));
+                const uint32_t slot = kv_mask ? (dst_pos & kv_mask) : dst_pos;
+                memcpy(kh + (size_t) slot * D, tkh + (size_t) nid * D, (size_t) D * sizeof(__fp16));
+                memcpy(vh + (size_t) slot * D, tvh + (size_t) nid * D, (size_t) D * sizeof(__fp16));
             }
         }
     }
@@ -1726,7 +1775,7 @@ int lfm3_df2_spec_step(
     const bool use_w8a8 = (flags & LFM3_FWD_FLAG_USE_F16_HMX) == 0;
 
     uint64_t t0 = HAP_perf_get_time_us();
-    if (df2_phase1_draft(ctx, rt, anchor_tok, cur_pos, tree_size, use_w8a8) != 0) return -1;
+    if (df2_phase1_draft(ctx, rt, anchor_tok, cur_pos, tree_size, temp, use_w8a8) != 0) return -1;
     uint64_t t1 = HAP_perf_get_time_us();
     if (df2_phase2_verify(ctx, rt, cur_pos, use_w8a8) != 0) return -1;
     uint64_t t2 = HAP_perf_get_time_us();

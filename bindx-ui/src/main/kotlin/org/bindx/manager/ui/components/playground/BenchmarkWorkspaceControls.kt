@@ -44,6 +44,7 @@ internal fun BenchmarkRunRowButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val contentColor = if (enabled) color else color.copy(alpha = 0.38f)
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
@@ -52,11 +53,11 @@ internal fun BenchmarkRunRowButton(
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
         modifier = modifier,
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(13.dp))
         Spacer(modifier = Modifier.width(3.dp))
         Text(
             label,
-            color = color,
+            color = contentColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,

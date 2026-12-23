@@ -89,7 +89,8 @@ struct lfm3_hmx_fa_ctx {
     uint32_t       n_head_kv;
     uint32_t       gqa;
     uint32_t       qkv_stride;
-    uint32_t       max_seq_len;
+    uint32_t       max_seq_len;   // KV stride per head (full max_seq_len or SWA ring kv_cap)
+    uint32_t       kv_mask;       // 0 for linear KV, or (kv_cap - 1) for power-of-2 ring KV
     uint32_t       hkv;
     uint32_t       n_rows_g;
     uint32_t       n_row_tiles;
@@ -188,13 +189,24 @@ static void lfm3_hmx_fa_kv_prep_worker(const htp_thread_t * th, unsigned int n, 
     for (uint32_t ct = i; ct < fa->n_col_tiles; ct += n) {
         const uint32_t r_start = ct * HMX_FP16_TILE_N_ROWS;
         const uint32_t valid   = (fa->b_cnt - r_start < 32u) ? (fa->b_cnt - r_start) : 32u;
-        const size_t   bytes   = (size_t) valid * LFM3_FA_D * sizeof(__fp16);
-        memcpy(fa->vtcm_k_raw + (size_t) r_start * LFM3_FA_D,
-               kc_head + (size_t) (fa->kp0 + r_start) * LFM3_FA_D,
-               bytes);
-        memcpy(fa->vtcm_v_raw + (size_t) r_start * LFM3_FA_D,
-               vc_head + (size_t) (fa->kp0 + r_start) * LFM3_FA_D,
-               bytes);
+        __fp16 * dst_k = fa->vtcm_k_raw + (size_t) r_start * LFM3_FA_D;
+        __fp16 * dst_v = fa->vtcm_v_raw + (size_t) r_start * LFM3_FA_D;
+        if (!fa->kv_mask) {
+            const size_t bytes = (size_t) valid * LFM3_FA_D * sizeof(__fp16);
+            memcpy(dst_k, kc_head + (size_t) (fa->kp0 + r_start) * LFM3_FA_D, bytes);
+            memcpy(dst_v, vc_head + (size_t) (fa->kp0 + r_start) * LFM3_FA_D, bytes);
+        } else {
+            const uint32_t s0    = (fa->kp0 + r_start) & fa->kv_mask;
+            const uint32_t first = (s0 + valid > fa->max_seq_len) ? (fa->max_seq_len - s0) : valid;
+            const size_t   b1    = (size_t) first * LFM3_FA_D * sizeof(__fp16);
+            memcpy(dst_k, kc_head + (size_t) s0 * LFM3_FA_D, b1);
+            memcpy(dst_v, vc_head + (size_t) s0 * LFM3_FA_D, b1);
+            if (first < valid) {
+                const size_t b2 = (size_t) (valid - first) * LFM3_FA_D * sizeof(__fp16);
+                memcpy(dst_k + (size_t) first * LFM3_FA_D, kc_head, b2);
+                memcpy(dst_v + (size_t) first * LFM3_FA_D, vc_head, b2);
+            }
+        }
         if (valid < 32u) {
             const size_t pad_b = (size_t) (32u - valid) * LFM3_FA_D * sizeof(__fp16);
             memset(fa->vtcm_k_raw + (size_t) (r_start + valid) * LFM3_FA_D, 0, pad_b);

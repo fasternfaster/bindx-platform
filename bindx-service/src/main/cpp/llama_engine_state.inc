@@ -668,6 +668,20 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
 // exclusively or g_live_mutex: the worker takes those locks per window, and joining while holding them deadlocks.
 static void live_asr_join_worker();
 
+static bool ensure_llama_ctx_locked() {
+    if (g_active.ctx != nullptr) return true;
+    if (g_active.model == nullptr) return false;
+    g_active.ctx = llama_init_from_model(g_active.model, g_active.ctx_params);
+    if (g_active.ctx == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Lazy llama_init_from_model failed on fallback");
+        return false;
+    }
+    ledger_set_context("chat", measure_llama_context(g_active.ctx, g_active.n_threads, false), g_active.size);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Lazily recreated llama.cpp context (n_ctx=%u) for fallback",
+                        (unsigned) llama_n_ctx(g_active.ctx));
+    return true;
+}
+
 static void unload_locked() {
     if (g_active.mtmd != nullptr) {
         mtmd_free(g_active.mtmd);

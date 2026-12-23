@@ -48,6 +48,10 @@ int lfm3_rt_load(struct lfm3_runtime * rt, const struct lfm3_model_desc * desc) 
         free(rt->conv_w_t);
         rt->conv_w_t = NULL;
     }
+    if (rt->conv_ckpt) {
+        free(rt->conv_ckpt);
+        rt->conv_ckpt = NULL;
+    }
     memset(rt, 0, sizeof(*rt));
     rt->desc = *desc;
 
@@ -76,6 +80,13 @@ int lfm3_rt_load(struct lfm3_runtime * rt, const struct lfm3_model_desc * desc) 
                         dst[(size_t) k * desc->n_embd + c] = src[(size_t) c * desc->l_cache + k];
                     }
                 }
+            }
+        }
+        if (desc->l_cache > 1) {
+            rt->conv_ckpt_bytes = (size_t) desc->n_conv_layers * desc->n_embd * (desc->l_cache - 1) * sizeof(float);
+            rt->conv_ckpt = (float *) memalign(128, rt->conv_ckpt_bytes);
+            if (rt->conv_ckpt) {
+                memset(rt->conv_ckpt, 0, rt->conv_ckpt_bytes);
             }
         }
     }
@@ -317,6 +328,7 @@ struct attn_args {
     uint32_t      m;
     uint32_t      start_pos;
     uint32_t      max_seq_len;
+    uint32_t      kv_mask;
     uint32_t      n_embd;
     uint32_t      n_head;
     uint32_t      n_head_kv;
@@ -374,8 +386,9 @@ static void attn_prep_kv_and_q_worker(const htp_thread_t * th, unsigned int n, u
                 k[i]        = x0 * cos_t[i] - x1 * sin_t[i];
                 k[i + half] = x0 * sin_t[i] + x1 * cos_t[i];
             }
-            __fp16 * kc_h = a->k_cache + ((size_t) h * a->max_seq_len + pos) * D;
-            __fp16 * vc_h = a->v_cache + ((size_t) h * a->max_seq_len + pos) * D;
+            const uint32_t slot = a->kv_mask ? (pos & a->kv_mask) : pos;
+            __fp16 * kc_h = a->k_cache + ((size_t) h * a->max_seq_len + slot) * D;
+            __fp16 * vc_h = a->v_cache + ((size_t) h * a->max_seq_len + slot) * D;
             for (uint32_t d = 0; d < D; ++d) {
                 kc_h[d] = (__fp16) k[d];
                 vc_h[d] = (__fp16) v[d];
@@ -469,13 +482,26 @@ static void attn_vtcm_mirror_worker(const htp_thread_t * th, unsigned int n, uns
     const struct attn_args * a = (const struct attn_args *) data;
     if (!a->vtcm_k || idx >= a->n_head_kv || a->win_len == 0) return;
     const uint32_t D = a->head_dim;
-    const size_t copy_bytes = (size_t) a->win_len * D * sizeof(__fp16);
-    memcpy(a->vtcm_k + (size_t) idx * a->win_len * D,
-           a->k_cache + ((size_t) idx * a->max_seq_len + a->win_start) * D,
-           copy_bytes);
-    memcpy(a->vtcm_v + (size_t) idx * a->win_len * D,
-           a->v_cache + ((size_t) idx * a->max_seq_len + a->win_start) * D,
-           copy_bytes);
+    __fp16 * dst_k = a->vtcm_k + (size_t) idx * a->win_len * D;
+    __fp16 * dst_v = a->vtcm_v + (size_t) idx * a->win_len * D;
+    const __fp16 * src_k = a->k_cache + (size_t) idx * a->max_seq_len * D;
+    const __fp16 * src_v = a->v_cache + (size_t) idx * a->max_seq_len * D;
+    if (!a->kv_mask) {
+        const size_t copy_bytes = (size_t) a->win_len * D * sizeof(__fp16);
+        memcpy(dst_k, src_k + (size_t) a->win_start * D, copy_bytes);
+        memcpy(dst_v, src_v + (size_t) a->win_start * D, copy_bytes);
+    } else {
+        const uint32_t s0    = a->win_start & a->kv_mask;
+        const uint32_t first = (s0 + a->win_len > a->max_seq_len) ? (a->max_seq_len - s0) : a->win_len;
+        const size_t   b1    = (size_t) first * D * sizeof(__fp16);
+        memcpy(dst_k, src_k + (size_t) s0 * D, b1);
+        memcpy(dst_v, src_v + (size_t) s0 * D, b1);
+        if (first < a->win_len) {
+            const size_t b2 = (size_t) (a->win_len - first) * D * sizeof(__fp16);
+            memcpy(dst_k + (size_t) first * D, src_k, b2);
+            memcpy(dst_v + (size_t) first * D, src_v, b2);
+        }
+    }
 }
 
 static void attn_sdpa_worker(const htp_thread_t * th, unsigned int n, unsigned int i, void * data) {
@@ -704,6 +730,10 @@ int lfm3_rt_forward(
     const uint32_t QKV_D = H + 2 * KV_D + 32; // fused Q(2048)+K(512)+V(512)+Gate(16+16pad)
     const bool use_w8a8 = (flags & LFM3_FWD_FLAG_USE_F16_HMX) == 0;
 
+    if ((flags & LFM3_FWD_FLAG_RESTORE_CONV_CKPT) && rt->conv_ckpt && d->va_conv_state && rt->conv_ckpt_bytes > 0) {
+        memcpy((void *) (uintptr_t) d->va_conv_state, rt->conv_ckpt, rt->conv_ckpt_bytes);
+    }
+
     // Partition scratch buffer with FIXED offsets (sized for LFM3_PREFILL_MAX_BATCH)
     // so CPU-written buffers (h, h_norm, tmp) NEVER overlap DMA-written buffers (op_out, bcx, ffn, logits)!
     uint64_t sc = d->va_scratch;
@@ -799,9 +829,11 @@ int lfm3_rt_forward(
             }
             dcache_inv(bcx_ptr, (size_t) M * QKV_D * sizeof(float));
 
+            const uint32_t kv_cap  = (L->va_k_cache != 0 && L->kv_cap > 0) ? L->kv_cap : d->max_seq_len;
+            const uint32_t kv_mask = (L->va_k_cache != 0) ? L->kv_mask : 0u;
             __fp16 * kv_base = (__fp16 *) (uintptr_t) d->va_kv_cache + (size_t) L->attn_idx * kv_layer_elems;
-            __fp16 * k_cache = kv_base;
-            __fp16 * v_cache = kv_base + (size_t) d->max_seq_len * KV_D;
+            __fp16 * k_cache = (L->va_k_cache != 0) ? (__fp16 *) (uintptr_t) L->va_k_cache : kv_base;
+            __fp16 * v_cache = (L->va_v_cache != 0) ? (__fp16 *) (uintptr_t) L->va_v_cache : (kv_base + (size_t) d->max_seq_len * KV_D);
 
             const uint32_t win_start = (L->is_swa && (uint32_t) start_pos >= d->n_swa) ? ((uint32_t) start_pos - d->n_swa + 1) : 0;
             const uint32_t win_end   = (uint32_t) start_pos + M;
@@ -827,7 +859,8 @@ int lfm3_rt_forward(
                 .attn_out    = tmp_ptr,
                 .m           = M,
                 .start_pos   = (uint32_t) start_pos,
-                .max_seq_len = d->max_seq_len,
+                .max_seq_len = kv_cap,
+                .kv_mask     = kv_mask,
                 .n_embd      = H,
                 .n_head      = d->n_head,
                 .n_head_kv   = d->n_head_kv,
@@ -849,7 +882,8 @@ int lfm3_rt_forward(
                 fa->n_head      = d->n_head;
                 fa->n_head_kv   = d->n_head_kv;
                 fa->qkv_stride  = QKV_D;
-                fa->max_seq_len = d->max_seq_len;
+                fa->max_seq_len = kv_cap;
+                fa->kv_mask     = kv_mask;
                 fa->has_gate    = true;
                 fa->tail_mode   = LFM3_FA_TAIL_NONE;
                 fa->tree_k      = NULL;
@@ -901,6 +935,11 @@ int lfm3_rt_forward(
         // Post-FFN RMSNorm + residual add: h += RMSNorm(op_out, post_ffn_norm)
         run_post_norm_add(ctx, h_ptr, op_out_ptr, (const float *) (uintptr_t) L->va_post_ffn_norm, M, H, d->rms_eps);
         dcache_flush(h_ptr, (size_t) M * H * sizeof(float));
+    }
+
+    // Snapshot short-conv state at prompt boundary for multi-turn / tool-loop prefix reuse
+    if ((flags & LFM3_FWD_FLAG_SAVE_CONV_CKPT) && rt->conv_ckpt && d->va_conv_state && rt->conv_ckpt_bytes > 0) {
+        memcpy(rt->conv_ckpt, (const void *) (uintptr_t) d->va_conv_state, rt->conv_ckpt_bytes);
     }
 
     // If capturing taps for DFlash2, inject them into DFlash2 KV cache right now

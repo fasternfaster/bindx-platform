@@ -313,7 +313,11 @@ internal class WorkerTextTurn(
             val actualBackend = when {
                 activeTensorFold != null -> activeTensorFold.getActiveBackendName()
                 activeLiteRt != null -> activeLiteRt.getActiveBackendName()
-                activeLlama != null -> if (spec.acceleration == AccelerationPreference.PREFER_GPU.name) "Qualcomm Adreno GPU" else "CPU"
+                activeLlama != null -> when (spec.acceleration) {
+                    AccelerationPreference.PREFER_GPU.name -> "Qualcomm Adreno GPU"
+                    AccelerationPreference.PREFER_NPU.name -> "Qualcomm Hexagon NPU"
+                    else -> "CPU"
+                }
                 else -> ""
             }
             if (spec.requiredTier.isNotEmpty()) {
