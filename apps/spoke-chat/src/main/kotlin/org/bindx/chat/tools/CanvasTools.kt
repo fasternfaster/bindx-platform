@@ -21,12 +21,14 @@ internal object CanvasTools {
     const val NO_SESSION = "Canvas is not available in this chat."
     const val WRITE_CAP = 64_000
 
-    fun promptNote(session: CanvasSession?): String {
+    fun promptNote(session: CanvasSession?, writeDeferred: Boolean = false): String {
         val active = session?.activeContextLine()
-        return if (active != null) {
-            active
-        } else {
-            "Use canvas_write to create index.html for interactive HTML/CSS/JS demos instead of pasting full HTML in chat."
+        return when {
+            active != null -> active
+            writeDeferred ->
+                "For interactive HTML/CSS/JS demos, call load_tools(query=\"canvas\") to load the canvas tool instead of pasting full HTML in chat."
+            else ->
+                "Use canvas_write to create index.html for interactive HTML/CSS/JS demos instead of pasting full HTML in chat."
         }
     }
 

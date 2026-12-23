@@ -53,8 +53,8 @@ internal object ToolDiscovery {
     val LOAD_TOOLS_TOOL: DynamicTool = DynamicTool(
         functionName = LOAD_TOOLS_FUNCTION_NAME,
         title = "Load tools",
-        modelDescription = "Load full parameter schemas and usage rules for one or more additional enabled tools before calling them.",
-        parametersJson = """{"type":"object","properties":{"names":{"type":"array","items":{"type":"string"},"description":"Exact tool names from the additional tools list."},"query":{"type":"string","description":"Optional keyword to search additional tools by name or purpose."}}}""",
+        modelDescription = "Load full parameter schemas for deferred tools. Always call this before invoking any deferred tool so you have its exact required parameter names.",
+        parametersJson = """{"type":"object","properties":{"names":{"type":"array","items":{"type":"string"},"description":"Exact tool names from the deferred tools list."},"query":{"type":"string","description":"Optional keyword to search deferred tools by name or purpose."}}}""",
         leavesPhone = false,
     )
 
@@ -134,6 +134,9 @@ internal object ToolDiscovery {
     }
 
     fun catalogLine(tool: OfferedTool): String {
+        if (tool.functionName == SpokeTools.CANVAS_WRITE.functionName) {
+            return "- Interactive HTML canvas: create/replace chat canvas index.html (call load_tools(query=\"canvas\"))"
+        }
         val raw = tool.modelDescription.trim().replace('\n', ' ')
         val firstSentence = raw.substringBefore(". ").trim().trimEnd('.')
         val hint = if (firstSentence.length <= MAX_HINT_CHARS) {
@@ -150,7 +153,7 @@ internal object ToolDiscovery {
     fun buildCatalogPrompt(deferred: List<OfferedTool>): String {
         if (deferred.isEmpty()) return ""
         val sb = StringBuilder()
-        sb.append("Additional enabled tools (call load_tools with exact names before calling them):")
+        sb.append("Deferred tools (schemas not loaded yet). Do NOT call these directly; first call load_tools(names=[\"...\"]) or load_tools(query=\"...\") to load their parameters:")
         val shown = deferred.take(MAX_CATALOG_LINES)
         for (tool in shown) {
             sb.append('\n').append(catalogLine(tool))
@@ -200,7 +203,16 @@ internal object ToolDiscovery {
             if (found != null) {
                 matched[found.functionName] = found
             } else {
-                missing.add(name)
+                val lower = name.lowercase()
+                val aliasMatches = deferredTools.filter {
+                    it.title.equals(name, ignoreCase = true) ||
+                        it.functionName.lowercase().startsWith("${lower}_")
+                }
+                if (aliasMatches.isNotEmpty()) {
+                    for (tool in aliasMatches) matched[tool.functionName] = tool
+                } else {
+                    missing.add(name)
+                }
             }
         }
         if (query.isNotEmpty()) {

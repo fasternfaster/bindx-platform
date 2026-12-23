@@ -50,6 +50,32 @@ class ToolDiscoveryTest {
         assertTrue(part.deferredTools.any { it.functionName == SpokeTools.SEARCH_CALENDAR.functionName })
         assertTrue(part.catalogPrompt.contains("search_calendar"))
         assertTrue(part.catalogPrompt.contains("load_tools"))
+        assertTrue(part.catalogPrompt.contains("Do NOT call these directly"))
+    }
+
+    @Test
+    fun deferredCanvasCatalogHidesFunctionNameAndLoadsByQueryOrAlias() {
+        val catalog = ToolDiscovery.buildCatalogPrompt(listOf(SpokeTools.CANVAS_WRITE))
+        assertFalse(catalog.contains("canvas_write"))
+        assertTrue(catalog.contains("""load_tools(query="canvas")"""))
+
+        val byQueryUnlocked = LinkedHashSet<String>()
+        val byQuery = ToolDiscovery.executeLoadTools(
+            argumentsJson = """{"query":"canvas"}""",
+            deferredTools = listOf(SpokeTools.CANVAS_WRITE),
+            unlockedOut = byQueryUnlocked,
+        )
+        assertFalse(byQuery.error)
+        assertTrue("canvas_write" in byQueryUnlocked)
+
+        val byAliasUnlocked = LinkedHashSet<String>()
+        val byAlias = ToolDiscovery.executeLoadTools(
+            argumentsJson = """{"names":["canvas"]}""",
+            deferredTools = listOf(SpokeTools.CANVAS_WRITE),
+            unlockedOut = byAliasUnlocked,
+        )
+        assertFalse(byAlias.error)
+        assertTrue("canvas_write" in byAliasUnlocked)
     }
 
     @Test

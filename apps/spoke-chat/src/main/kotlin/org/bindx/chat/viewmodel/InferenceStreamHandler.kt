@@ -436,8 +436,13 @@ internal class InferenceStream(
         } else {
             ""
         }
-        val canvasNote = if (!isImageGen && offeredTools.any { it.functionName == SpokeTools.CANVAS_WRITE.functionName }) {
-            org.bindx.chat.tools.CanvasTools.promptNote(canvasSession)
+        val canvasWriteOffered = offeredTools.any { it.functionName == SpokeTools.CANVAS_WRITE.functionName }
+        val canvasWriteDeferred = deferredTools.any { it.functionName == SpokeTools.CANVAS_WRITE.functionName }
+        val canvasNote = if (!isImageGen && (canvasWriteOffered || canvasWriteDeferred)) {
+            org.bindx.chat.tools.CanvasTools.promptNote(
+                session = canvasSession,
+                writeDeferred = canvasWriteDeferred && !canvasWriteOffered,
+            )
         } else {
             ""
         }

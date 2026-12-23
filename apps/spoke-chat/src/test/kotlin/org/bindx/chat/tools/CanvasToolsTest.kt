@@ -278,6 +278,25 @@ class CanvasToolsTest {
     }
 
     @Test
+    fun promptNoteInstructsLoadToolsWhenCanvasWriteIsDeferred() {
+        val deferredEmpty = CanvasTools.promptNote(session = null, writeDeferred = true)
+        assertTrue(deferredEmpty.contains("""load_tools(query="canvas")"""))
+        assertFalse(deferredEmpty.contains("canvas_write"))
+
+        val eagerEmpty = CanvasTools.promptNote(session = null, writeDeferred = false)
+        assertFalse(eagerEmpty.contains("load_tools"))
+        assertTrue(eagerEmpty.contains("canvas_write"))
+
+        val session = CanvasSession("chat-note-1")
+        session.beginTurn()
+        session.writeDraft("<h1>Hi</h1>")
+        session.commitTurn("msg-1")
+        val deferredActive = CanvasTools.promptNote(session = session, writeDeferred = true)
+        assertTrue(deferredActive.contains("Active canvas (v1)"))
+        assertFalse(deferredActive.contains("load_tools"))
+    }
+
+    @Test
     fun branchingMidConversationForksFromBranchAncestorOnly() {
         val session = CanvasSession("chat-branch-mid")
         // Shared trunk: Turn 1 -> v1, Turn 2 -> v2
