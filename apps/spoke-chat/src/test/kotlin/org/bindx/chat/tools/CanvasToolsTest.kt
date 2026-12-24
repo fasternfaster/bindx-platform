@@ -280,8 +280,7 @@ class CanvasToolsTest {
     @Test
     fun promptNoteInstructsLoadToolsWhenCanvasWriteIsDeferred() {
         val deferredEmpty = CanvasTools.promptNote(session = null, writeDeferred = true)
-        assertTrue(deferredEmpty.contains("""load_tools(query="canvas")"""))
-        assertFalse(deferredEmpty.contains("canvas_write"))
+        assertEquals("", deferredEmpty)
 
         val eagerEmpty = CanvasTools.promptNote(session = null, writeDeferred = false)
         assertFalse(eagerEmpty.contains("load_tools"))

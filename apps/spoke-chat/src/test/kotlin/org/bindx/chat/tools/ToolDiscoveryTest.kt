@@ -48,16 +48,21 @@ class ToolDiscoveryTest {
         assertTrue(part.eagerTools.any { it.functionName == ToolDiscovery.LOAD_TOOLS_FUNCTION_NAME })
         assertFalse(part.eagerTools.any { it.functionName == SpokeTools.SEARCH_CALENDAR.functionName })
         assertTrue(part.deferredTools.any { it.functionName == SpokeTools.SEARCH_CALENDAR.functionName })
-        assertTrue(part.catalogPrompt.contains("search_calendar"))
-        assertTrue(part.catalogPrompt.contains("load_tools"))
-        assertTrue(part.catalogPrompt.contains("Do NOT call these directly"))
+        assertTrue(part.catalogPrompt.contains("Deferred tools (load via load_tools first):"))
+        assertTrue(part.catalogPrompt.contains("- memory: user facts"))
+        assertTrue(part.catalogPrompt.contains("- clipboard"))
+        assertTrue(part.catalogPrompt.contains("- search_calendar: title, venue, dates"))
+        assertFalse(part.catalogPrompt.contains("remember"))
+        assertFalse(part.catalogPrompt.contains("forget"))
+        assertFalse(part.catalogPrompt.contains("read_clipboard"))
+        assertFalse(part.catalogPrompt.contains("write_clipboard"))
     }
 
     @Test
     fun deferredCanvasCatalogHidesFunctionNameAndLoadsByQueryOrAlias() {
         val catalog = ToolDiscovery.buildCatalogPrompt(listOf(SpokeTools.CANVAS_WRITE))
         assertFalse(catalog.contains("canvas_write"))
-        assertTrue(catalog.contains("""load_tools(query="canvas")"""))
+        assertTrue(catalog.contains("- canvas: live HTML/CSS/JS preview, prefer over pasting HTML"))
 
         val byQueryUnlocked = LinkedHashSet<String>()
         val byQuery = ToolDiscovery.executeLoadTools(
@@ -76,6 +81,102 @@ class ToolDiscoveryTest {
         )
         assertFalse(byAlias.error)
         assertTrue("canvas_write" in byAliasUnlocked)
+    }
+
+    @Test
+    fun groupedBundlesCollapseWhenMultipleEnabledAndLoadOnlyEnabledMembers() {
+        val deferred = listOf(
+            SpokeTools.REMEMBER,
+            SpokeTools.RECALL_ALL,
+            SpokeTools.READ_CLIPBOARD,
+            SpokeTools.WRITE_CLIPBOARD,
+            SpokeTools.LIST_FOLDER,
+            SpokeTools.READ_FILE,
+        )
+        val catalog = ToolDiscovery.buildCatalogPrompt(deferred)
+        assertTrue(catalog.contains("- memory: user facts"))
+        assertTrue(catalog.contains("- clipboard"))
+        assertTrue(catalog.contains("- files"))
+        assertFalse(catalog.contains("remember"))
+        assertFalse(catalog.contains("recall_all"))
+        assertFalse(catalog.contains("read_clipboard"))
+        assertFalse(catalog.contains("list_folder"))
+
+        val memUnlocked = LinkedHashSet<String>()
+        val memRes = ToolDiscovery.executeLoadTools(
+            argumentsJson = """{"names":["memory"]}""",
+            deferredTools = deferred,
+            unlockedOut = memUnlocked,
+        )
+        assertFalse(memRes.error)
+        assertEquals(setOf("remember", "recall_all"), memUnlocked)
+
+        val clipUnlocked = LinkedHashSet<String>()
+        val clipRes = ToolDiscovery.executeLoadTools(
+            argumentsJson = """{"names":["clipboard"]}""",
+            deferredTools = deferred,
+            unlockedOut = clipUnlocked,
+        )
+        assertFalse(clipRes.error)
+        assertEquals(setOf("read_clipboard", "write_clipboard"), clipUnlocked)
+
+        val filesUnlocked = LinkedHashSet<String>()
+        val filesRes = ToolDiscovery.executeLoadTools(
+            argumentsJson = """{"query":"workspace"}""",
+            deferredTools = deferred,
+            unlockedOut = filesUnlocked,
+        )
+        assertFalse(filesRes.error)
+        assertEquals(setOf("list_folder", "read_file"), filesUnlocked)
+    }
+
+    @Test
+    fun singleMemberInGroupFallsBackToIndividualToolLine() {
+        val deferred = listOf(
+            SpokeTools.READ_CLIPBOARD,
+            SpokeTools.READ_FILE,
+        )
+        val catalog = ToolDiscovery.buildCatalogPrompt(deferred)
+        assertTrue(catalog.contains("- read_clipboard"))
+        assertTrue(catalog.contains("- read_file"))
+        assertFalse(catalog.contains("- clipboard"))
+        assertFalse(catalog.contains("- files"))
+    }
+
+    @Test
+    fun builtInDeferredToolsNeverTruncateWithEllipsis() {
+        val builtIns = SpokeTools.CATALOG.filter { ToolDiscovery.isDeferredCandidate(it) } +
+            listOf(
+                SpokeSkills.defaultGuideSkill(),
+                SpokeSkills.defaultSettingsSkill(),
+                SpokeSkills.defaultImagePromptSkill(),
+            ).mapNotNull { SpokeSkills.toOfferedTool(it) }
+        for (tool in builtIns) {
+            val line = ToolDiscovery.catalogLine(tool)
+            assertFalse("Unexpected ellipsis for ${tool.functionName}: $line", line.contains("…"))
+        }
+    }
+
+    @Test
+    fun externalToolDescriptionPreservesAbbreviationAndTruncatesAtWordBoundary() {
+        val desc = "Fetches metrics, e.g. CPU and memory usage across every connected cluster node in the current region while aggregating historical samples into compact summaries for quick inspection."
+        val external = DynamicTool(
+            functionName = "mcp_cluster_metrics",
+            title = "Cluster metrics",
+            modelDescription = desc,
+            parametersJson = """{"type":"object","properties":{}}""",
+            leavesPhone = true,
+        )
+        val line = ToolDiscovery.catalogLine(external)
+        assertTrue("Expected e.g. to be preserved: $line", line.contains("e.g. CPU"))
+        assertTrue("Expected ellipsis on long description: $line", line.endsWith("…"))
+        val hint = line.substringAfter(": ").removeSuffix("…")
+        assertTrue("Expected word-boundary truncation, got: '$hint'", desc.startsWith(hint))
+        val nextChar = desc.getOrNull(hint.length)
+        assertTrue(
+            "Truncated mid-word at '${hint.takeLast(12)}|$nextChar'",
+            nextChar == null || nextChar == ' ' || nextChar == ',' || nextChar == ';',
+        )
     }
 
     @Test

@@ -17,7 +17,80 @@ internal object ToolDiscovery {
     const val MIN_TOOLS_TO_DEFER = 6
     const val MIN_TOKENS_TO_DEFER = 1000
     const val MAX_CATALOG_LINES = 25
-    private const val MAX_HINT_CHARS = 84
+    private const val MAX_EXTERNAL_HINT_CHARS = 160
+
+    private data class ToolGroup(
+        val name: String,
+        val hint: String,
+        val members: Set<String>,
+        val aliases: Set<String> = emptySet(),
+        val alwaysGroupSingle: Boolean = false,
+    )
+
+    private val DEFERRED_GROUPS: List<ToolGroup> = listOf(
+        ToolGroup(
+            name = "memory",
+            hint = "user facts",
+            members = setOf(
+                SpokeTools.REMEMBER.functionName,
+                SpokeTools.RECALL_ALL.functionName,
+                SpokeTools.RECALL_ITEM.functionName,
+                SpokeTools.FORGET.functionName,
+            ),
+            aliases = setOf("user_facts", "facts", "fact"),
+        ),
+        ToolGroup(
+            name = "clipboard",
+            hint = "",
+            members = setOf(
+                SpokeTools.READ_CLIPBOARD.functionName,
+                SpokeTools.WRITE_CLIPBOARD.functionName,
+            ),
+        ),
+        ToolGroup(
+            name = "files",
+            hint = "",
+            members = setOf(
+                SpokeTools.LIST_FOLDER.functionName,
+                SpokeTools.READ_FILE.functionName,
+                SpokeTools.SEARCH_FILES.functionName,
+                SpokeTools.WRITE_FILE.functionName,
+                SpokeTools.EDIT_FILE.functionName,
+            ),
+            aliases = setOf("file", "workspace"),
+        ),
+        ToolGroup(
+            name = "canvas",
+            hint = "live HTML/CSS/JS preview, prefer over pasting HTML",
+            members = setOf(SpokeTools.CANVAS_WRITE.functionName),
+            alwaysGroupSingle = true,
+        ),
+    )
+
+    private val BUILTIN_HINTS: Map<String, String> = mapOf(
+        SpokeTools.SEARCH_ALL_CHATS.functionName to "",
+        SpokeTools.REMEMBER.functionName to "user fact",
+        SpokeTools.RECALL_ALL.functionName to "user facts",
+        SpokeTools.RECALL_ITEM.functionName to "user fact by label",
+        SpokeTools.FORGET.functionName to "user fact",
+        SpokeTools.READ_CLIPBOARD.functionName to "",
+        SpokeTools.WRITE_CLIPBOARD.functionName to "",
+        SpokeTools.GET_LOCATION.functionName to "GPS",
+        SpokeTools.SEARCH_CONTACTS.functionName to "name, phone, email",
+        SpokeTools.SEARCH_CALENDAR.functionName to "title, venue, dates",
+        SpokeTools.GENERATE_IMAGE.functionName to "",
+        SpokeTools.RUN_JAVASCRIPT.functionName to "sandbox, no network",
+        SpokeTools.RUN_PYTHON.functionName to "sandbox, no network",
+        SpokeTools.LIST_FOLDER.functionName to "glob",
+        SpokeTools.READ_FILE.functionName to "",
+        SpokeTools.SEARCH_FILES.functionName to "regex",
+        SpokeTools.WRITE_FILE.functionName to "",
+        SpokeTools.EDIT_FILE.functionName to "exact patch",
+        SpokeTools.WEB_REQUEST.functionName to "HTTP",
+        SpokeSkills.GUIDE_FUNCTION_NAME to "app help, capabilities, settings",
+        SpokeSkills.SETTINGS_FUNCTION_NAME to "read/write",
+        SpokeSkills.IMAGE_PROMPT_FUNCTION_NAME to "",
+    )
 
     /**
      * Tier 1 core tools + Tier 0 context-gated tools (already 0 tokens until active).
@@ -53,8 +126,8 @@ internal object ToolDiscovery {
     val LOAD_TOOLS_TOOL: DynamicTool = DynamicTool(
         functionName = LOAD_TOOLS_FUNCTION_NAME,
         title = "Load tools",
-        modelDescription = "Load full parameter schemas for deferred tools. Always call this before invoking any deferred tool so you have its exact required parameter names.",
-        parametersJson = """{"type":"object","properties":{"names":{"type":"array","items":{"type":"string"},"description":"Exact tool names from the deferred tools list."},"query":{"type":"string","description":"Optional keyword to search deferred tools by name or purpose."}}}""",
+        modelDescription = "Load deferred tool schemas.",
+        parametersJson = """{"type":"object","properties":{"names":{"type":"array","items":{"type":"string"},"description":"Tool or group names."},"query":{"type":"string","description":"Search keyword."}}}""",
         leavesPhone = false,
     )
 
@@ -133,16 +206,48 @@ internal object ToolDiscovery {
         )
     }
 
+    private fun formatGroupLine(group: ToolGroup): String =
+        if (group.hint.isBlank()) "- ${group.name}" else "- ${group.name}: ${group.hint}"
+
+    private fun externalHint(description: String): String {
+        val collapsed = description.trim().replace(Regex("\\s+"), " ")
+        if (collapsed.isEmpty()) return ""
+        val firstSentence = extractFirstSentence(collapsed).trimEnd('.')
+        if (firstSentence.length <= MAX_EXTERNAL_HINT_CHARS) {
+            return firstSentence
+        }
+        val cap = MAX_EXTERNAL_HINT_CHARS - 1
+        val lastSpace = firstSentence.lastIndexOf(' ', startIndex = cap)
+        val cut = if (lastSpace > 0) firstSentence.substring(0, lastSpace) else firstSentence.take(cap)
+        return cut.trimEnd(' ', ',', ';', ':', '(', '-') + "…"
+    }
+
+    private fun extractFirstSentence(text: String): String {
+        var idx = 0
+        while (idx < text.length) {
+            val dot = text.indexOf(". ", startIndex = idx)
+            if (dot < 0) return text.trim()
+            val prefix = text.substring(0, dot + 1).lowercase()
+            val isAbbrev = prefix.endsWith("e.g.") ||
+                prefix.endsWith("i.e.") ||
+                prefix.endsWith("etc.") ||
+                prefix.endsWith("vs.")
+            if (!isAbbrev) {
+                return text.substring(0, dot).trim()
+            }
+            idx = dot + 2
+        }
+        return text.trim()
+    }
+
     fun catalogLine(tool: OfferedTool): String {
         if (tool.functionName == SpokeTools.CANVAS_WRITE.functionName) {
-            return "- Interactive HTML canvas: create/replace chat canvas index.html (call load_tools(query=\"canvas\"))"
+            return formatGroupLine(DEFERRED_GROUPS.first { it.name == "canvas" })
         }
-        val raw = tool.modelDescription.trim().replace('\n', ' ')
-        val firstSentence = raw.substringBefore(". ").trim().trimEnd('.')
-        val hint = if (firstSentence.length <= MAX_HINT_CHARS) {
-            firstSentence
+        val hint = if (tool.functionName in BUILTIN_HINTS) {
+            BUILTIN_HINTS.getValue(tool.functionName)
         } else {
-            firstSentence.take(MAX_HINT_CHARS - 1).trimEnd() + "…"
+            externalHint(tool.modelDescription)
         }
         return if (hint.isBlank()) "- ${tool.functionName}" else "- ${tool.functionName}: $hint"
     }
@@ -152,15 +257,41 @@ internal object ToolDiscovery {
 
     fun buildCatalogPrompt(deferred: List<OfferedTool>): String {
         if (deferred.isEmpty()) return ""
-        val sb = StringBuilder()
-        sb.append("Deferred tools (schemas not loaded yet). Do NOT call these directly; first call load_tools(names=[\"...\"]) or load_tools(query=\"...\") to load their parameters:")
-        val shown = deferred.take(MAX_CATALOG_LINES)
-        for (tool in shown) {
-            sb.append('\n').append(catalogLine(tool))
+        val groupByMember = HashMap<String, ToolGroup>()
+        val groupCounts = HashMap<String, Int>()
+        for (group in DEFERRED_GROUPS) {
+            for (member in group.members) {
+                groupByMember[member] = group
+            }
         }
-        val remaining = deferred.size - shown.size
+        for (tool in deferred) {
+            val group = groupByMember[tool.functionName] ?: continue
+            groupCounts[group.name] = (groupCounts[group.name] ?: 0) + 1
+        }
+        val emittedGroups = HashSet<String>()
+        val lines = ArrayList<String>()
+        for (tool in deferred) {
+            val group = groupByMember[tool.functionName]
+            if (group != null) {
+                val count = groupCounts[group.name] ?: 0
+                if (count >= 2 || (count >= 1 && group.alwaysGroupSingle)) {
+                    if (emittedGroups.add(group.name)) {
+                        lines.add(formatGroupLine(group))
+                    }
+                    continue
+                }
+            }
+            lines.add(catalogLine(tool))
+        }
+        val sb = StringBuilder()
+        sb.append("Deferred tools (load via load_tools first):")
+        val shown = lines.take(MAX_CATALOG_LINES)
+        for (line in shown) {
+            sb.append('\n').append(line)
+        }
+        val remaining = lines.size - shown.size
         if (remaining > 0) {
-            sb.append("\n- ...and $remaining more; call load_tools(query=\"...\") to search them.")
+            sb.append("\n- +$remaining more (use load_tools query)")
         }
         return sb.toString()
     }
@@ -204,19 +335,44 @@ internal object ToolDiscovery {
                 matched[found.functionName] = found
             } else {
                 val lower = name.lowercase()
-                val aliasMatches = deferredTools.filter {
-                    it.title.equals(name, ignoreCase = true) ||
-                        it.functionName.lowercase().startsWith("${lower}_")
+                val group = DEFERRED_GROUPS.firstOrNull {
+                    it.name.equals(name, ignoreCase = true) ||
+                        it.aliases.any { alias -> alias.equals(name, ignoreCase = true) }
                 }
-                if (aliasMatches.isNotEmpty()) {
-                    for (tool in aliasMatches) matched[tool.functionName] = tool
+                if (group != null) {
+                    val groupMembers = deferredTools.filter { it.functionName in group.members }
+                    if (groupMembers.isNotEmpty()) {
+                        for (tool in groupMembers) matched[tool.functionName] = tool
+                    } else {
+                        missing.add(name)
+                    }
                 } else {
-                    missing.add(name)
+                    val aliasMatches = deferredTools.filter {
+                        it.title.equals(name, ignoreCase = true) ||
+                            it.functionName.lowercase().startsWith("${lower}_")
+                    }
+                    if (aliasMatches.isNotEmpty()) {
+                        for (tool in aliasMatches) matched[tool.functionName] = tool
+                    } else {
+                        missing.add(name)
+                    }
                 }
             }
         }
         if (query.isNotEmpty()) {
             val q = query.lowercase()
+            for (group in DEFERRED_GROUPS) {
+                if (group.name.lowercase().contains(q) ||
+                    group.hint.lowercase().contains(q) ||
+                    group.aliases.any { it.lowercase().contains(q) }
+                ) {
+                    for (tool in deferredTools) {
+                        if (tool.functionName in group.members) {
+                            matched[tool.functionName] = tool
+                        }
+                    }
+                }
+            }
             for (tool in deferredTools) {
                 if (tool.functionName.lowercase().contains(q) ||
                     tool.title.lowercase().contains(q) ||

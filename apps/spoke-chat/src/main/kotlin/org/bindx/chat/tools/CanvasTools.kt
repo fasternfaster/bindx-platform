@@ -25,8 +25,7 @@ internal object CanvasTools {
         val active = session?.activeContextLine()
         return when {
             active != null -> active
-            writeDeferred ->
-                "For interactive HTML/CSS/JS demos, call load_tools(query=\"canvas\") to load the canvas tool instead of pasting full HTML in chat."
+            writeDeferred -> ""
             else ->
                 "Use canvas_write to create index.html for interactive HTML/CSS/JS demos instead of pasting full HTML in chat."
         }
