@@ -47,6 +47,7 @@ object ModalityCompatibility {
             "cogvlm", "rnd1", "pangu-embedded", "mistral3", "mistral4", "mimo2", "step35",
             "spark2_5", "maincoder", "maion-coder", "kimi-linear", "kimi-k3", "glm5-next",
             "talkie", "mellum", "aion", "nanbeige", "k2-horizon", "beam", "kolibri1",
+            "bienenelfe1", "dory2", "glm-loop", "quark", "nemochonk", "clef2",
         )
 
     private val STANDARD_QUANTS =
