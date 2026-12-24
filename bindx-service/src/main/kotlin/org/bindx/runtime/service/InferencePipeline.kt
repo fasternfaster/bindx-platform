@@ -369,7 +369,11 @@ class InferencePipeline(
                 }
 
                 if (imageRequest) {
-                    imagePath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe, imageSelection?.error)
+                    if (selectedModel != null && isWebApi(selectedModel)) {
+                        textPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
+                    } else {
+                        imagePath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe, imageSelection?.error)
+                    }
                     completedNormally = true
                     return@launch
                 }

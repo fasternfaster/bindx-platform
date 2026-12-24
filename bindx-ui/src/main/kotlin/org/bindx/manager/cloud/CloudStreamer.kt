@@ -1,9 +1,11 @@
 package org.bindx.manager.cloud
 
 import android.os.ParcelFileDescriptor
+import java.io.File
 import java.io.IOException
-import java.util.Locale
 import java.util.Base64
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -13,7 +15,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.bindx.core.BindXError
+import org.bindx.core.GeneratedImage
 import org.bindx.core.IInferenceCallback
+import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceStats
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
@@ -124,6 +128,8 @@ class CloudStreamer(
         onTimeoutOrFailure: (() -> Unit)? = null,
         transcribe: Boolean = false,
         onUnsupportedReasoningEffort: ((List<String>) -> Unit)? = null,
+        imageParams: ImageGenerationParams? = null,
+        imageOutputDir: File? = null,
     ) {
         val writer = TokenPipeHelper.openWriter(writePipe)
         val startTime = System.currentTimeMillis()
@@ -171,6 +177,27 @@ class CloudStreamer(
                 modelId = modelId,
                 apiKey = apiKey,
                 audios = audios,
+                callback = callback,
+                writer = writer,
+                writePipe = writePipe,
+                startTime = startTime,
+                statusDetail = statusDetail,
+                onCallCreated = onCallCreated,
+                onCallFinished = onCallFinished,
+                onTimeoutOrFailure = onTimeoutOrFailure,
+            )
+            return
+        }
+
+        val isImageGen = modality.equals("TEXT_TO_IMAGE", ignoreCase = true) || modality.equals("IMAGE_GEN", ignoreCase = true)
+        if (isImageGen && (protocol == ApiProtocol.OPENAI_CHAT || protocol == ApiProtocol.OPENAI_RESPONSES)) {
+            generateImageOpenAi(
+                fullUrl = buildInferenceUrl(baseUrl, protocol, modelId, apiKey, modality),
+                modelId = modelId,
+                prompt = prompt,
+                apiKey = apiKey,
+                imageParams = imageParams,
+                imageOutputDir = imageOutputDir,
                 callback = callback,
                 writer = writer,
                 writePipe = writePipe,
@@ -721,6 +748,180 @@ class CloudStreamer(
         )
     }
 
+    private fun generateImageOpenAi(
+        fullUrl: String,
+        modelId: String,
+        prompt: String,
+        apiKey: String?,
+        imageParams: ImageGenerationParams?,
+        imageOutputDir: File?,
+        callback: IInferenceCallback,
+        writer: org.bindx.core.TokenPipeWriter,
+        writePipe: ParcelFileDescriptor,
+        startTime: Long,
+        statusDetail: String,
+        onCallCreated: (Call) -> Unit,
+        onCallFinished: () -> Unit,
+        onTimeoutOrFailure: (() -> Unit)?,
+    ) {
+        val payload = JSONObject().apply {
+            put("model", modelId)
+            put("prompt", prompt.trim())
+            put("n", 1)
+            put("size", "512x512")
+            put("response_format", "b64_json")
+        }
+        val reqBuilder = Request.Builder()
+            .url(fullUrl)
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+        if (!apiKey.isNullOrBlank()) {
+            reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+        }
+        val imageClient = if (client.readTimeoutMillis < 120_000) {
+            client.newBuilder().readTimeout(180, TimeUnit.SECONDS).build()
+        } else {
+            client
+        }
+        val call = imageClient.newCall(reqBuilder.build())
+        onCallCreated(call)
+        call.enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    onCallFinished()
+                    if (call.isCanceled()) {
+                        try {
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        return
+                    }
+                    onTimeoutOrFailure?.invoke()
+                    val errorMsg = e.localizedMessage ?: "Cloud gateway network failure."
+                    try {
+                        writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
+                        writer.close()
+                    } catch (_: Exception) {}
+                    TokenPipeHelper.closePipe(writePipe)
+                    callback.onError(BindXError.ERROR_INTERNAL, errorMsg)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    onCallFinished()
+                    if (call.isCanceled()) {
+                        try {
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        return
+                    }
+                    val raw = try {
+                        response.body?.string().orEmpty()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    if (!response.isSuccessful) {
+                        if (response.code in listOf(502, 503, 504)) onTimeoutOrFailure?.invoke()
+                        val errorMsg = parseHttpError(response.code, response.message, raw)
+                        try {
+                            writer.writeError(response.code, errorMsg)
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        callback.onError(response.code, errorMsg)
+                        return
+                    }
+                    val b64 = runCatching {
+                        JSONObject(raw).optJSONArray("data")?.optJSONObject(0)?.optString("b64_json").orEmpty()
+                    }.getOrDefault("")
+                    val bytes = if (b64.isNotBlank()) {
+                        runCatching { Base64.getDecoder().decode(b64) }.getOrNull()
+                    } else {
+                        null
+                    }
+                    if (bytes == null || bytes.isEmpty()) {
+                        val errorMsg = "Image generation response did not contain b64_json data."
+                        try {
+                            writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        callback.onError(BindXError.ERROR_INTERNAL, errorMsg)
+                        return
+                    }
+                    val outDir = imageOutputDir ?: File(System.getProperty("java.io.tmpdir", "/tmp"), "generated_images")
+                    val outFile = try {
+                        if (!outDir.exists()) outDir.mkdirs()
+                        File(outDir, "img_${System.currentTimeMillis()}.png").apply {
+                            writeBytes(bytes)
+                        }
+                    } catch (e: Exception) {
+                        val errorMsg = e.localizedMessage ?: "Failed to save generated image."
+                        try {
+                            writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(writePipe)
+                        callback.onError(BindXError.ERROR_INTERNAL, errorMsg)
+                        return
+                    }
+                    val (width, height) = parsePngDimensions(bytes)
+                    try {
+                        writer.close()
+                    } catch (_: Exception) {}
+                    TokenPipeHelper.closePipe(writePipe)
+
+                    val pfd = runCatching { ParcelFileDescriptor.open(outFile, ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
+                    try {
+                        callback.onImageGenerated(
+                            GeneratedImage(
+                                filePath = outFile.absolutePath,
+                                mimeType = GeneratedImage.MIME_PNG,
+                                width = width,
+                                height = height,
+                                byteSize = bytes.size.toLong(),
+                                appliedParams = imageParams,
+                                imageFd = pfd,
+                            ),
+                        )
+                    } finally {
+                        runCatching { pfd?.close() }
+                    }
+                    val durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(0L)
+                    try {
+                        callback.onStatusUpdate(InferenceStatus.IDLE, statusDetail, durationMs)
+                    } catch (_: Exception) {}
+                    callback.onComplete(
+                        InferenceStats(
+                            finishReason = "STOP",
+                            promptTokens = 0,
+                            completionTokens = 1,
+                            durationMs = durationMs,
+                            ttftMs = durationMs,
+                            generationMs = durationMs,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+
+    private fun parsePngDimensions(bytes: ByteArray): Pair<Int, Int> {
+        val pngMagic = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        if (bytes.size >= 24 && pngMagic.indices.all { bytes[it] == pngMagic[it] }) {
+            fun readInt32BE(offset: Int): Int =
+                ((bytes[offset].toInt() and 0xFF) shl 24) or
+                    ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+                    ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
+                    (bytes[offset + 3].toInt() and 0xFF)
+            val w = readInt32BE(16)
+            val h = readInt32BE(20)
+            if (w > 0 && h > 0) return w to h
+        }
+        return 512 to 512
+    }
+
     private fun buildInferenceUrl(
         baseUrl: String,
         protocol: ApiProtocol,
@@ -752,16 +953,24 @@ class CloudStreamer(
 
             ApiProtocol.OPENAI_CHAT -> {
                 val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
-                if (modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true)) {
-                    "$base/v1/audio/speech"
-                } else {
-                    "$base/v1/chat/completions"
+                when {
+                    modality.equals("TTS", ignoreCase = true) || modality.equals("TEXT_TO_SPEECH", ignoreCase = true) -> {
+                        "$base/v1/audio/speech"
+                    }
+                    modality.equals("TEXT_TO_IMAGE", ignoreCase = true) || modality.equals("IMAGE_GEN", ignoreCase = true) -> {
+                        "$base/v1/images/generations"
+                    }
+                    else -> "$base/v1/chat/completions"
                 }
             }
 
             ApiProtocol.OPENAI_RESPONSES -> {
                 val base = if (cleanBase.endsWith("/v1")) cleanBase.removeSuffix("/v1") else cleanBase
-                "$base/v1/responses"
+                if (modality.equals("TEXT_TO_IMAGE", ignoreCase = true) || modality.equals("IMAGE_GEN", ignoreCase = true)) {
+                    "$base/v1/images/generations"
+                } else {
+                    "$base/v1/responses"
+                }
             }
 
             ApiProtocol.ANTHROPIC_MESSAGES -> {

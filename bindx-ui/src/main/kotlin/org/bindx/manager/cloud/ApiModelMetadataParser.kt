@@ -277,7 +277,7 @@ object ApiModelMetadataParser {
         if (lowerId.contains("whisper")) {
             return Pair(setOf(Modality.STT), ModalitySource.KNOWN_REGISTRY)
         }
-        if (lowerId.contains("sd-") || lowerId.contains("diffusion") || lowerId.contains("flux") || lowerId.contains("dall-e")) {
+        if (lowerId.contains("sd-") || lowerId.contains("diffusion") || lowerId.contains("flux") || lowerId.contains("dall-e") || lowerId.contains("moss-image")) {
             return Pair(setOf(Modality.TEXT_TO_IMAGE), ModalitySource.KNOWN_REGISTRY)
         }
         if (lowerId.contains("omni") || lowerId.contains("gemma-4") || lowerId.contains("gemma4")) {

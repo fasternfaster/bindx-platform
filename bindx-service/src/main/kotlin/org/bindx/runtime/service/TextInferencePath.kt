@@ -415,9 +415,15 @@ internal class TextInferencePath(
 
                 override fun onConsentRequired(consentIntent: android.content.Intent) {}
                 override fun onParamsAcknowledged(ack: InferenceAck?) {}
-                override fun onDiffusionProgress(progress: DiffusionProgress?) {}
-                override fun onDiffusionPreview(preview: DiffusionPreview?) {}
-                override fun onImageGenerated(image: GeneratedImage?) {}
+                override fun onDiffusionProgress(progress: DiffusionProgress?) {
+                    if (progress != null) callback.onDiffusionProgress(progress)
+                }
+                override fun onDiffusionPreview(preview: DiffusionPreview?) {
+                    if (preview != null) callback.onDiffusionPreview(preview)
+                }
+                override fun onImageGenerated(image: GeneratedImage?) {
+                    if (image != null) callback.onImageGenerated(image)
+                }
                 override fun onContextTokens(count: Int) {
                     if (count > 0) contextTokens = count
                     callback.onContextTokens(count)

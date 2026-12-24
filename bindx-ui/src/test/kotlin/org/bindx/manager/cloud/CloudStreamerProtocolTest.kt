@@ -1248,4 +1248,101 @@ class CloudStreamerProtocolTest {
         assertEquals(listOf("low", "high", "xhigh"), reportedSupported)
         assertEquals(listOf("medium", "low"), capturedEfforts)
     }
+
+    @Test
+    fun openAiTextToImagePostsToImagesGenerationsAndDeliversGeneratedImage() {
+        val vault = io.mockk.mockk<KeyStoreVault>(relaxed = true)
+        var capturedUrl: String? = null
+        var capturedBody: String? = null
+
+        // Minimal 24+ byte PNG header (256x128)
+        val fakePng = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x01, 0x00, // width = 256
+            0x00, 0x00, 0x00, 0x80.toByte(), // height = 128
+            0x08, 0x02, 0x00, 0x00, 0x00,
+        )
+        val b64 = java.util.Base64.getEncoder().encodeToString(fakePng)
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedUrl = req.url.toString()
+                val buf = okio.Buffer()
+                req.body?.writeTo(buf)
+                capturedBody = buf.readUtf8()
+                okhttp3.Response.Builder()
+                    .request(req)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("""{"data":[{"b64_json":"$b64"}]}""".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val tempDir = java.nio.file.Files.createTempDirectory("bindx-img-test").toFile()
+        val streamer = CloudStreamer(client, vault)
+        val pipe = TokenPipeHelper.createPipe()
+        val done = java.util.concurrent.CountDownLatch(1)
+        val events = mutableListOf<String>()
+        var deliveredImage: org.bindx.core.GeneratedImage? = null
+        var errorMsg: String? = null
+
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                events.add("complete")
+                done.countDown()
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                errorMsg = errorMessage
+                done.countDown()
+            }
+            override fun onConsentRequired(consentIntent: android.content.Intent?) {}
+            override fun onParamsAcknowledged(ack: org.bindx.core.InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
+                events.add("image")
+                deliveredImage = image
+            }
+            override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+            override fun onAudioChunk(pcm: ByteArray?, sampleRate: Int) {}
+            override fun onModelAssigned(assigned: org.bindx.core.ModelAssigned?) {}
+        }
+
+        try {
+            streamer.streamInference(
+                prompt = "a neon ramen shop",
+                callback = callback,
+                writePipe = pipe[1],
+                protocol = ApiProtocol.OPENAI_CHAT,
+                baseUrl = "http://127.0.0.1:8080/v1",
+                modelId = "MOSS-Image-SFT",
+                modality = "TEXT_TO_IMAGE",
+                imageOutputDir = tempDir,
+            )
+
+            assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(null, errorMsg)
+            assertEquals("http://127.0.0.1:8080/v1/images/generations", capturedUrl)
+            val bodyJson = org.json.JSONObject(capturedBody!!)
+            assertEquals("MOSS-Image-SFT", bodyJson.getString("model"))
+            assertEquals("a neon ramen shop", bodyJson.getString("prompt"))
+            assertEquals("b64_json", bodyJson.getString("response_format"))
+            assertEquals(listOf("image", "complete"), events)
+            val img = deliveredImage!!
+            assertEquals(256, img.width)
+            assertEquals(128, img.height)
+            assertEquals(fakePng.size.toLong(), img.byteSize)
+            assertTrue(java.io.File(img.filePath).exists())
+        } finally {
+            pipe[0].close()
+            tempDir.deleteRecursively()
+        }
+    }
 }

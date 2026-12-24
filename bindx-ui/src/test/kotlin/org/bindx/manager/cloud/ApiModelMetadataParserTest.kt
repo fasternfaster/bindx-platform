@@ -285,4 +285,28 @@ class ApiModelMetadataParserTest {
         assertEquals(65536, models.first { it.id == "Qwen4-unloaded-preset" }.contextWindow)
         assertEquals(32768, models.first { it.id == "qwen2.5-fallback" }.contextWindow)
     }
+
+    @Test
+    fun testMossImageClassifiedAsTextToImage() = runBlocking {
+        val json = """
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "MOSS-Image-SFT",
+                        "object": "model",
+                        "owned_by": "local"
+                    }
+                ]
+            }
+        """.trimIndent()
+
+        val models = ApiModelMetadataParser.parseModelsResponse(json, "llama-swap", ApiProtocol.OPENAI_CHAT)
+        assertEquals(1, models.size)
+        assertEquals(setOf(Modality.TEXT_TO_IMAGE), models[0].supportedModalities)
+        assertTrue(
+            models[0].modalitySource == ModalitySource.HF_HUB ||
+                models[0].modalitySource == ModalitySource.KNOWN_REGISTRY,
+        )
+    }
 }

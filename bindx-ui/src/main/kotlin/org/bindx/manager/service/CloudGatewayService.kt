@@ -484,6 +484,8 @@ class CloudGatewayService : Service() {
                     onCallCreated = { call -> activeCalls[request.requestId] = call },
                     onCallFinished = { activeCalls.remove(request.requestId) },
                     transcribe = request.silent && audios.isNotEmpty(),
+                    imageParams = request.imageParams,
+                    imageOutputDir = java.io.File(filesDir, "generated_images"),
                     onUnsupportedReasoningEffort = { levels ->
                         if (repo != null && endpoint != null && registeredModel != null) {
                             repo.updateModelExtraMetadata(
